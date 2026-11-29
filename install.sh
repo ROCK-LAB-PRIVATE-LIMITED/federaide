@@ -138,7 +138,7 @@ install_federaide_unix() {
 
         # Ensure weasyprint system dependencies are present even if uv was already installed
         echo "[*] Ensuring required system packages are installed..."
-        pkg install -y pango rust python nodejs gobject-introspection libffi pkg-config tree-sitter-python tree-sitter-go tree-sitter-rust tree-sitter-c tree-sitter-bash libjpeg-turbo libtiff libpng openjpeg
+        pkg install -y pango rust python nodejs gobject-introspection libffi pkg-config tree-sitter-python tree-sitter-go tree-sitter-rust tree-sitter-c tree-sitter-bash libxml2 libxslt libjpeg-turbo libtiff libpng openjpeg
 
         # 1. Define a safe working directory in Termux home space for dummy builds
         BUILD_DIR="$HOME/.tmp_sqlite_vec_build"
