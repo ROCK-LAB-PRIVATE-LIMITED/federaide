@@ -494,16 +494,17 @@
             <li><a href="#navigation">3. Interface Navigation & Safety</a></li>
             <li><a href="#chatting">4. Chatting & Workspace Controls</a></li>
             <li><a href="#multi-agent">5. Multi-Agent Orchestration</a></li>
-            <li><a href="#ide">6. Built-in Code Editor & Runner</a></li>
-            <li><a href="#skills">7. Teaching Agents New Skills</a></li>
-            <li><a href="#research">8. Deep Research & PDF Reports</a></li>
-            <li><a href="#voice">9. Voice & Speech Features</a></li>
-            <li><a href="#telegram">10. Telegram Mobile Integration</a></li>
-            <li><a href="#scheduler">11. Scheduled Task Routines</a></li>
-            <li><a href="#memory">12. Memory & Context Management</a></li>
-            <li><a href="#slash-commands">13. Slash Command Reference</a></li>
-            <li><a href="#cli-reference">14. Command-Line (CLI) Reference</a></li>
-            <li><a href="#troubleshooting">15. Troubleshooting & FAQ</a></li>
+            <li><a href="#teams">6. Team Workspaces, Sync & Coordination</a></li>
+            <li><a href="#ide">7. Built-in Code Editor & Runner</a></li>
+            <li><a href="#skills">8. Teaching Agents Skills</a></li>
+            <li><a href="#research">9. Deep Research & PDF Reports</a></li>
+            <li><a href="#voice">10. Voice, Speech & Offline Models</a></li>
+            <li><a href="#telegram">11. Telegram Mobile Integration</a></li>
+            <li><a href="#scheduler">12. Scheduled Task Routines</a></li>
+            <li><a href="#memory">13. Memory, Inner Life & Context</a></li>
+            <li><a href="#slash-commands">14. Slash Command Reference</a></li>
+            <li><a href="#cli-reference">15. Command-Line (CLI) Reference</a></li>
+            <li><a href="#troubleshooting">16. Troubleshooting & FAQ</a></li>
         </ul>
     </sidebar>
 
@@ -536,6 +537,7 @@
             <ul>
                 <li><code>federaide</code>: Launches the <strong>Full TUI Workspace</strong> containing the complete multi-panel interface (Multi-Agent Chat ↔ Tabbed Code Editor ↔ Live Program Execution Dashboard ↔ Workspace Explorer ↔ Code Structure Outline).</li>
                 <li><code>federate</code>: Launches the streamlined <strong>Chat-Only View</strong>, focused entirely on multi-agent conversation, voice interactions, and background skill execution without the multi-panel code editor layout.</li>
+                <li><code>ide</code>: Launches the standalone <strong>Code Editor &amp; Program Runner</strong> without loading AI agents.</li>
             </ul>
 
             <div class="callout callout-info">
@@ -607,6 +609,7 @@ pip install "federaide[all]"</code></pre>
             <ul>
                 <li><strong>Tuning Backstories:</strong> Describe domain expertise and delegation rules in the backstory (e.g., <em>"You are a database specialist. Whenever you write SQL, tag @Elena to audit it."</em>).</li>
                 <li><strong>Reasoning Effort & Temperature:</strong> Adjust temperature and reasoning effort (<code>Low</code>, <code>Medium</code>, or <code>High</code>) for thinking models (o1, o3, Gemini 2.5) in the Agent Editor (<kbd>F4</kbd>).</li>
+                <li><strong>Emotions &amp; Inner Life (Optional):</strong> In <kbd>F4</kbd>, you can enable or disable an agent's inner life and tune its <em>Emotional Expressiveness</em> (<code>Subtle</code>, <code>Balanced</code>, or <code>Expressive</code>), <em>Emotional Sensitivity</em>, and <em>Mood Resilience</em> so agents carry natural moods and lasting bonds across conversations.</li>
                 <li><strong>Backup Provider (Auto-Failover):</strong> Configure a secondary Backup Model, Base URL, and API Key for an agent in <kbd>F4</kbd>. If the primary provider hits rate limits or server errors, FEDERaiDE automatically switches to the backup model (indicated by a <code>[B]</code> badge in the status bar).</li>
             </ul>
         </section>
@@ -647,28 +650,35 @@ pip install "federaide[all]"</code></pre>
                     </tr>
                 </thead>
                 <tbody>
-                    <tr><td><kbd>F2</kbd></td><td>Session Manager (Create new chat or load historical multi-agent sessions)</td></tr>
-                    <tr><td><kbd>F3</kbd></td><td>Global Harness Settings (Search pacing, API retries, research limits)</td></tr>
-                    <tr><td><kbd>F4</kbd></td><td>Agent Editor (Configure active agent's backstory, model, voice, and tools)</td></tr>
+                    <tr><td><kbd>F1</kbd></td><td>Team Workspaces &amp; Coordination Manager (Switch, sync, and coordinate teams)</td></tr>
+                    <tr><td><kbd>F2</kbd></td><td>Session Manager (Create new chat, no-memory chat, or load saved sessions)</td></tr>
+                    <tr><td><kbd>F3</kbd></td><td>Global Harness Settings (Search pacing, API retries, research limits, team relay)</td></tr>
+                    <tr><td><kbd>F4</kbd></td><td>Agent Editor (Configure active agent's backstory, model, voice, emotions, and tools)</td></tr>
                     <tr><td><kbd>F5</kbd></td><td>Switch Active Agent (Cycle active host agent or set a new default)</td></tr>
                     <tr><td><kbd>F6</kbd></td><td>Cycle Interface Panels (Chat View ↔ Code Editor ↔ Executions Dashboard)</td></tr>
                     <tr><td><kbd>F7</kbd></td><td>Create New Folder in workspace</td></tr>
                     <tr><td><kbd>F8</kbd></td><td>Change Active Workspace Directory</td></tr>
-                    <tr><td><kbd>F9</kbd></td><td>Configure Program Language Executables & Flags</td></tr>
+                    <tr><td><kbd>F9</kbd></td><td>Configure Program Language Executables &amp; Flags</td></tr>
                     <tr><td><kbd>F10</kbd></td><td>Open Virtual Environment (Venv) Manager</td></tr>
+                    <tr><td><kbd>F12</kbd></td><td>Hold-to-Talk Voice Dictation (Hold to speak, release to transcribe)</td></tr>
                     <tr><td><kbd>Ctrl + T</kbd></td><td>Cycle Safety Permission Modes (SAFE ↔ SEMI-AUTO ↔ FULL-AUTO)</td></tr>
-                    <tr><td><kbd>Ctrl + G</kbd></td><td>Cycle Active Host Agent sequentially through all registered agent personas.</td></tr>
+                    <tr><td><kbd>Ctrl + G</kbd></td><td>Cycle Active Host Agent sequentially through all registered agent personas</td></tr>
                     <tr><td><kbd>Ctrl + K</kbd></td><td>Clear All Contexts / Start Fresh Conversation</td></tr>
+                    <tr><td><kbd>Ctrl + Shift + K</kbd></td><td>Start Fresh Conversation in No-Memory Mode</td></tr>
+                    <tr><td><kbd>Ctrl + B</kbd></td><td>Toggle Brief (Concise) / Verbose tool output view in Chat; in Explorer, enter highlighted folder as visual root</td></tr>
+                    <tr><td><kbd>Ctrl + U</kbd></td><td>Toggle Chat Auto-Scroll ON / OFF</td></tr>
                     <tr><td><kbd>Ctrl + A</kbd></td><td><strong>EMERGENCY ABORT:</strong> Instantly stop all running AI tasks and terminal commands</td></tr>
                     <tr><td><kbd>Ctrl + Q</kbd></td><td>Quit FEDERaiDE safely</td></tr>
                     <tr><td><kbd>Ctrl + R</kbd></td><td>Run Active Code File in Execution Dashboard</td></tr>
                     <tr><td><kbd>Ctrl + E</kbd></td><td>Terminate Active Running Script</td></tr>
                     <tr><td><kbd>Ctrl + S</kbd></td><td>Save Active Code File</td></tr>
                     <tr><td><kbd>Ctrl + Shift + S</kbd></td><td>Save Active Code File As...</td></tr>
-                    <tr><td><kbd>Ctrl + F</kbd></td><td>Find & Replace in active code file</td></tr>
+                    <tr><td><kbd>Ctrl + F</kbd></td><td>Find &amp; Replace in active code file</td></tr>
                     <tr><td><kbd>Ctrl + L</kbd> / <kbd>Ctrl + O</kbd></td><td>Cycle Next Tab / Previous Tab in Editor or Execution Dashboard</td></tr>
                     <tr><td><kbd>Ctrl + W</kbd></td><td>Close Active Editor or Execution Tab</td></tr>
-                    <tr><td><kbd>Ctrl + N</kbd></td><td>Create New File in active workspace root.</td></tr>
+                    <tr><td><kbd>Ctrl + N</kbd></td><td>Create New File in active workspace root</td></tr>
+                    <tr><td><kbd>Ctrl + Tab</kbd> / <kbd>Shift + Tab</kbd></td><td>Indent / Dedent selected lines in Code Editor</td></tr>
+                    <tr><td><kbd>M</kbd> / <kbd>Esc</kbd></td><td>Mark or unmark files &amp; folders in File Explorer (use <kbd>Ctrl + C</kbd> to copy marked items as text; <kbd>Esc</kbd> clears marks)</td></tr>
                 </tbody>
             </table>
 
@@ -727,6 +737,7 @@ pip install "federaide[all]"</code></pre>
             <ul>
                 <li><strong>Multiline Prompts:</strong> Press <kbd>Shift + Enter</kbd>, <kbd>Alt + Enter</kbd>, or <kbd>Ctrl + J</kbd> to insert line breaks without submitting your message.</li>
                 <li><strong>Dynamic Input Resizing:</strong> The prompt input bar automatically grows vertically (up to 5 lines) to accommodate multiline text and long prompts before scrolling internally.</li>
+                <li><strong>Brief vs. Verbose &amp; Scroll Controls:</strong> Press <kbd>Ctrl + B</kbd> in Chat to switch between compact single-line tool cards (with condensed edit summaries) and full verbose tool outputs. Press <kbd>Ctrl + U</kbd> to pause or resume automatic scrolling.</li>
             </ul>
 
             <h3>4.2. Attaching Files, Images, and Folders (`&` Shortcut)</h3>
@@ -736,6 +747,7 @@ pip install "federaide[all]"</code></pre>
             <ul>
                 <li><code>&amp;src/main.py</code> — Reads <code>main.py</code>, prepends line numbers to every line, and injects its contents directly into the prompt context.</li>
                 <li><code>&amp;diagram.png</code> or <code>&amp;report.pdf</code> — Attaches local images or PDF documents. If the active agent is vision-capable, FEDERaiDE automatically converts PDF pages and image files into visual payloads for the agent to inspect.</li>
+                <li><code>&amp;voice_note.wav</code> or <code>&amp;clip.mp3</code> — Automatically transcribes local audio files offline and injects the transcript directly into the conversation context.</li>
                 <li><code>&amp;src/</code> — Recursively scans the entire <code>src/</code> folder tree, reading all code files, documents, images, and PDFs into context.</li>
             </ul>
 
@@ -820,10 +832,88 @@ pip install "federaide[all]"</code></pre>
         </section>
 
         <!-- SECTION 6 -->
-        <section id="ide">
-            <h2>6. Built-in Code Editor & Program Runner (IDE View)</h2>
+        <section id="teams">
+            <h2>6. Team Workspaces, Sync &amp; Multi-Team Coordination</h2>
 
-            <h3>6.1. Workspace Architecture & View Navigation (<kbd>F6</kbd>)</h3>
+            <h3>6.1. Isolated Team Workspaces (<kbd>F1</kbd> / <code>/team</code>)</h3>
+            <p>
+                FEDERaiDE lets you organize your agents into completely separate <strong>Team Workspaces</strong>—each with its own roster of agents, core and episodic memories, active and passive skills, saved chat sessions, secrets vault, MCP server configuration, and color theme.
+            </p>
+            <p>
+                Press <kbd>F1</kbd> or type <code>/team</code> (or <code>/teams</code>) to open the <strong>Team Workspaces &amp; Remote Git</strong> modal.
+            </p>
+
+            <h3>6.2. Creating, Editing &amp; Switching Teams</h3>
+            <p>The top form in the Teams modal allows you to create a new team or edit any existing team:</p>
+            <ul>
+                <li><strong>Team Name:</strong> A friendly display name for your team (for example, <em>Scraper Team</em> or <em>Research Desk</em>).</li>
+                <li><strong>Folder Name or Path:</strong> Either a folder name (created inside your home directory, e.g. <code>.teamScraper</code>) or a full directory path where this team's workspace is stored.</li>
+                <li><strong>Save Team / Update Team:</strong> Saves your changes. When creating a brand-new team, FEDERaiDE switches into it and launches the onboarding wizard so you can configure the team's first agent right away.</li>
+                <li><strong>Clear Form:</strong> Resets all fields so you can enter details for a new team or restore an existing backup.</li>
+                <li><strong>Registered Teams List:</strong> Displayed at the bottom of the modal. The currently active workspace is marked <code>(Active Team)</code>. Use <strong>Switch</strong> to jump between teams, <strong>Edit</strong> to load a team into the form above, or <strong>Delete</strong> to either <em>Unregister Only</em> or <em>Delete Files from Disk</em>.</li>
+            </ul>
+
+            <h3>6.3. Multi-Device Backup &amp; Sync (Team Remote Repository)</h3>
+            <p>
+                You can back up any team workspace to a remote Git repository and keep your agents, memories, skills, and sessions synchronized across multiple computers or phones:
+            </p>
+            <ul>
+                <li><strong>Remote URL:</strong> The repository URL for this team (e.g., <code>https://github.com/org/my-team-backup.git</code>).</li>
+                <li><strong>Git Username &amp; Personal Access Token (PAT):</strong> Your repository credentials. Tokens are stored securely in your system keyring and are never written in plain text into workspace files.</li>
+                <li><strong>Pull:</strong> Fetches updates from the remote repository and merges them into your local team workspace.</li>
+                <li><strong>Push:</strong> Uploads your local team changes to the remote repository.</li>
+                <li><strong>Sync:</strong> Pushes local updates, or fetches, merges, and pushes automatically if another device updated the remote first.</li>
+                <li><strong>Restore:</strong> Enter a new empty <em>Folder Name or Path</em>, a <em>Remote URL</em>, and your credentials, then click <strong>Restore</strong> to clone an existing team backup onto a new device and activate it immediately.</li>
+            </ul>
+            <p>
+                If two devices modify the same team while offline and their histories diverge, FEDERaiDE displays a <strong>Git History Conflict Detected!</strong> prompt offering four clear choices: <strong>Attempt Merge</strong>, <strong>Keep Local (Force Push)</strong>, <strong>Keep Remote (Reset)</strong>, or <strong>Cancel</strong>.
+            </p>
+
+            <h3>6.4. Multi-Device &amp; Multi-User Coordination (Channel Relay)</h3>
+            <p>
+                Beyond backing up a single team, FEDERaiDE allows multiple distinct teams—even across different devices or trusted users—to discover one another and securely exchange tasks and file attachments through a shared <strong>Channel Relay</strong> repository:
+            </p>
+            <ul>
+                <li><strong>Team Identity Statement:</strong> A short description of your team's purpose and specialties. This charter is shared with other teams on the same channel so their agents know when to delegate work to your team.</li>
+                <li><strong>Channel Relay Repo URL:</strong> The shared relay repository URL used for peer discovery and encrypted team-to-team messaging.</li>
+                <li><strong>Channel Git Username &amp; Channel Git PAT:</strong> Credentials for accessing the relay repository.</li>
+                <li><strong>Team Coordination Password (PSK):</strong> Opens a dialog where you can view or set your shared coordination passphrase. All devices and collaborators sharing a channel must use the same coordination password so teams can verify identities and decrypt cross-team dispatches.</li>
+                <li><strong>Autodetected Channel Peers (via Relay) &amp; Sync Channel &amp; Refresh Peers:</strong> Click <strong>Sync Channel &amp; Refresh Peers</strong> to publish your team's identity statement and refresh the list of peer teams currently reachable on the channel.</li>
+            </ul>
+
+            <h4>Sending &amp; Receiving Cross-Team Dispatches</h4>
+            <ul>
+                <li><strong>Delegating Work:</strong> Once peer teams appear on the channel, your agents automatically see their capabilities and can send them tasks and file attachments directly—or you can send a task manually using <code>/send_team &lt;target_team&gt; &lt;instruction&gt; [&amp;attachments...]</code>.</li>
+                <li><strong>Incoming Dispatch Modal:</strong> FEDERaiDE checks the channel relay periodically in the background. When a dispatch arrives for your active team, an <strong>Incoming Dispatch</strong> popup displays the sender team, instructions, and any attached files alongside a countdown timer. Choose <strong>Accept &amp; Run</strong> to execute it immediately or <strong>Dismiss</strong> to keep any attached files staged locally without running. You can customize the check interval and countdown wait in Global Settings (<kbd>F3</kbd> / <code>/settings</code>).</li>
+            </ul>
+
+            <div class="callout callout-alert">
+                <h5>Security Best Practices for Remote Sync &amp; Team Coordination</h5>
+                <ul>
+                    <li><strong>Always Use Private Repositories:</strong> Any repository used for <em>Team Remote Backup/Sync</em> or as a <em>Multi-Team Coordination Relay</em> <strong>must be private</strong>. Never point these features at public repositories.</li>
+                    <li><strong>Guard &amp; Limit Credential Sharing:</strong> Your Personal Access Tokens (PATs) and Team Coordination Password (PSK) control access to your team workspaces and inter-team messages. Share them <strong>only</strong> with explicitly trusted parties and <strong>only for the duration of trust</strong>.</li>
+                    <li><strong>Rotate Immediately When Trust Ends:</strong> Security depends on proper usage—as soon as a collaborator leaves or trust ceases, immediately revoke and regenerate your Personal Access Tokens and set a new Team Coordination Password (PSK).</li>
+                </ul>
+            </div>
+
+            <h3>6.5. Offline Rollback System (<code>/rollback</code>)</h3>
+            <p>
+                FEDERaiDE automatically checkpoints your active team workspace after every completed turn. If an agent edits its own memories, skills, or configuration in a way you want to undo, you can rewind the entire team state offline:
+            </p>
+            <ul>
+                <li><code>/rollback</code> — Rewinds the active team workspace by 1 step.</li>
+                <li><code>/rollback &lt;N&gt;</code> — Rewinds the active team workspace by <code>N</code> steps (for example, <code>/rollback 3</code>).</li>
+            </ul>
+            <p>
+                Rolling back restores your team's agents, memories, skills, and session histories to that exact earlier checkpoint and updates your connected remote backup if configured.
+            </p>
+        </section>
+
+        <!-- SECTION 7 -->
+        <section id="ide">
+            <h2>7. Built-in Code Editor & Program Runner (IDE View)</h2>
+
+            <h3>7.1. Workspace Architecture & View Navigation (<kbd>F6</kbd>)</h3>
             <p>
                 Launching FEDERaiDE via the <code>federaide</code> command boots the full multi-panel Terminal IDE. Press <kbd>F6</kbd> at any time to cycle sequentially between the three primary interface views:
             </p>
@@ -833,7 +923,7 @@ pip install "federaide[all]"</code></pre>
                 <li><strong>Executions Dashboard (<code>exec_manager_view</code>):</strong> The tabbed terminal dashboard displaying live outputs, PTY terminal shells, and script execution logs. <em>(Note: <kbd>F6</kbd> automatically bypasses this view if no program executions are active or if only the idle panel is open).</em></li>
             </ol>
 
-            <h3>6.2. Workspace File Explorer & Folder Navigation</h3>
+            <h3>7.2. Workspace File Explorer & Folder Navigation</h3>
             <p>
                 The left-hand Explorer Pane (<code>#explorer_pane</code>) renders an interactive tree view of your active working directory.
             </p>
@@ -843,10 +933,11 @@ pip install "federaide[all]"</code></pre>
                 <li><strong>Set Highlighted Folder as Visual Root (<kbd>Ctrl + B</kbd>):</strong> Highlight any subfolder in the tree and press <kbd>Ctrl + B</kbd> to set that folder as the new visual root of your File Explorer tree.</li>
                 <li><strong>Creating New Files (<kbd>Ctrl + N</kbd>):</strong> Press <kbd>Ctrl + N</kbd> to open the filename modal and create a new empty file in the active workspace directory.</li>
                 <li><strong>Creating New Folders (<kbd>F7</kbd>):</strong> Press <kbd>F7</kbd> to open the folder modal and create a new directory or nested subfolder tree in your workspace root.</li>
-                <li><strong>Changing Workspace Root Directory (<kbd>F8</kbd> / <code>/dir</code>):</strong> Press <kbd>F8</kbd> or type <code>/dir</code> to open the interactive directory selector modal (<code>DirectoryModal</code>) to navigate your drive and switch the application's root working directory.</li>
+                <li><strong>Changing Workspace Root Directory (<kbd>F8</kbd> / <code>/dir</code>):</strong> Press <kbd>F8</kbd> or type <code>/dir</code> to open the interactive directory selector modal to navigate your drive and switch the application's root working directory.</li>
+                <li><strong>Marking &amp; Copying Files as Formatted Text (<kbd>M</kbd> / <kbd>Esc</kbd> / <kbd>Ctrl + C</kbd>):</strong> Highlight any file or folder in the Explorer and press <kbd>M</kbd> to mark or unmark it (marked items display a green <code>✓</code>; press <kbd>Esc</kbd> to clear all marks). Press <kbd>Ctrl + C</kbd> while focused on the Explorer to copy the highlighted item—or every marked file and folder—as cleanly labeled text blocks to your system clipboard.</li>
             </ul>
 
-            <h3>6.3. Tabbed Code Editor & Document Management</h3>
+            <h3>7.3. Tabbed Code Editor & Document Management</h3>
             <p>
                 The central Editor Pane (<code>#editor_pane</code>) provides multi-document tabbed editing with automatic language detection, line numbers, soft wrapping controls, and syntax highlighting across 18+ file extensions.
             </p>
@@ -862,10 +953,12 @@ pip install "federaide[all]"</code></pre>
             <ul>
                 <li><strong>Save Active File (<kbd>Ctrl + S</kbd>):</strong> Press <kbd>Ctrl + S</kbd> to write changes in the current editor tab directly to disk.</li>
                 <li><strong>Save As (<kbd>Ctrl + Shift + S</kbd>):</strong> Press <kbd>Ctrl + Shift + S</kbd> to open the "Save As" modal, allowing you to save the document under a new filename or path.</li>
-                <li><strong>Copy Selected Text (<kbd>Ctrl + C</kbd>):</strong> Highlight text inside any open editor tab and press <kbd>Ctrl + C</kbd> to copy the selection directly to your native system clipboard (integrated via <code>pyperclip</code>).</li>
+                <li><strong>Copy Selected Text (<kbd>Ctrl + C</kbd>):</strong> Highlight text inside any open editor tab and press <kbd>Ctrl + C</kbd> to copy the selection directly to your native system clipboard.</li>
+                <li><strong>Indent &amp; Dedent Blocks (<kbd>Ctrl + Tab</kbd> / <kbd>Shift + Tab</kbd>):</strong> Visual indent guides help track nested blocks. Select one or more lines and press <kbd>Ctrl + Tab</kbd> (or <kbd>Tab</kbd> on a multi-line selection) to indent, or <kbd>Shift + Tab</kbd> to dedent.</li>
+                <li><strong>Horizontal Panning (<kbd>Ctrl + Scroll</kbd>):</strong> Hold <kbd>Ctrl</kbd> while scrolling the mouse wheel to pan horizontally across long lines without wrapping.</li>
             </ul>
 
-            <h3>6.4. Real-Time Code Structure Outline & Jump Navigation</h3>
+            <h3>7.4. Real-Time Code Structure Outline & Jump Navigation</h3>
             <p>
                 The right-hand Structure Pane (<code>#outline_pane</code>) parses open code documents in real-time using high-speed Tree-Sitter language sidecars across 10+ supported programming languages (Python, Go, Rust, C, C++, TypeScript, JavaScript, PHP, Bash, CSS).
             </p>
@@ -879,7 +972,7 @@ pip install "federaide[all]"</code></pre>
                 <li><strong>One-Click & Keyboard Line Jumping:</strong> Select any symbol node in the Structure Tree and press <kbd>Enter</kbd> (or click with your mouse). FEDERaiDE instantly moves the code editor cursor directly to that symbol's starting line number, scrolls the line into view, and focuses the editor.</li>
             </ul>
 
-            <h3>6.5. Find & Replace Modal (<kbd>Ctrl + F</kbd>)</h3>
+            <h3>7.5. Find & Replace Modal (<kbd>Ctrl + F</kbd>)</h3>
             <p>
                 Press <kbd>Ctrl + F</kbd> while editing any document tab to open the Find & Replace modal screen:
             </p>
@@ -891,7 +984,7 @@ pip install "federaide[all]"</code></pre>
                 <li><strong>Replacing Matches (<kbd>Replace</kbd> / <kbd>All</kbd>):</strong> Click <strong>Replace</strong> to substitute the currently selected match, or click <strong>All</strong> to replace every occurrence across the entire file simultaneously with an instant status toast notification.</li>
             </ul>
 
-            <h3>6.6. Program Execution & Live Executions Dashboard (<kbd>Ctrl + R</kbd> & <kbd>Ctrl + E</kbd>)</h3>
+            <h3>7.6. Program Execution & Live Executions Dashboard (<kbd>Ctrl + R</kbd> & <kbd>Ctrl + E</kbd>)</h3>
 
             <h4>Running Code (<kbd>Ctrl + R</kbd>)</h4>
             <p>
@@ -920,7 +1013,7 @@ pip install "federaide[all]"</code></pre>
                 <li><strong>Close Execution Tab (<kbd>Ctrl + W</kbd>):</strong> Press <kbd>Ctrl + W</kbd> to close the active execution tab (terminating the process if still active). When the last execution tab is closed, the dashboard automatically resets to its Idle state and returns focus to the Code Editor workspace.</li>
             </ul>
 
-            <h3>6.7. Custom Language Executables & Flags Configuration (<kbd>F9</kbd>)</h3>
+            <h3>7.7. Custom Language Executables & Flags Configuration (<kbd>F9</kbd>)</h3>
             <p>
                 Press <kbd>F9</kbd> to open the Execution Settings modal (<code>SettingsModal</code>) to configure custom compiler or interpreter paths and execution flags for 13+ supported languages:
             </p>
@@ -935,7 +1028,7 @@ pip install "federaide[all]"</code></pre>
                 </li>
             </ul>
 
-            <h3>6.8. Virtual Environment (Venv) Manager (<kbd>F10</kbd>)</h3>
+            <h3>7.8. Virtual Environment (Venv) Manager (<kbd>F10</kbd>)</h3>
             <p>
                 Press <kbd>F10</kbd> to open the Venv Manager dialog (<code>VenvManagerModal</code>) to manage isolated Python execution environments:
             </p>
@@ -947,22 +1040,22 @@ pip install "federaide[all]"</code></pre>
             </ul>
         </section>
 
-        <!-- SECTION 7 -->
+        <!-- SECTION 8 -->
         <section id="skills">
-            <h2>7. Teaching Agents New Skills</h2>
+            <h2>8. Teaching Agents New Skills</h2>
 
-            <h3>7.1. Passive Skills vs. Active Skills</h3>
+            <h3>8.1. Passive Skills vs. Active Skills</h3>
             <ul>
                 <li><strong>Passive Skills (Playbooks):</strong> Markdown procedural documents containing step-by-step guidelines, rules, or checklists for agents to follow when performing specific tasks.</li>
                 <li><strong>Active Skills (Executable Tools):</strong> Standalone programs (Python scripts, shell scripts, C/Rust binaries, or compiled CLI utilities) stored in your agent's skills library that agents execute directly as custom tools on demand.</li>
             </ul>
 
-            <h3>7.2. Creating Passive Playbooks</h3>
+            <h3>8.2. Creating Passive Playbooks</h3>
             <p>
                 Agents automatically save playbooks when they complete complex workflows using the <code>distill_journey</code> tool. You can also ask an agent to save a playbook manually, read existing playbooks using <code>read_skill</code>, or delete old playbooks using <code>delete_passive_skill</code>.
             </p>
 
-            <h3>7.3. How Active Skills Are Authored &amp; Installed</h3>
+            <h3>8.3. How Active Skills Are Authored &amp; Installed</h3>
             <p>
                 Active skills do not have to be written exclusively by AI agents. FEDERaiDE strongly encourages users to <strong>write custom programs themselves</strong> or <strong>download and audit useful CLI scripts and utilities from GitHub or community repositories</strong>!
             </p>
@@ -978,7 +1071,7 @@ pip install "federaide[all]"</code></pre>
                 <strong>The Unified Agent Installation Pipeline:</strong> Regardless of who wrote or downloaded the code, you do not need to manually format JSON schemas or configure internal skill folders. Simply point your agent to the script files in your workspace and pass any accompanying instructions or documentation. The agent then runs <code>prepare_active_skill</code> (to set up an isolated virtual environment, build dependencies, and execute a live validation test) followed by <code>finalize_active_skill</code> (to automatically generate the tool schema, create the usage manual playbook, initialize Git version control, and register the tool into its permanent library).
             </p>
 
-            <h3>7.4. Staging &amp; Registering Active Skills</h3>
+            <h3>8.4. Staging &amp; Registering Active Skills</h3>
             <p>FEDERaiDE manages active skill installation in a 2-stage automated pipeline:</p>
             <ol>
                 <li>
@@ -1002,7 +1095,7 @@ pip install "federaide[all]"</code></pre>
                 <li><strong>Keyword Mode (Default):</strong> Omit <code>arg_order</code> if your script accepts command-line flags (e.g. <code>--param1 value</code>).</li>
             </ul>
 
-            <h3>7.5. Multimodal Active Skills: Returning Images Directly to Agents</h3>
+            <h3>8.5. Multimodal Active Skills: Returning Images Directly to Agents</h3>
             <p>
                 One of FEDERaiDE's most powerful capabilities is that <strong>Active Skills can be fully multimodal</strong>. An active skill does not just return plain text—it can generate and return rich visual data (plots, charts, diagrams, processed images, CAD renders, or desktop screenshots) directly back into the agent's vision context!
             </p>
@@ -1026,7 +1119,7 @@ pip install "federaide[all]"</code></pre>
                 </ul>
             </div>
 
-            <h3>7.6. Skill Version Control &amp; Maintenance</h3>
+            <h3>8.6. Skill Version Control &amp; Maintenance</h3>
             <p>
                 Every finalized skill folder is initialized as an independent Git repository. Use the <code>fix_active_skill</code> tool to maintain your tools:
             </p>
@@ -1038,7 +1131,7 @@ pip install "federaide[all]"</code></pre>
                 <li><strong>Management &amp; Deletion:</strong> Use <code>manage_active_skill</code> to rename or delete active tools, and <code>delete_passive_skill</code> to delete playbook manuals.</li>
             </ul>
 
-            <h3>7.7. Model Context Protocol (MCP) Server Integration</h3>
+            <h3>8.7. Model Context Protocol (MCP) Server Integration</h3>
             <p>
                 FEDERaiDE natively supports the <strong>Model Context Protocol (MCP)</strong> specification. You can connect any standard MCP server (such as filesystem tools, Postgres connectors, GitHub integrations, Canva integration, Playright browser automation etc.):
             </p>
@@ -1048,23 +1141,33 @@ pip install "federaide[all]"</code></pre>
                 <li><strong>Encrypted Credential Storage:</strong> Your MCP server configuration is encrypted and stored securely within your OS Keyring in chunks to prevent plain-text credential leaks on disk.</li>
                 <li><strong>Granular Ability Controls:</strong> Newly discovered MCP tools appear under <strong>Manage Agent Abilities...</strong> (<kbd>F4</kbd>), where you can enable or disable them on a per-agent basis. New MCP tools discovered are disabled by default for all agents, please enable them using this modal for whichever agents you would like.</li>
             </ul>
+            <h3>8.8. Encrypted Secrets &amp; Native API Integration (<code>/secrets</code>)</h3>
+            <p>
+                FEDERaiDE includes a local <strong>Secrets &amp; Mnemonics Vault</strong> accessible via the <code>/secrets</code> command, allowing your Active Skills to connect to external APIs, databases, and cloud services directly—without needing third-party wrappers and without exposing your credentials to your LLM provider.
+            </p>
+            <ul>
+                <li><strong>Adding Secrets:</strong> Type <code>/secrets</code> to open the team-scoped secrets manager. Click <strong>+ Add Row</strong>, enter a short <strong>Mnemonic</strong> name (for example, <code>STRIPE_API_KEY</code>) and your <strong>Secret</strong> value, optionally toggle <strong>Show Secrets</strong> to verify your input, and click <strong>Save</strong>.</li>
+                <li><strong>Using Placeholders:</strong> Reference your secret in scripts or Active Skill test inputs using percentage-wrapped mnemonics (such as <code>%STRIPE_API_KEY%</code>).</li>
+                <li><strong>Active Skills vs. MCP Credential Handling:</strong> When you configure external <strong>MCP</strong> servers, your API tokens are passed to and handled by those external MCP server processes. By contrast, secrets stored in <code>/secrets</code> for <strong>Active Skills</strong> remain encrypted locally inside your system keyring and are <strong>never transmitted to your LLM service provider</strong>.</li>
+                <li><strong>Automatic Masking &amp; Just-in-Time Substitution:</strong> Whenever a secret value appears in chat messages, tool outputs, file previews, or diffs, FEDERaiDE automatically masks it back to <code>%mnemonic%</code> before anything reaches the screen or the AI model. Actual secret values are substituted strictly during local script execution and immediately reverted as soon as the command finishes—letting your agents call any API securely, directly, and natively without any MCP wrapper.</li>
+            </ul>
         </section>
 
-        <!-- SECTION 8 -->
+        <!-- SECTION 9 -->
         <section id="research">
-            <h2>8. Deep Research & Automated PDF Reports</h2>
+            <h2>9. Deep Research & Automated PDF Reports</h2>
 
-            <h3>8.1. How Deep Research Works</h3>
+            <h3>9.1. How Deep Research Works</h3>
             <p>
                 When assigned a complex research topic, FEDERaiDE spawns a team of parallel sub-agents in the background. Each sub-agent explores a different angle of the research topic simultaneously, gathering web sources, evaluating images, and synthesizing findings.
             </p>
 
-            <h3>8.2. Triggering Deep Research</h3>
+            <h3>9.2. Triggering Deep Research</h3>
             <p>
                 Ask your agent to perform deep research on any topic (e.g., <em>"Perform a deep research report on quantum dot cellular automata"</em>) or call the <code>perform_research</code> tool.
             </p>
 
-            <h3>8.3. Live Progress Dashboard</h3>
+            <h3>9.3. Live Progress Dashboard</h3>
             <p>
                 During deep research, a split-pane dashboard appears in the chat view:
             </p>
@@ -1073,7 +1176,7 @@ pip install "federaide[all]"</code></pre>
                 <li><strong>Right Pane:</strong> Streams real-time research logs, search queries, and web page fetches as they occur.</li>
             </ul>
 
-            <h3>8.4. Enabling the Deep Research Image Companion (Illustrator)</h3>
+            <h3>9.4. Enabling the Deep Research Image Companion (Illustrator)</h3>
             <p>
                 The Deep Research Image Companion gathers, verifies, and embeds visual diagrams into final research reports. This feature is <strong>disabled by default</strong>.
             </p>
@@ -1099,12 +1202,12 @@ pip install "federaide[all]"</code></pre>
                 </p>
             </div>
 
-            <h3>8.5. Standalone PDF Generation Tool (`render_pdf`)</h3>
+            <h3>9.5. Standalone PDF Generation Tool (`render_pdf`)</h3>
             <p>
                 Agents (and users via prompt directives) can convert any Markdown text or <code>.md</code> document in the workspace into a styled PDF report on demand using the built-in <code>render_pdf</code> tool. It automatically renders headings, code blocks, tables, and clickable hyperlinks.
             </p>
 
-            <h3>8.6. Global Settings & PDF Styling Customization (<kbd>F3</kbd> / `/settings`)</h3>
+            <h3>9.6. Global Settings & PDF Styling Customization (<kbd>F3</kbd> / `/settings`)</h3>
             <p>Press <kbd>F3</kbd> or type <code>/settings</code> to customize global harness parameters:</p>
             <ul>
                 <li><strong>Search Providers:</strong> Choose between <strong>DuckDuckGo (Built-in)</strong> or a self-hosted / private <strong>SearXNG</strong> instance by providing your SearXNG URL.</li>
@@ -1114,29 +1217,30 @@ pip install "federaide[all]"</code></pre>
                 <li><strong>Research Limits:</strong> Configure maximum parallel sub-agents (1–10), target context token limit (default: 28,000 tokens), and minimum report token length.</li>
                 <li><strong>PDF Typography &amp; Styling:</strong> Customize <code>pdf_body_font</code> (e.g. Space Grotesk), <code>pdf_header_font</code> (e.g. Michroma), <code>pdf_code_font</code> (e.g. Space Mono), <code>pdf_body_font_size</code> (e.g. 11pt), <code>pdf_h1_font_size</code> (e.g. 28pt), custom footer text, and rendering DPI (or use <code>/dpi &lt;number&gt;</code>).</li>
                 <li><strong>UI Colors:</strong> Customize User Name, User Label Color, Model Label Color, and Diff Addition/Deletion highlight colors.</li>
+                <li><strong>Team Relay &amp; Security:</strong> Configure <em>Relay Check Interval</em> and <em>Team Message Auto-Accept Wait</em> for cross-team dispatches, toggle <em>Send prompt immediately upon releasing Hold-to-Talk (F12)</em>, choose <em>Pre-execution Compression Mode</em> (<code>Self</code> or <code>Borrow</code>), and select your <em>Keyring Storage Backend</em>.</li>
             </ul>
         </section>
 
-        <!-- SECTION 9 -->
+        <!-- SECTION 10 -->
         <section id="voice">
-            <h2>9. Voice & Speech Features</h2>
+            <h2>10. Voice, Speech &amp; Offline Models</h2>
 
-            <h3>9.1. Text-to-Speech (TTS) Output</h3>
+            <h3>10.1. Text-to-Speech (TTS) Output</h3>
             <p>
                 Type <code>/tts</code> to toggle voice output on or off. When enabled, agents will speak their responses out loud using natural-sounding offline neural voices. Type <code>/readback</code> to re-read the last agent response out loud.
             </p>
 
-            <h3>9.2. Setting Up Individual Agent Voices</h3>
+            <h3>10.2. Setting Up Individual Agent Voices</h3>
             <p>
                 Every agent can be assigned its own distinct voice in the Agent Editor (<kbd>F4</kbd>). This allows you to hear which agent is responding without looking at your screen. Over 50 male and female voices across American, British, Japanese, Mandarin, Spanish, French, Italian, and Hindi accents are supported.
             </p>
 
-            <h3>9.3. Hands-Free Voice Dictation (Speech-to-Text / STT)</h3>
+            <h3>10.3. Hands-Free Voice Dictation (Speech-to-Text / STT)</h3>
             <p>
                 Type <code>/stt</code> to activate offline background hotword listening. Once active, FEDERaiDE listens to your microphone continuously without sending any audio to external cloud servers.
             </p>
 
-            <h3>9.4. Dictation Triggers & Control Hotwords</h3>
+            <h3>10.4. Dictation Triggers & Control Hotwords</h3>
             <p>While Speech-to-Text is active, you can control dictation entirely with your voice:</p>
             <ul>
                 <li><strong>Start Dictation:</strong> Say any start trigger (e.g. <code>AGENT</code>, <code>ASSISTANT</code>, or <code>COMPUTER</code>) to begin dictating text into your prompt bar.</li>
@@ -1146,17 +1250,35 @@ pip install "federaide[all]"</code></pre>
                 <li><strong>Agent Invocation Hotword:</strong> Say <code>ATTENTION &lt;AgentName&gt;</code> (e.g. <em>"ATTENTION RITA"</em> or <em>"ATTENTION TEAM"</em>) to target and route your spoken prompt to a specific agent persona.</li>
             </ul>
 
-            <h3>9.5. Testing Your Microphone & Triggers (`/mictest`)</h3>
+            <h3>10.5. Testing Your Microphone & Triggers (`/mictest`)</h3>
             <p>
                 Type <code>/mictest</code> to open an isolated microphone and hotword testing sandbox. You can speak out loud, monitor live transcription logs, verify trigger word detection, and test noise energy thresholds before using dictation in active conversations.
             </p>
+            <h3>10.6. Hold-to-Talk Dictation (<kbd>F12</kbd>)</h3>
+            <p>
+                Prefer push-to-talk over continuous wakeword listening? Press and hold <kbd>F12</kbd> at any time to start recording your voice immediately without trigger words or silence cutoffs. Release <kbd>F12</kbd> when you finish speaking to transcribe:
+            </p>
+            <ul>
+                <li><strong>Preview Mode (Default):</strong> Transcribed text is placed into the prompt bar so you can review or edit it before sending. Switch anytime with <code>/stt preview</code>.</li>
+                <li><strong>Instant Send Mode:</strong> Type <code>/stt send</code> (or check <em>Send prompt immediately upon releasing Hold-to-Talk (F12)</em> in Global Settings <kbd>F3</kbd>) to submit your spoken prompt automatically the moment you release <kbd>F12</kbd>.</li>
+            </ul>
+
+            <h3>10.7. Managing &amp; Testing Offline Models (<code>/models</code>)</h3>
+            <p>
+                Type <code>/models</code> to open the <strong>Model Manager</strong>, where you can switch, redownload, and test all local offline AI models used for voice and memory search:
+            </p>
+            <ul>
+                <li><strong>Text-to-Speech Quality:</strong> Switch between <code>INT8</code> (fast default), <code>FP16</code>, and <code>FP32</code> voice models and click <strong>Test TTS</strong> to preview audio output.</li>
+                <li><strong>Speech-to-Text Models:</strong> Choose from English and multilingual offline models (including <code>tiny.en</code>, <code>base.en</code>, <code>small.en</code>, <code>medium.en</code>, multilingual <code>medium</code>, as well as <code>IndicWhisper</code> and <code>IndicConformer</code> for Hindi and Indic languages) and test your microphone with <strong>Test STT</strong>.</li>
+                <li><strong>Semantic Search / Embeddings:</strong> Select your preferred embedding model (such as <code>all-MiniLM-L6-v2</code>, <code>all-MiniLM-L12-v2</code>, <code>LaBSE</code> for 109 languages, or <code>LEALLA</code> variants), click <strong>Test Embeddings</strong> to verify it, and click <strong>Convert Episodic Memory</strong> to re-index your existing session history to the new model.</li>
+            </ul>
         </section>
 
-        <!-- SECTION 10 -->
+        <!-- SECTION 11 -->
         <section id="telegram">
-            <h2>10. Telegram Mobile Integration</h2>
+            <h2>11. Telegram Mobile Integration</h2>
 
-            <h3>10.1. Connecting FEDERaiDE to Telegram</h3>
+            <h3>11.1. Connecting FEDERaiDE to Telegram</h3>
             <p>You can connect your FEDERaiDE agent team directly to your smartphone via Telegram:</p>
             <ol>
                 <li>Type <code>/telegram</code> to open the Telegram Bot Configuration modal.</li>
@@ -1179,7 +1301,7 @@ pip install "federaide[all]"</code></pre>
                 </ul>
             </div>
 
-            <h3>10.2. Messaging Your AI Team & Sending Files</h3>
+            <h3>11.2. Messaging Your AI Team & Sending Files</h3>
             <p>
                 Once connected, you can message your bot on Telegram while away from your computer. You can use standard prompts, mentions (e.g., <code>@Rita</code>), and team broadcasts. 
             </p>
@@ -1188,22 +1310,22 @@ pip install "federaide[all]"</code></pre>
                 <li><strong>Requesting Files from Computer:</strong> When <em>Allow Sending Files</em> is checked, agents can use the <code>send_file_to_telegram</code> tool to deliver workspace files, code scripts, datasets, or images directly to your phone.</li>
             </ul>
 
-            <h3>10.3. Mobile Voice Notes & Automatic PDF Deliveries</h3>
+            <h3>11.3. Mobile Voice Notes & Automatic PDF Deliveries</h3>
             <p>
                 When <em>Enable Telegram TTS</em> is checked in <code>/telegram</code>, agents send audio voice notes back to your phone using their assigned voice persona. When a Deep Research run finishes on your computer, the finished PDF report is automatically uploaded directly to your Telegram chat.
             </p>
         </section>
 
-        <!-- SECTION 11 -->
+        <!-- SECTION 12 -->
         <section id="scheduler">
-            <h2>11. Scheduled Task Routines</h2>
+            <h2>12. Scheduled Task Routines</h2>
 
-            <h3>11.1. Setting Up Automated Tasks</h3>
+            <h3>12.1. Setting Up Automated Tasks</h3>
             <p>
                 Type <code>/schedule</code> to open the Scheduled Tasks manager. From this modal, you can instruct agents to run automated workflows at specific times of the day.
             </p>
 
-            <h3>11.2. Repeat Cycles</h3>
+            <h3>12.2. Repeat Cycles</h3>
             <p>When creating a scheduled task, choose from four repeat cycles:</p>
             <ul>
                 <li><strong>Daily:</strong> Executes every day at the designated 24-hour time (<code>HH:MM</code>).</li>
@@ -1212,7 +1334,7 @@ pip install "federaide[all]"</code></pre>
                 <li><strong>Annually:</strong> Executes once a year on the specified date.</li>
             </ul>
 
-            <h3>11.3. Task Due Alert & Offline Catch-Up Logic</h3>
+            <h3>12.3. Task Due Alert & Offline Catch-Up Logic</h3>
             <p>
                 When a task becomes due, FEDERaiDE presents a 60-second countdown alert modal offering three choices: <strong>Run Now</strong>, <strong>Defer 15 Min</strong>, or <strong>Skip</strong>. If no action is taken before the countdown expires, the task executes automatically. Click <strong>Edit</strong> next to any saved task in the Scheduled Tasks modal to reload its parameters for modification.
             </p>
@@ -1221,11 +1343,11 @@ pip install "federaide[all]"</code></pre>
             </p>
         </section>
 
-        <!-- SECTION 12 -->
+        <!-- SECTION 13 -->
         <section id="memory">
-            <h2>12. Memory & Context Management</h2>
+            <h2>13. Memory, Inner Life &amp; Context Management</h2>
 
-            <h3>12.1. How Agent Core Memory Works</h3>
+            <h3>13.1. How Agent Core Memory Works</h3>
             <p>
                 Agents maintain persistent core memories stored in two categories:
             </p>
@@ -1237,12 +1359,12 @@ pip install "federaide[all]"</code></pre>
                 Agents automatically create, edit, or delete memory entries when learning new facts during conversation.
             </p>
 
-            <h3>12.2. Searching Past Conversations (Episodic Memory)</h3>
+            <h3>13.2. Searching Past Conversations (Episodic Memory)</h3>
             <p>
                 Agents can search through historical chat sessions semantically using the <code>search_episodic_memory</code> tool. They can recall past decisions, architectural choices, and previous discussions even if exact keywords don't match, and retrieve full verbatim chat histories using <code>retrieve_episodic_memory</code>.
             </p>
 
-            <h3>12.3. Context Compression Details (`/compress`)</h3>
+            <h3>13.3. Context Compression Details (`/compress`)</h3>
             <p>
                 Typing <code>/compress</code> condenses older conversation turns into a first-person technical Markdown summary (<code>[SYSTEM HISTORICAL RECALL SUMMARY]</code>), freeing token context while retaining exact file paths, code structures, and project decisions.
             </p>
@@ -1251,16 +1373,23 @@ pip install "federaide[all]"</code></pre>
                 <li><strong>Multimodal Preservation:</strong> Generated or attached images in the compressed history are automatically saved as persistent file references, ensuring visual context survives compression.</li>
             </ul>
 
-            <h3>12.4. Memory Consolidation (`/consolidate`) &amp; Backstory Sync (`/backstory`)</h3>
+            <h3>13.4. Memory Consolidation (`/consolidate`) &amp; Backstory Sync (`/backstory`)</h3>
             <ul>
                 <li><strong>Manual Memory Consolidation (<code>/consolidate</code>):</strong> Instructs the active agent to review its <code>MEMORY.json</code> store, combine related memorylets, prune obsolete entries, resolve contradictions (retaining newer data), and split clumped memorylets into individual atomic facts.</li>
                 <li><strong>Backstory Synchronization (<code>/backstory</code>):</strong> Forces an immediate translation and update of all agent backstories across your team into 3rd-person format for multi-agent intercom routing.</li>
             </ul>
+            <h3>13.5. Agent Inner Life &amp; Emotions (<code>/inner_life</code> / <code>/mood</code>)</h3>
+            <p>
+                When enabled in the Agent Editor (<kbd>F4</kbd>), each agent maintains a living emotional inner life—experiencing ongoing moods, conversational momentum, relational feelings toward you and teammates, personal wishes, and lasting likes, dislikes, and bonds across sessions. An agent's current mood is displayed subtly beside its name in the bottom status bar and naturally colors its responses and voice pacing.
+            </p>
+            <p>
+                Type <code>/inner_life</code> or <code>/mood</code> to open the <strong>Inner Life &amp; Affect Inspector</strong>, where you can view any agent's active feelings, relational bonds, and personal sentiments, simulate time passing, or gently nudge and reset transient mood states. (Emotions are automatically paused during No-Memory sessions started with <kbd>Ctrl + Shift + K</kbd>.)
+            </p>
         </section>
 
-        <!-- SECTION 13 -->
+        <!-- SECTION 14 -->
         <section id="slash-commands">
-            <h2>13. Complete Slash Command Reference</h2>
+            <h2>14. Complete Slash Command Reference</h2>
 
             <table>
                 <thead>
@@ -1271,6 +1400,10 @@ pip install "federaide[all]"</code></pre>
                 </thead>
                 <tbody>
                     <tr><td><code>/help</code></td><td>Displays the interactive command help menu and keyboard guide.</td></tr>
+                    <tr><td><code>/team</code> or <code>/teams</code></td><td>Opens the Team Workspaces, Remote Sync, and Multi-Team Coordination manager (<kbd>F1</kbd>).</td></tr>
+                    <tr><td><code>/send_team &lt;team&gt; &lt;instruction&gt; [&amp;files...]</code></td><td>Dispatches an encrypted task and optional file attachments to a peer team on your coordination channel.</td></tr>
+                    <tr><td><code>/rollback [N]</code></td><td>Rewinds the active team workspace (agents, memories, skills, and sessions) by 1 or <code>N</code> checkpoints.</td></tr>
+                    <tr><td><code>/secrets</code></td><td>Opens the local encrypted Secrets &amp; Mnemonics vault (<code>%mnemonic%</code>) for Active Skills.</td></tr>
                     <tr><td><code>/arm</code></td><td>Cycles safety permission modes (<code>SAFE</code> ↔ <code>SEMI-AUTO</code> ↔ <code>FULL-AUTO</code>).</td></tr>
                     <tr><td><code>/safe</code></td><td>Instantly locks the system into <code>SAFE</code> (read-only) mode.</td></tr>
                     <tr><td><code>/tools</code></td><td>Lists all available tools and their current permission status.</td></tr>
@@ -1283,7 +1416,8 @@ pip install "federaide[all]"</code></pre>
                     <tr><td><code>/init</code></td><td>Creates a baseline <code>Federaide.md</code> context instructions file in your workspace.</td></tr>
                     <tr><td><code>/skills</code></td><td>Lists all passive playbooks and active executable tools registered to your agent.</td></tr>
                     <tr><td><code>/tts</code></td><td>Toggles Text-to-Speech voice output on or off.</td></tr>
-                    <tr><td><code>/stt</code></td><td>Toggles Speech-to-Text background hotword listening on or off.</td></tr>
+                    <tr><td><code>/stt [send|preview]</code></td><td>Toggles Speech-to-Text hotword listening, or configures Hold-to-Talk (<kbd>F12</kbd>) release behavior (<code>send</code> vs. <code>preview</code>).</td></tr>
+                    <tr><td><code>/models</code></td><td>Opens the offline Model Manager to switch, download, and test TTS, STT, Hotword, and Embedding models.</td></tr>
                     <tr><td><code>/readback</code></td><td>Re-reads the last AI agent response out loud using TTS.</td></tr>
                     <tr><td><code>/mictest</code></td><td>Opens the sandboxed microphone and trigger word testing window.</td></tr>
                     <tr><td><code>/speech</code></td><td>Opens the Speech &amp; Audio configuration settings modal.</td></tr>
@@ -1295,17 +1429,19 @@ pip install "federaide[all]"</code></pre>
                     <tr><td><code>/settings</code></td><td>Opens global harness settings (search pacing, retries, research token limits, PDF styling, UI colors).</td></tr>
                     <tr><td><code>/backstory</code></td><td>Forces an immediate 3rd-person translation and update of all agent backstories.</td></tr>
                     <tr><td><code>/consolidate</code></td><td>Consolidates, unifies, and prunes core memorylets in <code>MEMORY.json</code>.</td></tr>
+                    <tr><td><code>/inner_life</code> or <code>/mood</code></td><td>Opens the Inner Life &amp; Affect Inspector for viewing and tuning agent emotions, bonds, and sentiments.</td></tr>
+                    <tr><td><code>/ide</code></td><td>Switches directly to the Code Editor workspace when running in full IDE mode.</td></tr>
                     <tr><td><code>/update</code></td><td>Checks PyPI for software updates and displays release notes.</td></tr>
                     <tr><td><code>/version</code> or <code>/ver</code></td><td>Displays the currently installed version of FEDERaiDE.</td></tr>
                 </tbody>
             </table>
         </section>
 
-        <!-- SECTION 14 -->
+        <!-- SECTION 15 -->
         <section id="cli-reference">
-            <h2>14. Command-Line (CLI) Reference</h2>
+            <h2>15. Command-Line (CLI) Reference</h2>
 
-            <h3>14.1. Executable Launch Commands</h3>
+            <h3>15.1. Executable Launch Commands</h3>
             <p>FEDERaiDE provides two distinct executable launch entry points depending on your desired interface layout:</p>
             <table>
                 <thead>
@@ -1323,10 +1459,14 @@ pip install "federaide[all]"</code></pre>
                         <td><code>federate</code></td>
                         <td>Launches the streamlined <strong>Chat-Only View</strong>. Focused purely on multi-agent conversation, voice dictation/TTS, and background tool execution without code editor panels.</td>
                     </tr>
+                    <tr>
+                        <td><code>ide</code></td>
+                        <td>Launches the standalone <strong>Code Editor &amp; Program Runner</strong> without AI agents (equivalent to <code>federaide --no-agent</code>).</td>
+                    </tr>
                 </tbody>
             </table>
 
-            <h3>14.2. Command-Line Arguments & Flags</h3>
+            <h3>15.2. Command-Line Arguments &amp; Flags</h3>
             <p>Both <code>federaide</code> and <code>federate</code> accept optional command-line flags and positional arguments:</p>
             <table>
                 <thead>
@@ -1372,11 +1512,11 @@ pip install "federaide[all]"</code></pre>
             
         </section>
 
-        <!-- SECTION 15 -->
+        <!-- SECTION 16 -->
         <section id="troubleshooting">
-            <h2>15. Troubleshooting & Frequently Asked Questions</h2>
+            <h2>16. Troubleshooting & Frequently Asked Questions</h2>
 
-            <h3>15.1. Common Issues & Solutions</h3>
+            <h3>16.1. Common Issues & Solutions</h3>
 
             <h4>Q: How do I use my ChatGPT Plus/Pro subscription instead of pay-per-token API keys?</h4>
             <p>
@@ -1413,7 +1553,7 @@ pip install "federaide[all]"</code></pre>
                 <strong>Solution:</strong> Launch the application using the <code>federate</code> command instead of <code>federaide</code>.
             </p>
 
-            <h3>15.2. Software Updates (`/update`)</h3>
+            <h3>16.2. Software Updates (`/update`)</h3>
             <p>
                 Type <code>/update</code> or <code>/version</code> to check for new releases. FEDERaiDE queries PyPI and displays cumulative release notes for new versions. Click <strong>Update Now</strong> to launch the automated updater script, exit the app, update dependencies, and restart FEDERaiDE automatically. You can also select <em>Skip Version</em> or <em>Remind Later</em>.
             </p>
