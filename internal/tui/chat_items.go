@@ -692,6 +692,10 @@ func (t *ToolCallItem) Render(sty Styles, width int, expanded bool) string {
 	}
 
 	summary, exitError := t.Summary, ""
+	search := t.ToolName == "search_web"
+	if search {
+		summary = ""
+	}
 	if finalized && isTerminalStreamTool(t.ToolName) {
 		// The terminal tool appends the exit status after the command output.
 		trimmed := strings.TrimRight(summary, "\r\n")
@@ -703,28 +707,34 @@ func (t *ToolCallItem) Render(sty Styles, width int, expanded bool) string {
 	}
 	bodyW := max(16, cw-4)
 	var body []chatLine
-	switch t.Status {
-	case ToolStatusQueued:
+	switch {
+	case search && finalized:
+		text := uiText("search_results_sent_to_agent")
+		if t.Status != ToolStatusSuccess {
+			text = uiText("search_failed")
+		}
+		body = appendStaticToolLines(body, ansi.Hardwrap(text, max(1, cw-4), true))
+	case t.Status == ToolStatusQueued:
 		body = append(body, chatLine{text: sty.ToolCanceled.Render(uiText("queued_waiting_for_previous_tool"))})
-	case ToolStatusAwaitingPermission:
+	case t.Status == ToolStatusAwaitingPermission:
 		if t.WaitLabel != "" {
 			body = append(body, chatLine{text: sty.ToolWarnTag.Render(uiText("input")) + " " + t.Anim.Render()})
 		} else {
 			body = append(body, chatLine{text: sty.ToolWarnTag.Render(uiText("pending")) + " " + sty.DialogHint.Render(uiText("awaiting_approval")) + " " + t.Anim.Render()})
 		}
-	case ToolStatusRunning:
+	case t.Status == ToolStatusRunning:
 		body = append(body, chatLine{text: t.Anim.Render()})
 		if t.cachedBodyStatus != t.Status || t.cachedBodySummary != t.Summary || t.cachedBodyW != bodyW || t.cachedBodyTheme != sty.ThemeName {
-			t.cachedBodyOut = appendToolOutput(nil, sty, t.Summary, bodyW, false)
+			t.cachedBodyOut = appendToolOutput(nil, sty, summary, bodyW, false)
 			t.cachedBodyStatus = t.Status
 			t.cachedBodySummary = t.Summary
 			t.cachedBodyW = bodyW
 			t.cachedBodyTheme = sty.ThemeName
 		}
 		body = append(body, t.cachedBodyOut...)
-	case ToolStatusCanceled:
+	case t.Status == ToolStatusCanceled:
 		body = append(body, chatLine{text: sty.ToolCanceled.Render(uiText("canceled"))})
-	case ToolStatusError:
+	case t.Status == ToolStatusError:
 		summary := strings.TrimSpace(safeChatText(summary))
 		tag := sty.ToolErrTag.Render(uiText("error_174"))
 		style := lipgloss.NewStyle().Foreground(lipgloss.Color(sty.Palette.FgSubtle))
@@ -736,7 +746,7 @@ func (t *ToolCallItem) Render(sty Styles, width int, expanded bool) string {
 		} else {
 			body = append(body, chatLine{prefix: tag + " ", text: oneLine(summary), style: style, width: max(1, bodyW-10)})
 		}
-	case ToolStatusSuccess:
+	case t.Status == ToolStatusSuccess:
 		switch t.ToolName {
 		case "edit_file":
 			fp, _ := t.Args["filepath"].(string)
@@ -760,7 +770,9 @@ func (t *ToolCallItem) Render(sty Styles, width int, expanded bool) string {
 			body = appendToolOutput(body, sty, summary, bodyW, expanded)
 		}
 	}
-	body = appendToolOutput(body, sty, t.fileChanges, bodyW, expanded)
+	if !search {
+		body = appendToolOutput(body, sty, t.fileChanges, bodyW, expanded)
+	}
 
 	for i, line := range body {
 		conn := "  │ "

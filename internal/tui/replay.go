@@ -27,6 +27,7 @@ import (
 	"github.com/rock-lab/fedlite/internal/affect"
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/session"
+	"github.com/rock-lab/fedlite/internal/tools"
 )
 
 var (
@@ -72,9 +73,9 @@ func scrubReplayText(s string) string {
 	return s
 }
 
-func replayToolStatus(raw string) ToolStatus {
+func replayToolStatus(name, raw string) ToolStatus {
 	t := strings.TrimSpace(raw)
-	if strings.HasPrefix(t, "Error:") || strings.HasPrefix(t, "Error ") ||
+	if (name == "search_web" && tools.SearchFailed(t)) || strings.HasPrefix(t, "Error:") || strings.HasPrefix(t, "Error ") ||
 		strings.HasPrefix(t, "MCP Error:") || strings.HasPrefix(t, "MCP Tool Execution Failed:") {
 		return ToolStatusError
 	}
@@ -161,7 +162,7 @@ func (m *Model) replayChat(scrollToBottom bool) {
 						rawOut = matched.CompressedContent
 					}
 					tcItem.Summary = scrubReplayText(rawOut)
-					tcItem.Status = replayToolStatus(rawOut)
+					tcItem.Status = replayToolStatus(tcItem.ToolName, rawOut)
 				} else if session.PrivateInternalTools[tc.Name] {
 					tcItem.Status = ToolStatusSuccess
 					tcItem.Summary = uiText("private_internal_tool_output")
@@ -182,7 +183,7 @@ func (m *Model) replayChat(scrollToBottom bool) {
 				tcItem.StartedAt = time.Time{}
 				tcItem.FinishedAt = time.Time{}
 				tcItem.Summary = scrubReplayText(rawOut)
-				tcItem.Status = replayToolStatus(rawOut)
+				tcItem.Status = replayToolStatus(tcItem.ToolName, rawOut)
 				newItems = append(newItems, tcItem)
 				appendRemarks(out.UserRemarks)
 			}
@@ -214,7 +215,7 @@ func (m *Model) replayChat(scrollToBottom bool) {
 						tcItem.StartedAt = time.Time{}
 						tcItem.FinishedAt = time.Time{}
 						tcItem.Summary = scrubReplayText(tBody)
-						tcItem.Status = replayToolStatus(tBody)
+						tcItem.Status = replayToolStatus(tName, tBody)
 						newItems = append(newItems, tcItem)
 						lookIdx++
 					} else {
@@ -244,7 +245,7 @@ func (m *Model) replayChat(scrollToBottom bool) {
 				tcItem.StartedAt = time.Time{}
 				tcItem.FinishedAt = time.Time{}
 				tcItem.Summary = scrubReplayText(tBody)
-				tcItem.Status = replayToolStatus(tBody)
+				tcItem.Status = replayToolStatus(tName, tBody)
 				newItems = append(newItems, tcItem)
 				continue
 			}

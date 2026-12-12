@@ -1538,3 +1538,6 @@ Remaining output:
 "tool_picker_builtin","Built-in tools","অন্তর্নির্মিত টুল","बिल्ट-इन टूल"
 "tool_picker_mcp","MCP servers","MCP সার্ভার","MCP सर्वर"
 "tool_picker_group_keys","↑/↓ Move · Enter Expand server · Space Toggle server or Safe · D Disable","↑/↓ সরান · Enter সার্ভার খুলুন · Space সার্ভার বা সেফ বদলান · D নিষ্ক্রিয়","↑/↓ जाएँ · Enter सर्वर खोलें · Space सर्वर या सेफ़ बदलें · D बंद करें"
+"search_results_sent_to_agent","Search results sent to agent","অনুসন্ধানের ফল এজেন্টকে পাঠানো হয়েছে","खोज के नतीजे एजेंट को भेजे गए"
+"search_failed","Search failed","অনুসন্ধান ব্যর্থ হয়েছে","खोज विफल रही"
+"fetch_browser_challenge","The site returned a Cloudflare browser challenge. Open the page in a browser or provide an accessible copy.","সাইটটি Cloudflare-এর ব্রাউজার যাচাই দেখিয়েছে। ব্রাউজারে পৃষ্ঠাটি খুলুন অথবা পড়া যায় এমন একটি কপি দিন।","साइट ने Cloudflare की ब्राउज़र जाँच दिखाई। पेज को ब्राउज़र में खोलें या पढ़ी जा सकने वाली प्रति दें।"

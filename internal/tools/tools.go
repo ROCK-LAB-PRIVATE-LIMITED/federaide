@@ -482,6 +482,18 @@ func saveLastSearchTime(t float64) {
 	_ = config.AtomicWriteFile(searchStatePath(), b, 0o644)
 }
 
+func searchPacingInterval(base float64) float64 {
+	if base <= 0 {
+		return 0
+	}
+	for {
+		factor := 2*rand.Float64() - 1
+		if factor > -1 && factor < 1 {
+			return base + factor*(base/10)
+		}
+	}
+}
+
 func getSearchDelay() time.Duration {
 	searchMu.Lock()
 	defer searchMu.Unlock()
@@ -490,15 +502,7 @@ func getSearchDelay() time.Duration {
 	if disk := loadLastSearchTime(); disk > lastSearchTime {
 		lastSearchTime = disk
 	}
-	base := config.LoadGlobalSettings().SearchPacingDelay
-	jitter := 0.0
-	if base > 9.0 {
-		jitter = (rand.Float64() * 18.0) - 9.0
-	}
-	target := base + jitter
-	if target < 0 {
-		target = 0
-	}
+	target := searchPacingInterval(config.LoadGlobalSettings().SearchPacingDelay)
 	if now-lastSearchTime > target {
 		lastSearchTime = now - target
 	}
@@ -564,6 +568,13 @@ func performDDGSearch(ctx context.Context, query string, limit int) ([]rawSearch
 	case res := <-ch:
 		return res.results, res.err
 	}
+}
+
+// SearchFailed identifies a search failure before the model or UI formats it.
+func SearchFailed(result string) bool {
+	result = strings.TrimSpace(result)
+	return strings.HasPrefix(result, "Search failed:") || strings.HasPrefix(result, "Error:") ||
+		strings.HasPrefix(result, "Error ")
 }
 
 func SearchWeb(ctx context.Context, query string, logFn func(string)) string {
@@ -714,6 +725,10 @@ func FetchURL(ctx context.Context, rawURL string, logFn func(string)) string {
 		return fmt.Sprintf("Error fetching URL: %v", err)
 	}
 	defer resp.Body.Close()
+	if strings.EqualFold(strings.TrimSpace(resp.Header.Get("cf-mitigated")), "challenge") {
+		return "Error fetching URL: " + i18n.T("fetch_browser_challenge",
+			"The site returned a Cloudflare browser challenge. Open the page in a browser or provide an accessible copy.")
+	}
 	if resp.StatusCode >= 400 {
 		return fmt.Sprintf("Error fetching URL: HTTP %d", resp.StatusCode)
 	}

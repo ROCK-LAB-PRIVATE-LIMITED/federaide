@@ -233,7 +233,7 @@ func DefaultGlobalSettings() GlobalSettings {
 		InputBorder:                InputBorderRounded,
 		ChatWidthPercent:           80,
 		ChatAlignment:              "user_right",
-		SearchPacingDelay:          65.0,
+		SearchPacingDelay:          70.0,
 		MaxAPIRetries:              20,
 		APIRetryDelay:              15.0,
 		QuotaRetryDelay:            120.0,

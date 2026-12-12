@@ -1584,8 +1584,14 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 					}
 
 					if r.hooks != nil {
-						summary := scrubSummary(contextContent)
-						r.hooks.OnToolResult(agent.Name, agent.Color, tName, summary)
+						switch {
+						case tName != "search_web":
+							r.hooks.OnToolResult(agent.Name, agent.Color, tName, scrubSummary(contextContent))
+						case tools.SearchFailed(rawOut):
+							r.hooks.OnToolError(agent.Name, agent.Color, tName, "")
+						default:
+							r.hooks.OnToolResult(agent.Name, agent.Color, tName, "")
+						}
 					}
 
 					toolMsg.Content = session.AppendToolRemarks(contextContent, remarks)
