@@ -378,7 +378,10 @@ func buildSlashCommandTree(ctx CompletionContext) []cmdNode {
 	}
 	if !iphoneMode.Load() {
 		nodes = append(nodes, voiceCommandNode(), cmdNode{Name: "/mictest", Desc: uiText("voice_mictest"), AutoGo: true},
-			cmdNode{Name: "/readback", Desc: uiText("voice_readback"), AutoGo: true})
+			cmdNode{Name: "/readback", Desc: uiText("voice_readback"), AutoGo: true},
+			cmdNode{Name: "/video", Desc: uiText("video_frames_description"), NeedsArg: true, Children: []cmdNode{
+				{Name: "default", Desc: uiText("video_frames_default")},
+			}})
 	}
 	return nodes
 }

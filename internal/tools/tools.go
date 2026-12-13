@@ -121,9 +121,19 @@ func expandPromptReferences(ctx context.Context, workspaceDir, prompt string, lo
 	if !HasPromptReferences(prompt) {
 		return prompt, ""
 	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	original := prompt
+	if videoEnabled() {
+		if ctx.Value(videoInputKey{}) == nil {
+			ctx = WithVideoInput(ctx, nil)
+		}
+		prompt = wrapPlainTimedPaths(workspaceDir, prompt)
+	}
 	locs := promptRefRe.FindAllStringSubmatchIndex(prompt, -1)
 	if len(locs) == 0 {
-		return prompt, ""
+		return prompt + renderVideoLinks(ctx, original, logFn), ""
 	}
 
 	protectedRanges := protectedPasteRe.FindAllStringIndex(prompt, -1)
@@ -213,12 +223,18 @@ func expandPromptReferences(ctx context.Context, workspaceDir, prompt string, lo
 				continue
 			}
 			if isAttachmentMedia(safePath) {
+				if videoEnabled() && (isTimedMedia(safePath) || strings.EqualFold(filepath.Ext(safePath), ".gif")) {
+					if _, ok := workspaceMediaPath(workspaceDir, safePath); !ok {
+						out.WriteString(fullMatch)
+						continue
+					}
+				}
 				out.WriteString(leadingWS)
 				attachment, attached := renderPromptMedia(ctx, safePath, slashDisp, &mediaRemaining, logFn)
 				if attached {
 					out.WriteString(attachment)
 					out.WriteString(suffix)
-					replaceDisplay(m[5], m[1]-len(suffix), i18n.T("image_pasted_label", "[image pasted]"))
+					replaceDisplay(m[5], m[1]-len(suffix), mediaPasteLabel(safePath))
 				} else {
 					out.WriteString(strings.TrimPrefix(fullMatch, leadingWS))
 					if attachment != "" {
@@ -293,7 +309,7 @@ func expandPromptReferences(ctx context.Context, workspaceDir, prompt string, lo
 	if displayCursor > 0 {
 		display.WriteString(prompt[displayCursor:])
 	}
-	return out.String(), display.String()
+	return out.String() + renderVideoLinks(ctx, original, logFn), display.String()
 }
 
 // --- save_file & edit_file ---

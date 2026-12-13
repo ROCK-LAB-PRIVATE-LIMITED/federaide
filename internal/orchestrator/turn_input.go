@@ -7,6 +7,7 @@ import (
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/react"
 	"github.com/rock-lab/fedlite/internal/tools"
+	"github.com/rock-lab/fedlite/internal/video"
 )
 
 type turnPrompt struct {
@@ -90,8 +91,26 @@ func (o *Orchestrator) toolInput(ctx context.Context, batchID int64, name string
 		o.turnLock.Unlock()
 		var expanded []string
 		for _, remark := range remarks {
-			expanded = append(expanded, o.expandTurnInput(ctx, hooks, remark))
+			expanded = append(expanded, o.expandTurnInput(o.videoContext(ctx, name), hooks, remark))
 		}
 		return expanded
 	}
+}
+
+// SetVideoDictation routes media audio to the client’s configured dictation.
+func (o *Orchestrator) SetVideoDictation(resolve func(team, agent string) video.Transcriber) {
+	o.turnLock.Lock()
+	defer o.turnLock.Unlock()
+	o.videoDictation = resolve
+}
+
+func (o *Orchestrator) videoContext(ctx context.Context, agent string) context.Context {
+	o.turnLock.Lock()
+	resolve := o.videoDictation
+	o.turnLock.Unlock()
+	var transcribe video.Transcriber
+	if resolve != nil {
+		transcribe = resolve(o.Paths.TeamDir(), agent)
+	}
+	return tools.WithVideoInput(ctx, transcribe)
 }

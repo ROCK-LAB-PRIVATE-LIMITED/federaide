@@ -38,6 +38,20 @@ func ReadPath(ctx context.Context, workspaceDir, targetPath string, startLine, e
 			return fmt.Sprintf("Error reading '%s': expected a regular file.", slashDisp)
 		}
 		ext := strings.ToLower(filepath.Ext(safePath))
+		if videoEnabled() && isTimedMedia(safePath) {
+			if resolved, ok := workspaceMediaPath(workspaceDir, safePath); ok {
+				content, _ := renderTimedInput(ctx, resolved, slashDisp, logFn)
+				return content
+			}
+			return fmt.Sprintf("Error reading '%s': media path escapes the workspace.", slashDisp)
+		}
+		if startPage == 0 && endPage == 0 && videoEnabled() && ext == ".gif" {
+			if resolved, ok := workspaceMediaPath(workspaceDir, safePath); ok {
+				if content, sampled := spacedGIFAttachment(ctx, resolved); sampled {
+					return content
+				}
+			}
+		}
 		if ampersandImageExts[ext] {
 			if logFn != nil {
 				logFn("Converting image '" + slashDisp + "' to PNG...")

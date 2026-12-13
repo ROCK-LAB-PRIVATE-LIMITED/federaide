@@ -47,6 +47,7 @@ import (
 	"github.com/rock-lab/fedlite/internal/store"
 	"github.com/rock-lab/fedlite/internal/teamgit"
 	"github.com/rock-lab/fedlite/internal/tools"
+	"github.com/rock-lab/fedlite/internal/video"
 )
 
 type Orchestrator struct {
@@ -78,6 +79,7 @@ type Orchestrator struct {
 	turnQueue      []config.AgentConfig
 	pausedQueue    []config.AgentConfig
 	isCompressing  bool
+	videoDictation func(team, agent string) video.Transcriber
 	backstoryLock  sync.Mutex
 	stopPollerCh   chan struct{}
 	teamGitContext context.Context
@@ -563,9 +565,10 @@ func (o *Orchestrator) submitPrompt(prompt string, files *tools.TextSelection, o
 				}
 			})
 			logFiles := func(msg string) { logTo(hooks, "Files", msg) }
-			expanded := o.expandTurnInput(ctx, hooks, turnPrompt{text: rawPrompt, onDisplay: onDisplay})
+			mediaContext := o.videoContext(ctx, actingAgents[0].Name)
+			expanded := o.expandTurnInput(mediaContext, hooks, turnPrompt{text: rawPrompt, onDisplay: onDisplay})
 			if files != nil {
-				expanded += files.RenderMedia(ctx, logFiles) + llm.ForwardedFileTextStart + files.Text + "\n<!-- /FEDLITE_PASTE -->"
+				expanded += files.RenderMedia(mediaContext, logFiles) + llm.ForwardedFileTextStart + files.Text + "\n<!-- /FEDLITE_PASTE -->"
 			}
 			o.turnLock.Lock()
 			aborted := ctx.Err() != nil || batchID != o.currentBatchID
@@ -792,7 +795,7 @@ func (o *Orchestrator) runAgentTask(ctx context.Context, sm *session.SessionMana
 
 	incoming := prompt
 	if followUp.text != "" {
-		incoming = o.expandTurnInput(ctx, hooks, followUp)
+		incoming = o.expandTurnInput(o.videoContext(ctx, agent.Name), hooks, followUp)
 		if ctx.Err() == nil {
 			sm.AppendTargetedUserMessage(agent.Name, incoming)
 		}
@@ -803,7 +806,7 @@ func (o *Orchestrator) runAgentTask(ctx context.Context, sm *session.SessionMana
 			if extra.Len() > 0 {
 				extra.WriteByte('\n')
 			}
-			extra.WriteString(i18n.Tf("queued_prompt_addition", "The user also mentioned: %s", o.expandTurnInput(ctx, hooks, addition)))
+			extra.WriteString(i18n.Tf("queued_prompt_addition", "The user also mentioned: %s", o.expandTurnInput(o.videoContext(ctx, agent.Name), hooks, addition)))
 		}
 		if ctx.Err() == nil {
 			sm.AppendTargetedUserMessage(agent.Name, extra.String())
@@ -818,7 +821,7 @@ func (o *Orchestrator) runAgentTask(ctx context.Context, sm *session.SessionMana
 	})
 
 	runtime := react.TerminalRuntime{Mode: o.Mode, Notify: func(event tools.BackgroundJobEvent) { o.enqueueJobFollowUp(sm, agent.Name, jobEpoch, event) }}
-	res, err := o.Runner.ForSession(sm).WithTerminalRuntime(runtime).RunWithToolInput(ctx, agent, mode, "", incoming, o.toolInput(ctx, batchID, agent.Name, hooks))
+	res, err := o.Runner.ForSession(sm).WithTerminalRuntime(runtime).RunWithToolInput(o.videoContext(ctx, agent.Name), agent, mode, "", incoming, o.toolInput(ctx, batchID, agent.Name, hooks))
 	if err != nil {
 		o.turnLock.Lock()
 		isStaleNow := batchID != o.currentBatchID

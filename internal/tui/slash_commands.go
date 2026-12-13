@@ -56,6 +56,8 @@ func (m *Model) handleSlashCommand(cmdLine string) (tea.Cmd, bool) {
 	args := parts[1:]
 
 	switch cmd {
+	case "/video":
+		return m.handleVideoCommand(args), false
 	case "/voice":
 		return m.handleVoiceCommand(args), false
 	case "/mictest":

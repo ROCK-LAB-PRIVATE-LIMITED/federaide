@@ -289,6 +289,9 @@ type Model struct {
 }
 
 func NewModel(orch *orchestrator.Orchestrator, hooks *Hooks) Model {
+	if orch != nil && !iphoneMode.Load() {
+		orch.SetVideoDictation(videoDictation(orch.Keystore))
+	}
 	initGS := config.LoadGlobalSettings()
 	setUILanguage(initGS.UILanguage)
 	SetChatWidthPercent(initGS.ChatWidthPercent)

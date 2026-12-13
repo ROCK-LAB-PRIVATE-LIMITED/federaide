@@ -83,6 +83,7 @@ type GlobalSettings struct {
 	FedVoiceSTTModel    string             `json:"fedvoice_stt_model,omitempty"`
 	FedVoiceSTTEnabled  bool               `json:"fedvoice_stt_enabled,omitempty"`
 	VoiceSTTProvider    string             `json:"voice_stt_provider,omitempty"`
+	VideoFrames         int                `json:"video_frames,omitempty"`
 	ElevenLabsSTTModel  string             `json:"elevenlabs_stt_model,omitempty"`
 	FedVoiceHotword     bool               `json:"fedvoice_hotword,omitempty"`
 	FedVoiceMicDevice   string             `json:"fedvoice_mic_device,omitempty"`

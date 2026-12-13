@@ -14,7 +14,7 @@ import (
 
 func isAttachmentMedia(path string) bool {
 	ext := strings.ToLower(filepath.Ext(path))
-	return ext == ".pdf" || ampersandImageExts[ext]
+	return ext == ".pdf" || ampersandImageExts[ext] || videoEnabled() && isTimedMedia(path)
 }
 
 const pathPasteOpen = "<!-- FEDLITE_PATH_PASTE -->"
@@ -35,7 +35,8 @@ func WrapMediaPathPaste(text string) (string, bool) {
 }
 
 func HasPromptReferences(text string) bool {
-	return strings.Contains(text, "&") || strings.Contains(text, pathPasteOpen)
+	return strings.Contains(text, "&") || strings.Contains(text, pathPasteOpen) ||
+		videoEnabled() && (len(promptMediaURLs(text)) > 0 || hasPlainTimedPath(text))
 }
 
 func unquoteMediaPath(path string) string {
@@ -79,7 +80,12 @@ func renderPathPaste(ctx context.Context, workspace, text string, remaining *int
 			if resolved, ok := workspaceMediaPath(workspace, path); ok {
 				if attachment, ok := renderPromptMedia(ctx, resolved, strings.TrimSpace(line), remaining, logFn); ok {
 					prompt.WriteString(attachment)
-					display.WriteString(i18n.T("image_pasted_label", "[image pasted]"))
+					display.WriteString(mediaPasteLabel(resolved))
+					continue
+				} else if isTimedMedia(resolved) && attachment != "" {
+					prompt.WriteString(line)
+					prompt.WriteString(attachment)
+					display.WriteString(line)
 					continue
 				}
 			}
@@ -117,6 +123,12 @@ func workspaceMediaPath(workspace, path string) (string, bool) {
 
 // renderPromptMedia is shared by typed & references and browser forwarding.
 func renderPromptMedia(ctx context.Context, path, name string, remaining *int, logFn func(string)) (string, bool) {
+	if videoEnabled() && isTimedMedia(path) {
+		return renderTimedInput(ctx, path, name, logFn)
+	}
+	if content, ok := spacedGIFAttachment(ctx, path); ok {
+		return content, true
+	}
 	lowMem := lowMemoryPDF.Load()
 	if lowMem && *remaining <= 0 {
 		message := i18n.Tf("attachment_limit_reached", "Attachment limit reached: %s", name)
@@ -172,4 +184,11 @@ func renderPromptMedia(ctx context.Context, path, name string, remaining *int, l
 		}
 	}
 	return out.String(), len(result.paths) > 0
+}
+
+func mediaPasteLabel(path string) string {
+	if isTimedMedia(path) {
+		return i18n.T("video_pasted_label", "[media attached]")
+	}
+	return i18n.T("image_pasted_label", "[image pasted]")
 }
