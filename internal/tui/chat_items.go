@@ -272,9 +272,12 @@ type AIMsgItem struct {
 	ThinkAnim     *Anim
 	GenAnim       *Anim
 
-	pendingContent string
-	speechWaitMark string
-	overflow       []chatOverflowRow
+	pendingContent   string
+	speechWaitMark   string
+	speechLines      int
+	speechScanned    int
+	speechParagraphs *voiceParagraphQueue
+	overflow         []chatOverflowRow
 
 	cachedThinkSrc   string
 	cachedThinkOut   string

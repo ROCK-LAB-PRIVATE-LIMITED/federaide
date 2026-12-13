@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -51,6 +52,9 @@ func agentVoiceNode() cmdNode {
 		cmdNode{Name: "guidance", Desc: uiText("voice_guidance_on"), NeedsArg: true,
 			Children: append(settingBoolOptions(uiText("voice_guidance_on"), uiText("voice_guidance_off")),
 				cmdNode{Name: "default", Desc: uiText("agent_tts_guidance_default")})},
+		cmdNode{Name: "chunk", Desc: uiText("agent_tts_chunk"), NeedsArg: true, Children: []cmdNode{
+			{Name: "whole", Desc: uiText("agent_tts_whole")}, {Name: "paragraph", Desc: uiText("agent_tts_paragraph")},
+		}},
 		cmdNode{Name: "model", Desc: uiText("elevenlabs_speech_model"), NeedsArg: true},
 		cmdNode{Name: "list", Desc: uiText("voice_voices_description"), AutoGo: true},
 		cmdNode{Name: "stop", Desc: uiText("voice_stop_speech"), AutoGo: true},
@@ -175,11 +179,14 @@ func (m *Model) agentVoiceAction(agent config.AgentConfig, args []string) tea.Cm
 		}
 	case "provider":
 		if value == "fedvoice" || value == elevenlabs.Provider {
-			if (agent.VoiceProvider == elevenlabs.Provider) != (value == elevenlabs.Provider) {
-				agent.VoiceTTSEndpoint, agent.VoiceTTSAccount, agent.VoiceTTSCertificate = "", "", ""
-			}
-			agent.VoiceProvider = value
+			agent = switchSpeechProvider(agent, value)
+			m.stopAgentSpeech(agent.Name)
 			return m.saveAgentVoiceRoute(agent)
+		}
+	case "chunk":
+		if value == "whole" || value == "paragraph" || value == "sentence" {
+			agent.VoiceTTSSentences = value != "whole"
+			return m.saveAgentVoice(agent)
 		}
 	case "model":
 		if agent.VoiceProvider == elevenlabs.Provider && len(value) <= 200 {
@@ -299,6 +306,35 @@ func (m *Model) agentVoiceAction(agent config.AgentConfig, args []string) tea.Cm
 	return m.showToast(toastInfo, fmt.Sprintf(uiText("agent_voice_usage"), agent.Name))
 }
 
+func switchSpeechProvider(agent config.AgentConfig, provider string) config.AgentConfig {
+	if agent.VoiceProvider == "" && provider == "fedvoice" || agent.VoiceProvider == provider {
+		// Preserve the implicit FedVoice provider, which is also part of older key names.
+		return agent
+	}
+	if agent.VoiceTTSRoutes == nil {
+		agent.VoiceTTSRoutes = make(map[string]config.VoiceTTSRoute)
+	} else {
+		agent.VoiceTTSRoutes = maps.Clone(agent.VoiceTTSRoutes)
+	}
+	agent.VoiceTTSRoutes[agent.VoiceProvider] = config.VoiceTTSRoute{
+		Endpoint: agent.VoiceTTSEndpoint, Account: agent.VoiceTTSAccount,
+		Certificate: agent.VoiceTTSCertificate, Guidance: agent.VoiceTTSGuidance,
+	}
+	if provider == "fedvoice" {
+		if _, explicit := agent.VoiceTTSRoutes[provider]; !explicit {
+			if _, implicit := agent.VoiceTTSRoutes[""]; implicit {
+				provider = ""
+			}
+		}
+	}
+	route := agent.VoiceTTSRoutes[provider]
+	delete(agent.VoiceTTSRoutes, provider)
+	agent.VoiceProvider = provider
+	agent.VoiceTTSEndpoint, agent.VoiceTTSAccount = route.Endpoint, route.Account
+	agent.VoiceTTSCertificate, agent.VoiceTTSGuidance = route.Certificate, route.Guidance
+	return agent
+}
+
 func (m *Model) stopAgentSpeech(agent string) {
 	m.voice.queue = slices.DeleteFunc(m.voice.queue, func(item voiceItem) bool {
 		return strings.EqualFold(item.agent, agent)
@@ -310,6 +346,9 @@ func (m *Model) stopAgentSpeech(agent string) {
 
 func agentVoiceServer(provider, value string) (string, error) {
 	if value == "default" {
+		if provider == elevenlabs.Provider {
+			return elevenlabs.SpeechEndpoint("")
+		}
 		return "", nil
 	}
 	if value == "" {

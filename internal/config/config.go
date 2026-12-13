@@ -133,6 +133,13 @@ type TeamSettings struct {
 	MeshRelayURL string `json:"mesh_relay_url,omitempty"`
 }
 
+type VoiceTTSRoute struct {
+	Endpoint    string `json:"endpoint,omitempty"`
+	Account     string `json:"account,omitempty"`
+	Certificate string `json:"certificate,omitempty"`
+	Guidance    *bool  `json:"guidance,omitempty"`
+}
+
 type AgentConfig struct {
 	FedVoice                  string   `json:"fedvoice,omitempty"`
 	FedVoiceTTS               *bool    `json:"fedvoice_tts,omitempty"`
@@ -142,6 +149,7 @@ type AgentConfig struct {
 	VoiceTTSAccount           string   `json:"voice_tts_account,omitempty"`
 	VoiceTTSCertificate       string   `json:"voice_tts_certificate,omitempty"`
 	VoiceTTSGuidance          *bool    `json:"voice_tts_guidance,omitempty"`
+	VoiceTTSSentences         bool     `json:"voice_tts_sentences,omitempty"`
 	ElevenLabsVoice           string   `json:"elevenlabs_voice,omitempty"`
 	ElevenLabsSpeechModel     string   `json:"elevenlabs_speech_model,omitempty"`
 	Name                      string   `json:"name"`
@@ -170,6 +178,8 @@ type AgentConfig struct {
 	EmotionalSensitivity      float64  `json:"emotional_sensitivity"`
 	MoodResilience            float64  `json:"mood_resilience"`
 	EmotionalExpressiveness   string   `json:"emotional_expressiveness"`
+
+	VoiceTTSRoutes map[string]VoiceTTSRoute `json:"voice_tts_routes,omitempty"`
 }
 
 const (

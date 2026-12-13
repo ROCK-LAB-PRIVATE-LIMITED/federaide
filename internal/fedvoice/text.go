@@ -14,12 +14,16 @@ import (
 
 var speechImage = regexp.MustCompile(`\[(?:ImageBase64|Attached Image):[^\]]+(?:\]|$)`)
 
-var speechCode = regexp.MustCompile("(?s)```.*?```|~~~.*?~~~")
+var speechCode = regexp.MustCompile("(?s)```.*?(?:```|$)|~~~.*?(?:~~~|$)")
 var speechLink = regexp.MustCompile(`!?\[([^\]]*)\]\([^)]*\)`)
 var speechURL = regexp.MustCompile(`https?://[^\s]+|data:[^\s]+\x60?`)
 var speechEmDashes = regexp.MustCompile(`—+`)
 
 func SpokenText(raw string) string {
+	return strings.Join(strings.Fields(cleanSpeechText(raw)), " ")
+}
+
+func cleanSpeechText(raw string) string {
 	raw = affect.StripAffectTags(raw)
 	raw = speechCode.ReplaceAllString(raw, " ")
 	raw = speechImage.ReplaceAllString(raw, " ")
@@ -27,7 +31,7 @@ func SpokenText(raw string) string {
 	raw = speechURL.ReplaceAllString(raw, " ")
 	raw = strings.NewReplacer("**", "", "__", "", "`", "", "##", "").Replace(raw)
 	raw = speechEmDashes.ReplaceAllString(raw, " ${0} ")
-	return strings.Join(strings.Fields(raw), " ")
+	return raw
 }
 
 func SpeechChunks(input string, limit int) []string {
@@ -57,7 +61,7 @@ func Vocalisation(ctx context.Context, client *llm.Client, pacer *llm.Pacer, age
 	ctx, cancel := context.WithTimeout(ctx, 7*time.Second)
 	defer cancel()
 	sample := []rune(original)
-	sample = sample[:min(len(sample), 1800)]
+	sample = sample[:min(len(sample), 12000)]
 	affectJSON := voiceAffectJSON(snapshot)
 	response, err := llm.ResilientInvoke(ctx, client, pacer, llm.ChatRequest{
 		Model: model, BaseURL: endpoint, APIKey: token, MaxOutputTokens: 300,

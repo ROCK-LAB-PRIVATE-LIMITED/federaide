@@ -37,6 +37,8 @@ type voiceItem struct {
 	id, agent, text string
 	vocalize        *config.AgentConfig
 	affect          *affect.AffectSnapshot
+	reply           *AIMsgItem
+	paragraphs      *voiceParagraphQueue
 }
 
 type voicePlayback struct {
@@ -76,6 +78,7 @@ func (m *Model) queueVoice(id, agent, text string) tea.Cmd {
 }
 
 func (m *Model) enqueueVoice(id, agent, text string, vocalize *config.AgentConfig, snapshot *affect.AffectSnapshot) tea.Cmd {
+	raw := text
 	text = fedvoice.SpokenText(text)
 	if text == "" || len(m.voice.queue) >= 8 {
 		return nil
@@ -90,7 +93,12 @@ func (m *Model) enqueueVoice(id, agent, text string, vocalize *config.AgentConfi
 	if m.voice.session == nil {
 		m.voice.session = m.orch.Sessions.Scope()
 	}
-	m.voice.queue = append(m.voice.queue, voiceItem{id, agent, text, vocalize, snapshot})
+	item := voiceItem{id: id, agent: agent, text: text, vocalize: vocalize, affect: snapshot}
+	if agentConfig.VoiceTTSSentences {
+		item.paragraphs = newVoiceParagraphQueue()
+		item.paragraphs.push(fedvoice.SpeechParagraphs(raw, true), true)
+	}
+	m.voice.queue = append(m.voice.queue, item)
 	return m.nextVoicePlayback()
 }
 
@@ -134,6 +142,9 @@ func (m *Model) setVoiceWaiting(waiting bool) {
 }
 
 func (m *Model) voiceResponse(item voiceItem) *AIMsgItem {
+	if item.reply != nil {
+		return item.reply
+	}
 	for i := len(m.items) - 1; i >= 0; i-- {
 		msg, ok := m.items[i].(*AIMsgItem)
 		if ok && strings.EqualFold(msg.AgentName, item.agent) && fedvoice.SpokenText(msg.Content) == item.text {
@@ -168,7 +179,8 @@ func (m *Model) nextVoicePlayback() tea.Cmd {
 	m.setVoiceWaiting(true)
 	keys, generation, modelClient, pacer := m.orch.Keystore, m.voice.generation, m.orch.LLMClient, m.orch.Pacer
 	hooks := m.hooks
-	team := m.orch.Paths.TeamDir()
+	paths, agents, voiceSession := m.orch.Paths, m.orch.Agents, m.voice.session
+	team := paths.TeamDir()
 	settings := config.LoadGlobalSettings()
 	guidance := settings.FedVoiceGuidance
 	if agent.VoiceTTSGuidance != nil {
@@ -176,6 +188,10 @@ func (m *Model) nextVoicePlayback() tea.Cmd {
 	}
 	return func() tea.Msg {
 		result := voicePlaybackDone{generation: generation, agent: item.agent}
+		if guidance && item.reply != nil && voiceSession != nil && voiceSession.IsCurrent() {
+			item.affect = affect.GetAffectSnapshot(paths, agent, "", voiceSession.IsNoMemory(),
+				voiceSession.CurrentSessionID(), "", agents.AllAgents())
+		}
 		if agent.VoiceProvider == elevenlabs.Provider {
 			key, err := keys.Get(agentSpeechKey(agent, settings, team))
 			if err == nil {
@@ -204,20 +220,24 @@ func (m *Model) nextVoicePlayback() tea.Cmd {
 					directions = fedvoice.Vocalisation(ctx, modelClient, pacer, *item.vocalize, item.text, item.affect)
 				}
 			}
-			// Split longer replies so the model's output frame limit won't cut them off.
-			for _, text := range fedvoice.SpeechChunks(item.text, 650) {
-				hooks.send(voicePlaybackProgress{generation, true})
-				speech := fedvoice.Speech{
-					Input: text, Voice: item.id, Instructions: directions,
-				}
-				onAudio := func() { hooks.send(voicePlaybackProgress{generation, false}) }
+			waiting := func(on bool) { hooks.send(voicePlaybackProgress{generation, on}) }
+			if item.paragraphs != nil {
+				err = playVoiceParagraphs(ctx, item.paragraphs, func(ctx context.Context, text string) ([]byte, error) {
+					speech := fedvoice.Speech{Input: text, Voice: item.id, Instructions: directions}
+					audio, err := client.Synthesize(ctx, speech)
+					if errors.Is(err, fedvoice.ErrGuidanceUnavailable) {
+						directions, speech.Instructions = "", ""
+						return client.Synthesize(ctx, speech)
+					}
+					return audio, err
+				}, func(audio io.Reader) error { return fedvoice.Play(ctx, audio) }, waiting)
+			} else {
+				speech := fedvoice.Speech{Input: item.text, Voice: item.id, Instructions: directions}
+				onAudio := func() { waiting(false) }
 				err = client.SpeakWithProgress(ctx, speech, onAudio)
 				if errors.Is(err, fedvoice.ErrGuidanceUnavailable) {
-					directions, speech.Instructions = "", ""
+					speech.Instructions = ""
 					err = client.SpeakWithProgress(ctx, speech, onAudio)
-				}
-				if err != nil {
-					break
 				}
 			}
 		}
@@ -239,18 +259,18 @@ func playElevenLabs(ctx context.Context, key string, agent config.AgentConfig, i
 	if item.affect != nil && guidance {
 		speed = elevenlabs.MoodSpeed(item.affect.Label)
 	}
-	for _, text := range fedvoice.SpeechChunks(item.text, 2000) {
-		waiting(true)
-		audio, err := client.Synthesize(ctx, text, selected, agent.ElevenLabsSpeechModel, speed)
-		if err != nil {
-			return err
-		}
-		waiting(false)
-		if err := fedvoice.PlayMP3(ctx, bytes.NewReader(audio)); err != nil {
-			return err
-		}
+	if item.paragraphs != nil {
+		return playVoiceParagraphs(ctx, item.paragraphs, func(ctx context.Context, text string) ([]byte, error) {
+			return client.Synthesize(ctx, text, selected, agent.ElevenLabsSpeechModel, speed)
+		}, func(audio io.Reader) error { return fedvoice.PlayMP3(ctx, audio) }, waiting)
 	}
-	return nil
+	waiting(true)
+	audio, err := client.Synthesize(ctx, item.text, selected, agent.ElevenLabsSpeechModel, speed)
+	if err != nil {
+		return err
+	}
+	waiting(false)
+	return fedvoice.PlayMP3(ctx, bytes.NewReader(audio))
 }
 
 func (m *Model) finishVoicePlayback(msg voicePlaybackDone) tea.Cmd {

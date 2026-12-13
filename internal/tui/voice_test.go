@@ -251,3 +251,25 @@ func TestMicrophoneStatusShowsDictationColorAndIndependentSTTSpinner(t *testing.
 		t.Fatalf("expected the STT spinner to replace the hold-to-talk meter, got %q", got)
 	}
 }
+
+func TestSwitchSpeechProviderRestoresLegacyCredentialScope(t *testing.T) {
+	guidance := true
+	agent := config.AgentConfig{Name: "Rita", VoiceTTSEndpoint: "http://fedvoice:8080", VoiceTTSAccount: "owner",
+		VoiceTTSCertificate: "cert.pem", VoiceTTSGuidance: &guidance, FedVoice: "rita", ElevenLabsVoice: "another"}
+	settings := config.GlobalSettings{}
+	key := agentSpeechKey(agent, settings, "team")
+	agent = switchSpeechProvider(agent, "elevenlabs")
+	agent.VoiceTTSEndpoint = "https://eleven.example"
+	elevenKey := agentSpeechKey(agent, settings, "team")
+	agent = switchSpeechProvider(agent, "fedvoice")
+	if agent.VoiceTTSEndpoint != "http://fedvoice:8080" || agent.VoiceTTSAccount != "owner" ||
+		agent.VoiceTTSCertificate != "cert.pem" || agent.VoiceTTSGuidance == nil || !*agent.VoiceTTSGuidance ||
+		agentSpeechKey(agent, settings, "team") != key || agent.FedVoice != "rita" {
+		t.Fatal("switching back lost a legacy FedVoice setting or its key scope")
+	}
+	agent = switchSpeechProvider(agent, "elevenlabs")
+	if agent.VoiceTTSEndpoint != "https://eleven.example" || agentSpeechKey(agent, settings, "team") != elevenKey ||
+		agent.ElevenLabsVoice != "another" {
+		t.Fatal("switching back lost ElevenLabs settings")
+	}
+}

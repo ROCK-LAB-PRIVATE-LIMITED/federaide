@@ -574,6 +574,9 @@ func (m *Model) appendToolItem(agent string, item *ToolCallItem) {
 
 func (m *Model) finalizeActiveAI(agent string) {
 	if it, ok := m.activeAI[agent]; ok && it != nil {
+		if it.speechParagraphs != nil {
+			it.speechParagraphs.push(nil, true)
+		}
 		if it.pendingContent != "" {
 			it.Content = it.pendingContent
 			it.pendingContent = ""
@@ -1016,7 +1019,7 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case voiceReplyMsg:
 		if !iphoneMode.Load() && !m.micTest && !m.voicePreview && m.mic.phase != "hold" && m.mic.phase != "transcribing" {
-			if agent, ok := m.orch.Agents.GetAgent(msg.agent.Name); ok && agentVoiceEnabled(agent, config.LoadGlobalSettings()) {
+			if agent, ok := m.orch.Agents.GetAgent(msg.agent.Name); ok && !agent.VoiceTTSSentences && agentVoiceEnabled(agent, config.LoadGlobalSettings()) {
 				return m, m.enqueueVoice(agent.FedVoice, agent.Name, msg.text, &agent, msg.affect)
 			}
 		}
@@ -1541,12 +1544,13 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.lastDeltaDraw = time.Now()
 			it.Content = msg.fullText
 		}
-		return m, nil
+		return m, m.queueStreamParagraphs(it, false)
 
 	case aiEndMsg:
+		cmd := m.queueStreamParagraphs(m.activeAI[msg.agent], true)
 		m.finalizeActiveAI(msg.agent)
 		m.syncLayout()
-		return m, nil
+		return m, cmd
 
 	case toolCallMsg:
 		m.finalizeActiveAI(msg.agent)
