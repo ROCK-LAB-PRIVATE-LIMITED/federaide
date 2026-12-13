@@ -49,3 +49,47 @@ func TestPublicMediaAddressChecks(t *testing.T) {
 		t.Fatal("public IP was rejected")
 	}
 }
+
+func TestVideoTranscriptionKeepsSampledFrames(t *testing.T) {
+	providerFailure := errors.New("provider refused the audio")
+	for _, name := range []string{"tone.mp4", "tone.webm", "silent.mp4"} {
+		t.Run(name, func(t *testing.T) {
+			type testCase struct {
+				name, text           string
+				providerErr, wantErr error
+				wantCalls            int
+			}
+			tests := []testCase{
+				{"success", "spoken words", nil, nil, 1},
+				{"failure", "", providerFailure, providerFailure, 1},
+				{"empty", " ", nil, ErrNoSpeech, 1},
+				{"disabled", "", nil, ErrSTTOff, 0},
+			}
+			if name == "silent.mp4" {
+				tests = []testCase{{"no track", "", nil, ErrNoAudio, 0}}
+			}
+			for _, tc := range tests {
+				t.Run(tc.name, func(t *testing.T) {
+					calls := 0
+					var transcribe Transcriber
+					if tc.name != "disabled" {
+						transcribe = func(_ context.Context, wav []byte) (string, error) {
+							calls++
+							if len(wav) < 16000 || binary.LittleEndian.Uint32(wav[24:28]) != 16000 || binary.LittleEndian.Uint16(wav[22:24]) != 1 {
+								t.Fatal("provider did not receive converted mono WAV")
+							}
+							return tc.text, tc.providerErr
+						}
+					}
+					result, err := Prepare(t.Context(), filepath.Join("testdata", name), t.TempDir(), 3, transcribe)
+					if err != nil || len(result.Frames) != 3 || calls != tc.wantCalls || !errors.Is(result.AudioError, tc.wantErr) {
+						t.Fatalf("video = %+v, provider called %d times, err = %v", result, calls, err)
+					}
+					if tc.name == "success" && !strings.Contains(result.Transcript, tc.text) {
+						t.Fatalf("missing audio text: %+v", result)
+					}
+				})
+			}
+		})
+	}
+}

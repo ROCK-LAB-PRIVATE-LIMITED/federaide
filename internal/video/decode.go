@@ -69,12 +69,13 @@ func Prepare(ctx context.Context, source, cache string, count int, transcribe Tr
 			if videoTrack {
 				result.Frames, mediaErr = sampleFrames(ctx, reader, dir, count)
 			}
-			if audioTrack {
-				if transcribe != nil {
-					result.Transcript, result.AudioError = transcribeTrack(ctx, reader, transcribe)
-				} else {
-					result.AudioError = ErrSTTOff
-				}
+			switch {
+			case !audioTrack:
+				result.AudioError = ErrNoAudio
+			case transcribe == nil:
+				result.AudioError = ErrSTTOff
+			default:
+				result.Transcript, result.AudioError = transcribeTrack(ctx, reader, transcribe)
 			}
 		}
 		result.MediaError = mediaErr
@@ -315,7 +316,10 @@ func transcribeTrack(ctx context.Context, reader *container.Reader, transcribe T
 			fmt.Fprintf(&transcript, "%s %s\n", Timestamp(begin), text)
 		}
 		pcm = pcm[:0]
-		return err
+		if err != nil {
+			return fmt.Errorf("dictation provider at %s: %w", Timestamp(begin), err)
+		}
+		return nil
 	}
 	appendAudio := func(buffers []decode.Audio) error {
 		for _, buffer := range buffers {
@@ -384,6 +388,13 @@ func transcribeTrack(ctx context.Context, reader *container.Reader, transcribe T
 	}
 	if err == nil {
 		err = send()
+	}
+	if err == nil && transcript.Len() == 0 {
+		if outputSamples == 0 {
+			err = ErrNoSamples
+		} else {
+			err = ErrNoSpeech
+		}
 	}
 	return transcript.String(), err
 }

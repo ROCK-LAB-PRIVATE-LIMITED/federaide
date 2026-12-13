@@ -90,6 +90,9 @@ func base16Palette(name string, c [16]string) ThemePalette {
 		Primary:          c[0xD],
 		Secondary:        c[0xE],
 		Accent:           c[0xC],
+		UnderlineColor:   c[0xD],
+		BoldColor:        c[0xE],
+		ItalicColor:      c[0xF],
 		Keyword:          c[0xE],
 		FgBase:           text,
 		FgSubtle:         BlendHex(bg, text, 0.85),
@@ -185,7 +188,11 @@ func loadCustomTheme(path, name string) (ThemePalette, error) {
 		8: red, 9: orange, 10: yellow, 11: green,
 		12: spec.Accent, 13: spec.Primary, 14: spec.Secondary,
 	}
-	return base16Palette(name, colors), nil
+	palette := base16Palette(name, colors)
+	palette.UnderlineColor = spec.Accent
+	palette.BoldColor = spec.Primary
+	palette.ItalicColor = spec.Secondary
+	return palette, nil
 }
 
 func readCustomThemes() (map[string]ThemePalette, map[string]error) {

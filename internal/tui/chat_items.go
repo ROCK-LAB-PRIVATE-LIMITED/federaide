@@ -413,6 +413,9 @@ func (a *AIMsgItem) Render(sty Styles, width int, expanded bool) string {
 			bodyStyles := sty
 			if sty.agentMessageHighlight != "" {
 				bodyStyles.Palette.FgBase = sty.agentMessageInk
+				if fill, ok := sty.agentMessageFill.GetBackground().(lipgloss.Color); ok {
+					bodyStyles.Palette.BgBase = string(fill)
+				}
 			}
 			a.cachedBodyOut = RenderMarkdown(bodyStyles, a.Content, bodyW)
 			if sty.agentMessageHighlight != "" {

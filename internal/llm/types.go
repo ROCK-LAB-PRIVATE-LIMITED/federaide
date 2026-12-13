@@ -102,6 +102,7 @@ type Message struct {
 	ToolCalls         []ToolCall    `json:"tool_calls,omitempty"`
 	ToolCallID        string        `json:"tool_call_id,omitempty"`
 	AdditionalThought string        `json:"-"`
+	PromptID          string        `json:"prompt_id,omitempty"`
 }
 
 // MarshalWire converts Message to OpenAI Chat Completions wire JSON, applying

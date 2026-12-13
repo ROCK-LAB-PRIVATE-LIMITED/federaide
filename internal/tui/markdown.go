@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -43,10 +44,15 @@ var (
 			`|\*\*\*([^\*\n]+)\*\*\*` +
 			`|\*\*([^\*\n]+)\*\*` +
 			`|~~([^~\n]+)~~` +
-			`|\*([^\*\n]+)\*`,
+			`|\*([^\*\n]+)\*` +
+			`|(?i:<u>)([^\n]+?)(?i:</u>)` +
+			`|\b___([^_\n]+)___\b` +
+			`|\b__([^_\n]+)__\b` +
+			`|\b_([^_\n]+)_\b`,
 	)
 
 	orderedListRe = regexp.MustCompile(`^(\s*)(\d+)\.\s+(.*)$`)
+	tableCellANSI = regexp.MustCompile(`\x1b\[[0-9;:]*m|\x1b\]8;[^\x07\x1b]*(?:\x07|\x1b\\)`)
 	tableSepRe    = regexp.MustCompile(`^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?$`)
 	bareLatexRe   = regexp.MustCompile(`\\(?:frac|sqrt|begin|int|sum|nabla|partial|mathbf|times|cdot|det)\b`)
 
@@ -237,17 +243,24 @@ func renderMarkdownInternal(sty Styles, content string, width int, quiet bool) s
 			}
 			if level >= 1 && level <= 6 && (level == len(trimmed) || trimmed[level] == ' ') {
 				txt := strings.TrimSpace(trimmed[level:])
-				renderedTxt := renderInlineSpans(sty, txt, quiet)
+				headingStyles := sty
+				if level == 1 && !quiet {
+					headingStyles.Palette.BgBase = sty.Palette.Primary
+					if ink, ok := sty.H1Badge.GetForeground().(lipgloss.Color); ok {
+						headingStyles.Palette.FgBase = string(ink)
+					}
+				}
+				renderedTxt := renderInlineSpans(headingStyles, txt, quiet)
 				if quiet {
 					blocks = append(blocks, lipgloss.NewStyle().Foreground(lipgloss.Color(sty.Palette.FgMoreSubtle)).Bold(true).Width(width).Render(renderedTxt))
 					continue
 				}
 				switch level {
 				case 1:
-					if lipgloss.Width(txt)+2 > width {
-						blocks = append(blocks, sty.H1Badge.Width(width).Render(txt))
+					if lipgloss.Width(renderedTxt)+2 > width {
+						blocks = append(blocks, sty.H1Badge.Width(width).Render(renderedTxt))
 					} else {
-						blocks = append(blocks, sty.H1Badge.Render(txt))
+						blocks = append(blocks, sty.H1Badge.Render(renderedTxt))
 					}
 				case 2:
 					h2 := sty.H2Style.Render(renderedTxt)
@@ -394,9 +407,21 @@ func renderInlineSpans(sty Styles, line string, quiet bool) string {
 		codeSt = lipgloss.NewStyle().Foreground(lipgloss.Color(sty.Palette.FgSubtle))
 	}
 	mathSt := lipgloss.NewStyle().Foreground(lipgloss.Color(sty.Palette.Accent))
-	boldItalicSt := lipgloss.NewStyle().Foreground(lipgloss.Color(baseFg)).Bold(true).Italic(true)
-	boldSt := lipgloss.NewStyle().Foreground(lipgloss.Color(baseFg)).Bold(true)
-	italicSt := lipgloss.NewStyle().Foreground(lipgloss.Color(sty.Palette.FgSubtle)).Italic(true)
+	emphasisColor := func(color, fallback string) lipgloss.Color {
+		if color == "" {
+			color = fallback
+		}
+		if color == "" || strings.EqualFold(color, sty.Palette.BgBase) {
+			color = baseFg
+		}
+		return lipgloss.Color(color)
+	}
+	boldColor := emphasisColor(sty.Palette.BoldColor, sty.Palette.Primary)
+	italicColor := emphasisColor(sty.Palette.ItalicColor, sty.Palette.Secondary)
+	boldSt := lipgloss.NewStyle().Foreground(boldColor).Bold(true)
+	italicSt := lipgloss.NewStyle().Foreground(italicColor).Italic(true)
+	boldItalicSt := boldSt.Italic(true)
+	underlineSt := lipgloss.NewStyle().Foreground(emphasisColor(sty.Palette.UnderlineColor, sty.Palette.Accent)).Underline(true)
 	strikeSt := lipgloss.NewStyle().Foreground(lipgloss.Color(sty.Palette.FgMostSubtle)).Strikethrough(true)
 
 	matches := inlineSpanRe.FindAllStringSubmatchIndex(line, -1)
@@ -450,6 +475,14 @@ func renderInlineSpans(sty Styles, line string, quiet bool) string {
 			b.WriteString(strikeSt.Render(line[m[18]:m[19]]))
 		case m[20] >= 0: // *italic*
 			b.WriteString(italicSt.Render(line[m[20]:m[21]]))
+		case m[22] >= 0: // <u>underline</u>
+			b.WriteString(underlineSt.Render(line[m[22]:m[23]]))
+		case m[24] >= 0: // ___bold italic___
+			b.WriteString(boldItalicSt.Render(line[m[24]:m[25]]))
+		case m[26] >= 0: // __bold__
+			b.WriteString(boldSt.Render(line[m[26]:m[27]]))
+		case m[28] >= 0: // _italic_
+			b.WriteString(italicSt.Render(line[m[28]:m[29]]))
 		}
 		cursor = m[1]
 	}
@@ -477,7 +510,7 @@ func splitTableCells(line string) []string {
 	raw := strings.Split(t, "|")
 	cells := make([]string, len(raw))
 	for i, c := range raw {
-		cells[i] = strings.TrimSpace(c)
+		cells[i] = strings.TrimSpace(strings.ReplaceAll(c, "\t", " "))
 	}
 	return cells
 }
@@ -531,7 +564,7 @@ func renderMarkdownTable(sty Styles, lines []string, maxWidth int, quiet bool) s
 		hdrSt = lipgloss.NewStyle().Foreground(lipgloss.Color(sty.Palette.FgMoreSubtle)).Bold(true)
 	}
 	for c := 0; c < numCols; c++ {
-		renderedHeaders[c] = hdrSt.Render(headers[c])
+		renderedHeaders[c] = hdrSt.Render(renderInlineSpans(sty, headers[c], quiet))
 		colWidths[c] = lipgloss.Width(renderedHeaders[c])
 		for _, r := range rows {
 			if w := lipgloss.Width(r[c]); w > colWidths[c] {
@@ -543,37 +576,26 @@ func renderMarkdownTable(sty Styles, lines []string, maxWidth int, quiet bool) s
 		}
 	}
 
-	borderOverhead := numCols*3 + 1
-	totalW := borderOverhead
-	for _, w := range colWidths {
-		totalW += w
+	// Keep at least two terminal cells per column for wide characters.
+	padding := 1
+	if maxWidth < 5*numCols+1 {
+		padding = 0
 	}
-	for totalW > maxWidth {
-		maxIdx := -1
-		maxCol := 6
-		for c, w := range colWidths {
-			if w > maxCol {
-				maxCol = w
-				maxIdx = c
-			}
-		}
-		if maxIdx == -1 {
-			break
-		}
-		colWidths[maxIdx]--
-		totalW--
+	available := maxWidth - (2*padding+1)*numCols - 1
+	if available < 2*numCols {
+		return renderStackedMarkdownTable(renderedHeaders, rows, maxWidth)
 	}
+	fitTableColumns(colWidths, available)
 
 	bSt := sty.Divider
 	drawRule := func(left, mid, right string) string {
 		segs := make([]string, numCols)
 		for c, w := range colWidths {
-			segs[c] = strings.Repeat("─", w+2)
+			segs[c] = strings.Repeat("─", w+2*padding)
 		}
 		return bSt.Render(left + strings.Join(segs, mid) + right)
 	}
 	padCell := func(s string, w int, align string) string {
-		s = TruncateANSI(s, w, "…")
 		sw := lipgloss.Width(s)
 		gap := maxInt(0, w-sw)
 		switch align {
@@ -588,13 +610,30 @@ func renderMarkdownTable(sty Styles, lines []string, maxWidth int, quiet bool) s
 		}
 	}
 	drawRow := func(cells []string) string {
+		cellLines := make([][]string, numCols)
+		height := 1
+		for c, cell := range cells {
+			cellLines[c] = wrapTableCell(cell, colWidths[c])
+			height = max(height, len(cellLines[c]))
+		}
 		var sb strings.Builder
-		sb.WriteString(bSt.Render("│"))
-		for c := 0; c < numCols; c++ {
-			sb.WriteByte(' ')
-			sb.WriteString(padCell(cells[c], colWidths[c], aligns[c]))
-			sb.WriteByte(' ')
-			sb.WriteString(bSt.Render("│"))
+		border := bSt.Render("│")
+		space := strings.Repeat(" ", padding)
+		for line := 0; line < height; line++ {
+			if line > 0 {
+				sb.WriteByte('\n')
+			}
+			sb.WriteString(border)
+			for c, wrapped := range cellLines {
+				text := ""
+				if line < len(wrapped) {
+					text = wrapped[line]
+				}
+				sb.WriteString(space)
+				sb.WriteString(padCell(text, colWidths[c], aligns[c]))
+				sb.WriteString(space)
+				sb.WriteString(border)
+			}
 		}
 		return sb.String()
 	}
@@ -607,6 +646,92 @@ func renderMarkdownTable(sty Styles, lines []string, maxWidth int, quiet bool) s
 		out = append(out, drawRow(r))
 	}
 	out = append(out, drawRule("└", "┴", "┘"))
+	return strings.Join(out, "\n")
+}
+
+// Keep short columns at their natural widths and share the remaining space
+// between long columns.
+func fitTableColumns(widths []int, available int) {
+	low, high := 2, min(available, slices.Max(widths))
+	for low < high {
+		mid := low + (high-low+1)/2
+		total := 0
+		for _, width := range widths {
+			total += min(width, mid)
+		}
+		if total <= available {
+			low = mid
+		} else {
+			high = mid - 1
+		}
+	}
+	for _, width := range widths {
+		available -= min(width, low)
+	}
+	for i, width := range widths {
+		widths[i] = min(width, low)
+		if available > 0 && width > low {
+			widths[i]++
+			available--
+		}
+	}
+}
+
+// Closing and reopening styles at line breaks keeps cell padding and the
+// neighboring cells outside the original style or hyperlink.
+func wrapTableCell(cell string, width int) []string {
+	if !strings.Contains(cell, "\n") && lipgloss.Width(cell) <= width {
+		return []string{cell}
+	}
+	lines := strings.Split(ansi.Wrap(cell, width, ""), "\n")
+	if len(lines) == 1 || !strings.Contains(cell, "\x1b") {
+		return lines
+	}
+	var style, link string
+	for i, line := range lines {
+		prefix := style + link
+		for _, seq := range tableCellANSI.FindAllString(line, -1) {
+			switch {
+			case seq == ansi.ResetStyle || seq == "\x1b[0m":
+				style = ""
+			case strings.HasPrefix(seq, "\x1b["):
+				style += seq
+			case seq == ansi.ResetHyperlink():
+				link = ""
+			default:
+				link = seq
+			}
+		}
+		var suffix string
+		if link != "" {
+			suffix += ansi.ResetHyperlink()
+		}
+		if style != "" {
+			suffix += ansi.ResetStyle
+		}
+		lines[i] = prefix + line + suffix
+	}
+	return lines
+}
+
+// When the terminal cannot fit even an unpadded grid, keep each row together
+// and show its column headings above its values.
+func renderStackedMarkdownTable(headers []string, rows [][]string, width int) string {
+	var out []string
+	if len(rows) == 0 {
+		for _, header := range headers {
+			out = append(out, wrapTableCell(header, width)...)
+		}
+	}
+	for i, row := range rows {
+		if i > 0 {
+			out = append(out, "")
+		}
+		for c, cell := range row {
+			out = append(out, wrapTableCell(headers[c], width)...)
+			out = append(out, wrapTableCell(cell, width)...)
+		}
+	}
 	return strings.Join(out, "\n")
 }
 

@@ -46,6 +46,9 @@ type ThemePalette struct {
 	Primary          string
 	Secondary        string
 	Accent           string
+	UnderlineColor   string
+	BoldColor        string
+	ItalicColor      string
 	Keyword          string
 	FgBase           string
 	FgSubtle         string

@@ -586,8 +586,7 @@ func (o *Orchestrator) submitPrompt(prompt string, files *tools.TextSelection, o
 			if userName == "" {
 				userName = "User"
 			}
-			timeStamp := fmt.Sprintf("[Time: %s]\n", time.Now().Format("15:04"))
-			processedPrompt := timeStamp + expanded
+			processedPrompt := session.StampUserPrompt(expanded, time.Now())
 			sm.BroadcastMessage(userName, processedPrompt, false, nil, nil, nil)
 			o.launchReservedAgents(ctx, sm, hooks, toLaunch, actingAgents, skipped, processedPrompt, batchID)
 		}(cleanPrompt)
@@ -598,8 +597,7 @@ func (o *Orchestrator) submitPrompt(prompt string, files *tools.TextSelection, o
 	if userName == "" {
 		userName = "User"
 	}
-	timeStamp := fmt.Sprintf("[Time: %s]\n", time.Now().Format("15:04"))
-	processedPrompt := timeStamp + cleanPrompt
+	processedPrompt := session.StampUserPrompt(cleanPrompt, time.Now())
 	sm.BroadcastMessage(userName, processedPrompt, false, nil, nil, nil)
 
 	o.dispatchAgents(ctx, sm, hooks, actingAgents, processedPrompt, batchID)

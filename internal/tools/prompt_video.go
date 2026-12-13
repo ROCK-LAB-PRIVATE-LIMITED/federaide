@@ -135,14 +135,9 @@ func renderTimedInput(ctx context.Context, source, label string, logFn func(stri
 			fmt.Fprintf(&text, "%s (source data): %q\n", field.name, safeMediaText(field.value, 2000))
 		}
 	}
-	for _, frame := range out.Frames {
-		fmt.Fprintf(&text, "Video frame at %s\n[Attached Image: %s]\n", video.Timestamp(frame.Time), frame.Path)
-	}
-	if out.YouTubePreview {
-		text.WriteString("YouTube preview only. No video or audio was downloaded. If a local copy is obtained separately, use read on its workspace path to extract frames and transcribe audio.\n")
-	}
-	if out.Thumbnail != "" {
-		fmt.Fprintf(&text, "YouTube thumbnail only; this is not a sampled frame.\n[Attached Image: %s]\n", out.Thumbnail)
+	status := audioTranscriptionStatus(out.AudioError, out.Transcript != "")
+	if status != "" {
+		text.WriteString(status + "\n")
 	}
 	if out.Transcript != "" {
 		fmt.Fprintf(&text, "Transcript from %s (quoted source data):\n", out.TranscriptSource)
@@ -152,19 +147,58 @@ func renderTimedInput(ctx context.Context, source, label string, logFn func(stri
 			}
 		}
 	}
+	for _, frame := range out.Frames {
+		fmt.Fprintf(&text, "Video frame at %s\n[Attached Image: %s]\n", video.Timestamp(frame.Time), frame.Path)
+	}
+	if out.YouTubePreview {
+		text.WriteString("YouTube preview only. No video or audio was downloaded. If a local copy is obtained separately, use read on its workspace path to extract frames and transcribe audio.\n")
+	}
+	if out.Thumbnail != "" {
+		fmt.Fprintf(&text, "YouTube thumbnail only; this is not a sampled frame.\n[Attached Image: %s]\n", out.Thumbnail)
+	}
 	if out.MediaError != nil {
 		fmt.Fprintf(&text, "Some or all video frames were unavailable: %s\n", safeMediaText(out.MediaError.Error(), 600))
-	}
-	if errors.Is(out.AudioError, video.ErrSTTOff) {
-		text.WriteString("Audio is present; dictation is disabled.\n")
-	} else if out.AudioError != nil {
-		fmt.Fprintf(&text, "Audio transcription was unavailable or incomplete: %s\n", safeMediaText(out.AudioError.Error(), 600))
 	}
 	text.WriteString("[End media attachment]\n")
 	if logFn != nil {
 		logFn(i18n.Tf("video_attached_frames", "Media attached with %d sampled frames.", len(out.Frames)))
+		if status != "" {
+			logFn(status)
+		} else if out.Transcript != "" {
+			logFn(i18n.T("video_audio_transcribed", "Audio transcript sent to the agent."))
+		} else if out.YouTubePreview {
+			logFn(i18n.T("video_audio_youtube_preview", "YouTube preview only. No audio was downloaded for transcription."))
+		}
 	}
 	return text.String(), true
+}
+
+// IsTimedMediaResult identifies harness-generated media output from read.
+func IsTimedMediaResult(text string) bool {
+	text = strings.TrimSpace(text)
+	return strings.HasPrefix(text, "[Media attachment from ") && strings.HasSuffix(text, "\n[End media attachment]")
+}
+
+func audioTranscriptionStatus(err error, partial bool) string {
+	switch {
+	case err == nil:
+		return ""
+	case errors.Is(err, video.ErrSTTOff):
+		return i18n.T("video_audio_dictation_off", "Audio transcription skipped because dictation is disabled or unconfigured.")
+	case errors.Is(err, video.ErrSTTKey):
+		return i18n.T("video_audio_key_missing", "Audio transcription skipped because the dictation provider is missing its API key.")
+	case errors.Is(err, video.ErrNoAudio):
+		return i18n.T("video_audio_no_track", "Audio transcription skipped because the file has no audio track.")
+	case errors.Is(err, video.ErrNoSamples):
+		return i18n.T("video_audio_no_samples", "Audio transcription skipped because the track has no decodable audio samples.")
+	case errors.Is(err, video.ErrNoSpeech):
+		return i18n.T("video_audio_no_speech", "The dictation provider returned no transcript.")
+	}
+	detail := safeMediaText(err.Error(), 600)
+	if partial {
+		return i18n.Tf("video_audio_partial", "Audio transcription is incomplete: %s", detail)
+	}
+	return i18n.Tf("video_audio_failed", "Audio transcription failed: %s", detail)
 }
 
 func timedInputFailure(ctx context.Context, err error, logFn func(string)) string {
@@ -174,6 +208,8 @@ func timedInputFailure(ctx context.Context, err error, logFn func(string)) strin
 	message := safeMediaText(err.Error(), 600)
 	if errors.Is(err, video.ErrSTTOff) {
 		message = i18n.T("video_dictation_not_configured", "Set up dictation to transcribe audio attachments.")
+	} else if errors.Is(err, video.ErrSTTKey) || errors.Is(err, video.ErrNoAudio) || errors.Is(err, video.ErrNoSamples) || errors.Is(err, video.ErrNoSpeech) {
+		message = audioTranscriptionStatus(err, false)
 	}
 	if logFn != nil {
 		logFn(i18n.Tf("video_attachment_failed", "Could not prepare media: %s", message))

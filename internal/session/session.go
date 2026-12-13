@@ -20,6 +20,7 @@ package session
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -523,6 +524,7 @@ type HistoryMessage struct {
 	ToolOutputs    []ToolOutputRecord     `json:"tool_outputs,omitempty"`
 	AffectSnapshot *affect.AffectSnapshot `json:"affect_snapshot,omitempty"`
 	Targeted       bool                   `json:"targeted,omitempty"`
+	PromptID       string                 `json:"prompt_id,omitempty"`
 }
 
 var (
@@ -691,7 +693,8 @@ func (sm *SessionManager) SetHistory(agentName string, hist []HistoryMessage) {
 }
 
 // AppendTargetedUserMessage records a queued prompt only in its recipient's
-// history. The timestamp distinguishes repeated text during checkpoint sync.
+// history. Keep an internal ID so repeated text in the same minute survives
+// checkpoint synchronization.
 func (sm *SessionManager) AppendTargetedUserMessage(agentName, text string) {
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
@@ -702,9 +705,8 @@ func (sm *SessionManager) AppendTargetedUserMessage(agentName, text string) {
 	if !ok {
 		return
 	}
-	timestamp := time.Now().Format("15:04:05.000000000")
 	sm.activeSessions[agentName] = append(history, HistoryMessage{
-		Role: "human", Content: "[Time: " + timestamp + "]\n" + text, Targeted: true,
+		Role: "human", Content: StampUserPrompt(text, time.Now()), Targeted: true, PromptID: rand.Text(),
 	})
 	sm.saveSessionLocked(agentName)
 }

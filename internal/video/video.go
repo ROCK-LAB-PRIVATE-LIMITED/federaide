@@ -21,6 +21,10 @@ const (
 var (
 	ErrUnavailable = errors.New("video attachments are unavailable on this platform")
 	ErrSTTOff      = errors.New("dictation is not configured")
+	ErrSTTKey      = errors.New("the dictation provider is missing its API key")
+	ErrNoAudio     = errors.New("the file has no audio track")
+	ErrNoSamples   = errors.New("the audio track has no decodable samples")
+	ErrNoSpeech    = errors.New("the dictation provider returned no text")
 	youtubeID      = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
 )
 

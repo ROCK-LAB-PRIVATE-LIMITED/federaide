@@ -1530,7 +1530,8 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 					entry, exists := reg.Tool(tName)
 					contextContent := rawOut
 					var compressedContent string
-					if exists && !entry.IsInternal {
+					timedMedia := tName == "read" && tools.IsTimedMediaResult(rawOut)
+					if exists && !entry.IsInternal && !timedMedia {
 						cRes, origRes := compress.ApplyMinicompressIfNeeded(
 							ctx, r.client, r.pacer, tName, parsedArgs, rawOut, agent,
 							func(m string) {
@@ -1585,6 +1586,8 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 
 					if r.hooks != nil {
 						switch {
+						case timedMedia:
+							r.hooks.OnToolResult(agent.Name, agent.Color, tName, scrubSummaryText(rawOut))
 						case tName != "search_web":
 							r.hooks.OnToolResult(agent.Name, agent.Color, tName, scrubSummary(contextContent))
 						case tools.SearchFailed(rawOut):
@@ -1847,7 +1850,7 @@ func hydrateMessages(history []session.HistoryMessage, isVisionCapable bool, hoo
 		case "system":
 			msgs = append(msgs, llm.Message{Role: llm.RoleSystem, Content: content})
 		case "human":
-			msgs = append(msgs, llm.Message{Role: llm.RoleUser, Content: content})
+			msgs = append(msgs, llm.Message{Role: llm.RoleUser, Content: content, PromptID: hm.PromptID})
 		case "ai":
 			tcs := make([]llm.ToolCall, 0, len(hm.ToolCalls))
 			for _, tc := range hm.ToolCalls {
@@ -1934,6 +1937,9 @@ func hydrateMessages(history []session.HistoryMessage, isVisionCapable bool, hoo
 }
 
 func messageKey(m llm.Message) string {
+	if m.Role == llm.RoleUser && m.PromptID != "" {
+		return "targeted:" + m.PromptID
+	}
 	if len(m.Parts) > 0 {
 		b, _ := json.Marshal(m.Parts)
 		return string(m.Role) + ":" + string(b)
@@ -2066,9 +2072,13 @@ func validateTerminalResumeArgs(args map[string]any, idField string) string {
 
 	return ""
 }
-func scrubSummary(s string) string {
+func scrubSummaryText(s string) string {
 	s = regexp.MustCompile(`\[ImageBase64:\s*[^\]]+\]`).ReplaceAllString(s, "[ImageBase64: <data_transmitted>]")
-	s = regexp.MustCompile(`data:image/[a-zA-Z]+;base64,[A-Za-z0-9+/=\s]{20,}`).ReplaceAllString(s, "<base64_data_omitted>")
+	return regexp.MustCompile(`data:image/[a-zA-Z]+;base64,[A-Za-z0-9+/=\s]{20,}`).ReplaceAllString(s, "<base64_data_omitted>")
+}
+
+func scrubSummary(s string) string {
+	s = scrubSummaryText(s)
 	if len(s) > 4000 {
 		return s[:4000] + "..."
 	}
