@@ -78,8 +78,8 @@ func (m *Model) queueVoice(id, agent, text string) tea.Cmd {
 }
 
 func (m *Model) enqueueVoice(id, agent, text string, vocalize *config.AgentConfig, snapshot *affect.AffectSnapshot) tea.Cmd {
-	raw := text
-	text = fedvoice.SpokenText(text)
+	raw := m.orch.RedactChatText(text)
+	text = fedvoice.SpokenText(raw)
 	if text == "" || len(m.voice.queue) >= 8 {
 		return nil
 	}
@@ -217,7 +217,7 @@ func (m *Model) nextVoicePlayback() tea.Cmd {
 				caps, err := client.Capabilities(check)
 				stop()
 				if err == nil && caps.Speech.Directions && caps.Speech.Model == "voxcpm2" {
-					directions = fedvoice.Vocalisation(ctx, modelClient, pacer, *item.vocalize, item.text, item.affect)
+					directions = keys.RedactManagedText(team, fedvoice.Vocalisation(ctx, modelClient, pacer, *item.vocalize, item.text, item.affect))
 				}
 			}
 			waiting := func(on bool) { hooks.send(voicePlaybackProgress{generation, on}) }

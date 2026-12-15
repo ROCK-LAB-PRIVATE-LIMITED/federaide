@@ -63,27 +63,20 @@ func (o *Orchestrator) queuePromptLocked(destinations []string, prompt turnPromp
 }
 
 func (o *Orchestrator) expandTurnInput(ctx context.Context, hooks react.Hooks, prompt turnPrompt) string {
-	logFiles := func(msg string) { logTo(hooks, "Files", msg) }
+	logFiles := func(msg string) { logTo(hooks, "Files", o.RedactChatText(msg)) }
 	workspace := o.Paths.WorkspaceDir()
 	if prompt.onDisplay == nil {
-		return o.redactChatText(tools.ExpandAmpersandRefsContext(ctx, workspace, prompt.text, logFiles))
+		return o.RedactChatText(tools.ExpandAmpersandRefsContext(ctx, workspace, prompt.text, logFiles))
 	}
 	expanded, display := tools.ExpandPromptWithDisplay(ctx, workspace, prompt.text, logFiles)
 	if display != "" && ctx.Err() == nil {
-		prompt.onDisplay(o.redactChatText(display))
+		prompt.onDisplay(o.RedactChatText(display))
 	}
-	return o.redactChatText(expanded)
+	return o.RedactChatText(expanded)
 }
 
-func (o *Orchestrator) redactChatText(text string) string {
-	if !o.Keystore.ManagedSecretsConfigured() {
-		return text
-	}
-	filter, err := o.Keystore.ManagedSecretFilter(o.Paths.TeamDir())
-	if err != nil {
-		return err.Error()
-	}
-	return filter.Redact(text)
+func (o *Orchestrator) RedactChatText(text string) string {
+	return o.Keystore.RedactManagedText(o.Paths.TeamDir(), text)
 }
 
 func (o *Orchestrator) toolInput(ctx context.Context, batchID int64, name string, hooks react.Hooks) func(bool) []string {

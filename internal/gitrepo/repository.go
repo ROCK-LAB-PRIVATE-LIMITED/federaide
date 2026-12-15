@@ -11,7 +11,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/i18n"
+	"github.com/rock-lab/fedlite/internal/teamgit"
 )
 
 const HistoryPage = 80
@@ -19,6 +21,7 @@ const HistoryPage = 80
 type Repository struct {
 	Root      string
 	CommonDir string
+	TeamPaths *config.Paths
 	lowMemory bool
 }
 
@@ -172,6 +175,17 @@ func (r Repository) read(ctx context.Context, args ...string) (string, error) {
 func (r Repository) Do(ctx context.Context, args ...string) error {
 	_, err := r.read(ctx, args...)
 	return err
+}
+
+func (r Repository) Commit(ctx context.Context, ks *config.Keystore, message string, amend bool) error {
+	if !ks.ManagedSecretsConfigured() && r.TeamPaths == nil {
+		args := []string{"commit"}
+		if amend {
+			args = append(args, "--amend")
+		}
+		return r.Do(ctx, append(args, "-m", message)...)
+	}
+	return teamgit.CommitStaged(ctx, r.Root, ks, r.TeamPaths != nil, amend, message)
 }
 
 func (r Repository) Snapshot(ctx context.Context, page int) (Snapshot, error) {

@@ -2844,7 +2844,7 @@ func (m *Model) handleChatSubmit(displayRaw string, pasted []pasteBlock) (tea.Cm
 		return m.handleSlashCommand(actualPrompt)
 	}
 
-	item := m.appendUserPrompt(displayTrimmed)
+	item := m.appendUserPrompt(m.orch.RedactChatText(displayTrimmed))
 	var onDisplay func(string)
 	if m.hooks != nil && tools.HasPromptReferences(actualPrompt) {
 		hooks, session := m.hooks, m.orch.Sessions.Scope()

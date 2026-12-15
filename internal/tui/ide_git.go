@@ -9,6 +9,7 @@ import (
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/gitauth"
 	"github.com/rock-lab/fedlite/internal/gitrepo"
 )
@@ -24,6 +25,7 @@ const (
 )
 
 type ideGit struct {
+	paths          *config.Paths
 	ctx            context.Context
 	cancel         context.CancelFunc
 	folder         string
@@ -110,7 +112,7 @@ func (m *Model) openIDEGit() tea.Cmd {
 		return nil
 	}
 	ctx, cancel := context.WithCancel(s.ctx)
-	s.git = &ideGit{ctx: ctx, cancel: cancel, folder: s.gitFolder(m.orch.Paths.WorkspaceDir()), allChanges: true}
+	s.git = &ideGit{ctx: ctx, cancel: cancel, paths: m.orch.Paths, folder: s.gitFolder(m.orch.Paths.WorkspaceDir()), allChanges: true}
 	return s.git.refresh(0)
 }
 
@@ -140,6 +142,11 @@ func (g *ideGit) refresh(page int) tea.Cmd {
 		repo, err := gitrepo.Open(ctx, folder, lowMem)
 		if err != nil || repo.Root == "" {
 			return ideGitResult{repo: &repo, err: err}
+		}
+		if g.paths != nil {
+			if _, managed := g.paths.TeamRepository(repo.Root); managed {
+				repo.TeamPaths = g.paths
+			}
 		}
 		snap, err := repo.Snapshot(ctx, page)
 		return ideGitResult{repo: &repo, snapshot: &snap, page: page, err: err}
@@ -344,15 +351,11 @@ func (m *Model) handleIDEGitForm(key tea.KeyMsg) tea.Cmd {
 	switch form.action {
 	case "commit":
 		g.form = nil
-		return g.mutate(func(ctx context.Context) error { return repo.Do(ctx, "commit", "-m", value) })
+		return g.mutate(func(ctx context.Context) error { return repo.Commit(ctx, m.orch.Keystore, value, false) })
 	case "amend":
 		g.form = nil
-		args := []string{"commit", "--amend", "--no-edit"}
-		if value != g.snapshot.LastSubject {
-			args = []string{"commit", "--amend", "-m", value}
-		}
 		return g.ask(uiText("ide_git_confirm_amend"), func() tea.Cmd {
-			return g.mutate(func(ctx context.Context) error { return repo.Do(ctx, args...) })
+			return g.mutate(func(ctx context.Context) error { return repo.Commit(ctx, m.orch.Keystore, value, true) })
 		})
 	case "branch":
 		g.form = nil

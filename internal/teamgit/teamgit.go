@@ -22,7 +22,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -31,10 +30,13 @@ import (
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/gitauth"
 	"github.com/rock-lab/fedlite/internal/i18n"
-	"github.com/rock-lab/fedlite/internal/store"
 )
 
 var commitMu sync.Mutex
+
+type stateFlusher interface {
+	FlushWAL() error
+}
 
 const defaultGitignore = `# 1. Ignore all files and folders in the root by default
 /*
@@ -82,39 +84,29 @@ nomem_sessions/**
 
 // InitTeamGitRepo prepares the local repository and reports whether an
 // existing repository is eligible for a background pull.
-func InitTeamGitRepo(teamDir string, db *store.DB) bool {
+func InitTeamGitRepo(teamDir string, ks *config.Keystore, db stateFlusher) bool {
 	commitMu.Lock()
 	defer commitMu.Unlock()
 
-	_ = os.MkdirAll(teamDir, 0o755)
-	giPath := filepath.Join(teamDir, ".gitignore")
-	if _, err := os.Stat(giPath); os.IsNotExist(err) {
-		_ = os.WriteFile(giPath, []byte(defaultGitignore), 0o644)
+	if err := ensureWorkspace(teamDir); err != nil {
+		return false
 	}
-
 	if _, err := os.Stat(filepath.Join(teamDir, ".git")); !os.IsNotExist(err) {
 		return err == nil
 	}
-	runGit(teamDir, nil, "init")
-	runGit(teamDir, nil, "config", "user.name", "FED-LITE")
-	runGit(teamDir, nil, "config", "user.email", "harness@local")
-	if db != nil {
-		_ = db.FlushWAL()
+	if _, err := runGit(teamDir, "init"); err != nil {
+		return false
 	}
-	runGit(teamDir, nil, "add", ".")
-	runGit(teamDir, nil, "-c", "user.name=FED-LITE", "-c", "user.email=harness@local", "commit", "-m", "Initial baseline state")
+	runGit(teamDir, "config", "user.name", "FED-LITE")
+	runGit(teamDir, "config", "user.email", "harness@local")
+	_, _ = checkpoint(teamDir, ks, db, "FED-LITE", "Initial baseline state")
 	return false
 }
 
-func runGit(dir string, env []string, args ...string) (string, error) {
+func runGit(dir string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = dir
-	if env != nil {
-		cmd.Env = env
-	}
-	out, err := cmd.CombinedOutput()
+	out, err := checkpointGit(ctx, dir, args...).CombinedOutput()
 	return string(out), err
 }
 
@@ -126,7 +118,7 @@ func TeamGitRemote(paths *config.Paths, ks *config.Keystore, teamDir string) (re
 	remoteURL = strings.TrimSpace(ts.RemoteURL)
 	if remoteURL == "" {
 		if _, err := os.Stat(filepath.Join(teamDir, ".git")); err == nil {
-			if out, err := runGit(teamDir, nil, "config", "--local", "--get", "remote.origin.url"); err == nil {
+			if out, err := runGit(teamDir, "config", "--local", "--get", "remote.origin.url"); err == nil {
 				remoteURL = strings.TrimSpace(out)
 			}
 		}
@@ -169,7 +161,7 @@ func SaveTeamGitRemote(paths *config.Paths, ks *config.Keystore, remoteURL, user
 	}
 
 	if _, err := os.Stat(filepath.Join(teamDir, ".git")); err == nil && cleanURL != "" {
-		out, _ := runGit(teamDir, nil, "remote")
+		out, _ := runGit(teamDir, "remote")
 		hasOrigin := false
 		for _, r := range strings.Fields(out) {
 			if r == "origin" {
@@ -178,9 +170,9 @@ func SaveTeamGitRemote(paths *config.Paths, ks *config.Keystore, remoteURL, user
 			}
 		}
 		if hasOrigin {
-			_, _ = runGit(teamDir, nil, "remote", "set-url", "origin", cleanURL)
+			_, _ = runGit(teamDir, "remote", "set-url", "origin", cleanURL)
 		} else {
-			_, _ = runGit(teamDir, nil, "remote", "add", "origin", cleanURL)
+			_, _ = runGit(teamDir, "remote", "add", "origin", cleanURL)
 		}
 	}
 
@@ -201,7 +193,7 @@ func SaveTeamGitRemote(paths *config.Paths, ks *config.Keystore, remoteURL, user
 }
 
 func hasUnmergedIndex(dir string) bool {
-	out, err := runGit(dir, nil, "status", "--porcelain")
+	out, err := runGit(dir, "status", "--porcelain")
 	if err != nil {
 		return false
 	}
@@ -217,19 +209,19 @@ func hasUnmergedIndex(dir string) bool {
 	return false
 }
 
-func SyncTeamRemote(paths *config.Paths, ks *config.Keystore, db *store.DB, action, teamDir string, onAlert func(string)) (bool, string) {
+func SyncTeamRemote(paths *config.Paths, ks *config.Keystore, db stateFlusher, action, teamDir string, onAlert func(string)) (bool, string) {
 	return SyncTeamRemoteContext(context.Background(), paths, ks, db, action, teamDir, onAlert)
 }
 
-func SyncTeamRemoteContext(ctx context.Context, paths *config.Paths, ks *config.Keystore, db *store.DB, action, teamDir string, onAlert func(string)) (bool, string) {
+func SyncTeamRemoteContext(ctx context.Context, paths *config.Paths, ks *config.Keystore, db stateFlusher, action, teamDir string, onAlert func(string)) (bool, string) {
 	commitMu.Lock()
 	defer commitMu.Unlock()
-	return syncTeamRemote(ctx, paths, ks, db, action, teamDir, onAlert)
+	return syncTeamRemote(ctx, paths, ks, db, action, teamDir, onAlert, true)
 }
 
 // syncTeamRemote runs under commitMu. Cancellation stops remote transfers
 // while any local Git operation already in progress is allowed to finish.
-func syncTeamRemote(ctx context.Context, paths *config.Paths, ks *config.Keystore, db *store.DB, action, teamDir string, onAlert func(string)) (bool, string) {
+func syncTeamRemote(ctx context.Context, paths *config.Paths, ks *config.Keystore, db stateFlusher, action, teamDir string, onAlert func(string), saveCheckpoint bool) (bool, string) {
 	if err := ctx.Err(); err != nil {
 		return false, err.Error()
 	}
@@ -251,16 +243,15 @@ func syncTeamRemote(ctx context.Context, paths *config.Paths, ks *config.Keystor
 		return false, "CONFLICT"
 	}
 
-	if db != nil {
-		_ = db.FlushWAL()
+	if saveCheckpoint {
+		if _, err := checkpoint(teamDir, ks, db, "FED-LITE", "Auto-commit before remote sync"); err != nil {
+			return false, err.Error()
+		}
 	}
-	if st, err := runGit(teamDir, nil, "status", "--porcelain"); err == nil && strings.TrimSpace(st) != "" && !hasUnmergedIndex(teamDir) {
-		_, _ = runGit(teamDir, nil, "add", ".")
-		_, _ = runGit(teamDir, nil, "-c", "user.name=FED-LITE", "-c", "user.email=harness@local", "commit", "-m", "Auto-commit before remote sync")
-	}
+	defer func() { _ = os.MkdirAll(config.TeamWorkspaceDir(teamDir), 0o755) }()
 
 	branch := "main"
-	if brOut, err := runGit(teamDir, nil, "rev-parse", "--abbrev-ref", "HEAD"); err == nil {
+	if brOut, err := runGit(teamDir, "rev-parse", "--abbrev-ref", "HEAD"); err == nil {
 		if b := strings.TrimSpace(brOut); b != "" && b != "HEAD" {
 			branch = b
 		}
@@ -281,15 +272,28 @@ func syncTeamRemote(ctx context.Context, paths *config.Paths, ks *config.Keystor
 		}, args, refspec)
 	}
 	fetch := func() (string, error) { return runRemote([]string{"fetch"}, branch) }
+	var blockedPush error
 	push := func(force bool) (string, error) {
-		args := []string{"push"}
+		out, err := checkpointGit(ctx, teamDir, "rev-parse", "--verify", "HEAD").Output()
+		if err != nil {
+			return "", checkpointError()
+		}
+		head := strings.TrimSpace(string(out))
+		blockedPush = CheckPushHistory(ctx, teamDir, head, ks)
+		if blockedPush != nil {
+			if onAlert != nil {
+				onAlert(blockedPush.Error())
+			}
+			return "", blockedPush
+		}
+		args := []string{"push", "--no-follow-tags", "--recurse-submodules=no"}
 		if force {
 			args = append(args, "--force")
 		}
-		return runRemote(args, "HEAD:"+branch)
+		return runRemote(args, head+":refs/heads/"+branch)
 	}
 	merge := func() bool {
-		_, err := runGit(teamDir, nil, "-c", "user.name=FED-LITE", "-c", "user.email=harness@local", "merge", "--no-edit", "FETCH_HEAD")
+		_, err := runGit(teamDir, "-c", "user.name=FED-LITE", "-c", "user.email=harness@local", "merge", "--no-edit", "FETCH_HEAD")
 		return err == nil && !hasUnmergedIndex(teamDir)
 	}
 	failure := func(out string, err error) (bool, string) {
@@ -307,11 +311,12 @@ func syncTeamRemote(ctx context.Context, paths *config.Paths, ks *config.Keystor
 		if merge() {
 			return true, "Merged successfully."
 		}
-		_, _ = runGit(teamDir, nil, "merge", "--abort")
+		_, _ = runGit(teamDir, "merge", "--abort")
 	case "push":
-		if _, err := push(false); err == nil {
-			return true, "Pushed successfully."
+		if out, err := push(false); err != nil {
+			return failure(out, err)
 		}
+		return true, "Pushed successfully."
 	case "force-push":
 		if out, err := push(true); err != nil {
 			return failure(out, err)
@@ -321,13 +326,16 @@ func syncTeamRemote(ctx context.Context, paths *config.Paths, ks *config.Keystor
 		if out, err := fetch(); err != nil {
 			return failure(out, err)
 		}
-		if out, err := runGit(teamDir, nil, "reset", "--hard", "FETCH_HEAD"); err != nil {
+		if out, err := runGit(teamDir, "reset", "--hard", "FETCH_HEAD"); err != nil {
 			return failure(out, err)
 		}
 		return true, "Reset to remote state successfully."
 	case "sync":
 		if _, err := push(false); err == nil {
 			return true, "Synchronized successfully."
+		}
+		if blockedPush != nil {
+			return false, blockedPush.Error()
 		}
 		if out, err := fetch(); err != nil {
 			return failure(out, err)
@@ -336,8 +344,11 @@ func syncTeamRemote(ctx context.Context, paths *config.Paths, ks *config.Keystor
 			if _, err := push(false); err == nil {
 				return true, "Synchronized successfully."
 			}
+			if blockedPush != nil {
+				return false, blockedPush.Error()
+			}
 		}
-		_, _ = runGit(teamDir, nil, "merge", "--abort")
+		_, _ = runGit(teamDir, "merge", "--abort")
 	default:
 		return false, "Unknown action: " + action
 	}
@@ -346,30 +357,26 @@ func syncTeamRemote(ctx context.Context, paths *config.Paths, ks *config.Keystor
 
 // AutoCommitState saves completed work locally even if shutdown has cancelled
 // the subsequent remote sync. The caller owns the lifetime of this operation.
-func AutoCommitState(ctx context.Context, paths *config.Paths, ks *config.Keystore, db *store.DB, teamDir, message string, onAlert func(string)) {
+func AutoCommitState(ctx context.Context, paths *config.Paths, ks *config.Keystore, db stateFlusher, teamDir, message string, onAlert func(string)) {
 	commitMu.Lock()
 	defer commitMu.Unlock()
 
 	if _, err := os.Stat(filepath.Join(teamDir, ".git")); err != nil {
 		return
 	}
-	if db != nil {
-		_ = db.FlushWAL()
-	}
-	st, err := runGit(teamDir, nil, "status", "--porcelain")
-	if err != nil || strings.TrimSpace(st) == "" {
+	committed, err := checkpoint(teamDir, ks, db, "Fedlight", message)
+	if err != nil {
+		if onAlert != nil {
+			onAlert(err.Error())
+		}
 		return
 	}
-	if _, err := runGit(teamDir, nil, "add", "."); err != nil {
-		return
+	if committed {
+		_, _ = syncTeamRemote(ctx, paths, ks, db, "sync", teamDir, onAlert, false)
 	}
-	if _, err := runGit(teamDir, nil, "-c", "user.name=Fedlight", "-c", "user.email=harness@local", "commit", "-m", message); err != nil {
-		return
-	}
-	_, _ = syncTeamRemote(ctx, paths, ks, db, "sync", teamDir, onAlert)
 }
 
-func Rollback(paths *config.Paths, ks *config.Keystore, db *store.DB, stepsOrTarget string, onAlert func(string)) (string, error) {
+func Rollback(paths *config.Paths, ks *config.Keystore, db stateFlusher, stepsOrTarget string, onAlert func(string)) (string, error) {
 	commitMu.Lock()
 	defer commitMu.Unlock()
 
@@ -395,9 +402,10 @@ func Rollback(paths *config.Paths, ks *config.Keystore, db *store.DB, stepsOrTar
 	if db != nil {
 		_ = db.FlushWAL()
 	}
-	if out, err := runGit(teamDir, nil, "reset", "--hard", target); err != nil {
+	if out, err := runGit(teamDir, "reset", "--hard", target); err != nil {
 		return "", fmt.Errorf("rollback failed: %s (%v)", strings.TrimSpace(out), err)
 	}
-	_, _ = syncTeamRemote(context.Background(), paths, ks, db, "force-push", teamDir, onAlert)
+	_ = os.MkdirAll(config.TeamWorkspaceDir(teamDir), 0o755)
+	_, _ = syncTeamRemote(context.Background(), paths, ks, db, "force-push", teamDir, onAlert, false)
 	return target, nil
 }

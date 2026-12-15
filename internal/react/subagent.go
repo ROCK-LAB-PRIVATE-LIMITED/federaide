@@ -235,7 +235,11 @@ func (parent *ToolRegistry) subagentTools() *ToolRegistry {
 func runSubagent(ctx context.Context, worker *subagentWorker, id, workspace string, agent config.AgentConfig, client *llm.Client, pacer *llm.Pacer, parent *ToolRegistry, hooks Hooks, log func(string)) subagentReport {
 	ctx = tools.WithTerminalOwner(ctx, worker.owner)
 	defer tools.CloseWorkerTerminals(worker.owner)
-	fail := func(reason string) subagentReport { return subagentReport{WorkerID: id, Error: reason} }
+	secrets, err := parent.keystore.ManagedSecretFilter(parent.team)
+	fail := func(reason string) subagentReport { return subagentReport{WorkerID: id, Error: secrets.Redact(reason)} }
+	if err != nil {
+		return fail(err.Error())
+	}
 	limit := agent.SubagentContextLimit()
 	ratio := agent.TokenEquivalentCharNumber
 	if !(ratio >= 1 && ratio <= 4) {
@@ -297,6 +301,7 @@ func runSubagent(ctx context.Context, worker *subagentWorker, id, workspace stri
 		if err != nil {
 			return fail("Subagent request failed: " + err.Error())
 		}
+		resp.Content = secrets.Redact(resp.Content)
 		answer := llm.Message{Role: llm.RoleAssistant, Content: resp.Content, ToolCalls: resp.ToolCalls}
 		answerTokens := budget.messageTokens(answer)
 		remaining := workLimit - max(promptTokens, used) - answerTokens
@@ -339,6 +344,7 @@ func runSubagent(ctx context.Context, worker *subagentWorker, id, workspace stri
 			case err != nil:
 				output = "Error: Invalid tool arguments: " + err.Error()
 			default:
+				arguments = secrets.RedactArguments(arguments)
 				progress(SubagentTool, name, remaining)
 				if entry.RequiresConfirmation {
 					output = entry.confirm(ctx, hooks, "Subagent", arguments, workspace)
@@ -354,7 +360,7 @@ func runSubagent(ctx context.Context, worker *subagentWorker, id, workspace stri
 						if lowMem {
 							defer func() { <-iphoneToolSlot }()
 						}
-						output = entry.Execute(ctx, arguments)
+						output = secrets.Redact(entry.Execute(ctx, arguments))
 					}()
 					worker.toolCalls++
 					if budget.textTokens(output) < remaining {
@@ -362,6 +368,7 @@ func runSubagent(ctx context.Context, worker *subagentWorker, id, workspace stri
 					}
 				}
 			}
+			output = secrets.Redact(output)
 			result := llm.Message{Role: llm.RoleTool, Name: name, ToolCallID: call.ID, Content: output}
 			cost := budget.messageTokens(result)
 			if remaining-cost < 64 {

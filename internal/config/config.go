@@ -318,6 +318,10 @@ type Paths struct {
 	workspaceDir  string
 }
 
+func TeamWorkspaceDir(teamDir string) string {
+	return filepath.Join(teamDir, "workspace")
+}
+
 func NewPaths(workspaceDir string) *Paths {
 	gs := LoadGlobalSettings()
 	teamDir := gs.ActiveTeamDir
@@ -327,7 +331,8 @@ func NewPaths(workspaceDir string) *Paths {
 	teamDir = ExpandPath(teamDir)
 	_ = os.MkdirAll(teamDir, 0o755)
 	if strings.TrimSpace(workspaceDir) == "" {
-		workspaceDir = SafeStartingDir()
+		workspaceDir = TeamWorkspaceDir(teamDir)
+		_ = os.MkdirAll(workspaceDir, 0o755)
 	} else {
 		workspaceDir = ExpandPath(workspaceDir)
 		if info, err := os.Stat(workspaceDir); err == nil && !info.IsDir() {
@@ -350,6 +355,11 @@ func (p *Paths) SetTeamDir(dir string) {
 	abs := ExpandPath(dir)
 	_ = os.MkdirAll(abs, 0o755)
 	p.mu.Lock()
+	previousWorkspace := TeamWorkspaceDir(p.activeTeamDir)
+	if rel, err := filepath.Rel(previousWorkspace, p.workspaceDir); p.activeTeamDir != abs && err == nil && filepath.IsLocal(rel) {
+		p.workspaceDir = TeamWorkspaceDir(abs)
+		_ = os.MkdirAll(p.workspaceDir, 0o755)
+	}
 	p.activeTeamDir = abs
 	p.mu.Unlock()
 }
@@ -358,6 +368,31 @@ func (p *Paths) WorkspaceDir() string {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	return p.workspaceDir
+}
+
+// TeamRepository reports whether Git found the active team's repository
+// above its managed workspace. External workspaces keep their own boundary.
+func (p *Paths) TeamRepository(repoRoot string) (workspacePrefix string, ok bool) {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	team, err := filepath.EvalSymlinks(p.activeTeamDir)
+	if err != nil {
+		return "", false
+	}
+	repo, err := filepath.EvalSymlinks(repoRoot)
+	if err != nil || team != repo {
+		return "", false
+	}
+	workspace, err := filepath.EvalSymlinks(p.workspaceDir)
+	if err != nil {
+		return "", false
+	}
+	rel, err := filepath.Rel(TeamWorkspaceDir(team), workspace)
+	if err != nil || !filepath.IsLocal(rel) {
+		return "", false
+	}
+	prefix, err := filepath.Rel(team, workspace)
+	return filepath.ToSlash(prefix), err == nil
 }
 
 func (p *Paths) SetWorkspaceDir(dir string) {

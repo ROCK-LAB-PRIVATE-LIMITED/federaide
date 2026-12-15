@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -310,6 +311,12 @@ func commit(ctx context.Context, dir string, filter config.SecretFilter, message
 			paths = append(paths, optional)
 		}
 	}
+	type checkedFile struct {
+		name, mode string
+		content    []byte
+	}
+	var checked []checkedFile
+	hasRedactions := false
 	for _, name := range paths {
 		if err := fs.WalkDir(root.FS(), name, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
@@ -325,9 +332,20 @@ func commit(ctx context.Context, dir string, filter config.SecretFilter, message
 			if err != nil {
 				return err
 			}
-			if filter.Contains(string(data)) {
+			clean, err := filter.RedactFile(data, filepath.Ext(path) == ".json")
+			if err != nil || filter.Contains(string(clean)) {
 				return errors.New(i18n.T("active_skill_secret_commit", "A skill file contains a saved secret. Remove the secret before committing the skill."))
 			}
+			hasRedactions = hasRedactions || !bytes.Equal(data, clean)
+			info, err := d.Info()
+			if err != nil {
+				return err
+			}
+			mode := "100644"
+			if info.Mode()&0o100 != 0 {
+				mode = "100755"
+			}
+			checked = append(checked, checkedFile{path, mode, clean})
 			return ctx.Err()
 		}); err != nil {
 			return err
@@ -343,6 +361,48 @@ func commit(ctx context.Context, dir string, filter config.SecretFilter, message
 		if _, err := git("init", "--quiet"); err != nil {
 			return err
 		}
+	}
+	if hasRedactions {
+		// Build a private index from HEAD so the sanitized skill can be
+		// committed without touching its live files or other staged work.
+		scratch, err := os.MkdirTemp("", "fedlite-skill-index-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(scratch)
+		env := append(cleanEnvironment(), "GIT_INDEX_FILE="+filepath.Join(scratch, "index"))
+		indexGit := func(input []byte, args ...string) (string, error) {
+			cmd := exec.CommandContext(ctx, "git", append(slices.Clone(configArgs), args...)...)
+			cmd.Dir, cmd.Env = dir, env
+			cmd.Stdin = bytes.NewReader(input)
+			out, err := cmd.Output()
+			return strings.TrimSpace(string(out)), err
+		}
+		if _, err := git("rev-parse", "--verify", "HEAD"); err == nil {
+			if _, err := indexGit(nil, "read-tree", "HEAD"); err != nil {
+				return err
+			}
+		}
+		var index bytes.Buffer
+		for _, file := range checked {
+			id, err := indexGit(file.content, "hash-object", "-w", "--stdin")
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(&index, "%s %s\t%s\x00", file.mode, id, file.name)
+		}
+		if _, err := indexGit(index.Bytes(), "update-index", "-z", "--index-info"); err != nil {
+			return err
+		}
+		pending, err := indexGit(nil, "diff", "--cached", "--name-only")
+		if err != nil || pending == "" {
+			return err
+		}
+		if _, err := indexGit(nil, "commit", "--quiet", "-m", filter.Redact(message)); err != nil {
+			return err
+		}
+		_, err = git(append([]string{"reset", "--quiet", "HEAD", "--"}, paths...)...)
+		return err
 	}
 	if _, err := git(append([]string{"add", "--"}, paths...)...); err != nil {
 		return err

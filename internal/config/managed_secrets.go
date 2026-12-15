@@ -277,6 +277,113 @@ func (f SecretFilter) Contains(text string) bool {
 	return false
 }
 
+func (k *Keystore) RedactManagedText(team, text string) string {
+	if !k.ManagedSecretsConfigured() {
+		return text
+	}
+	filter, err := k.ManagedSecretFilter(team)
+	if err != nil {
+		return err.Error()
+	}
+	return filter.Redact(text)
+}
+
+// RedactStream filters a cumulative stream before displaying a snapshot.
+func (f SecretFilter) RedactStream(text string, final bool) string {
+	text = f.Redact(text)
+	if final {
+		return text
+	}
+	held := 0
+	for _, value := range f.values {
+		for n := min(len(value)-1, len(text)); n > held; n-- {
+			if strings.HasSuffix(text, value[:n]) {
+				held = n
+				break
+			}
+		}
+	}
+	return text[:len(text)-held]
+}
+
+// RedactFile preserves clean binary data and returns a scrubbed copy of text.
+func (f SecretFilter) RedactFile(raw []byte, jsonFile bool) ([]byte, error) {
+	if !f.HasSecrets() {
+		return raw, nil
+	}
+	if jsonFile && json.Valid(raw) {
+		return f.RedactJSON(raw)
+	}
+	if !f.Contains(string(raw)) {
+		return raw, nil
+	}
+	if !utf8.Valid(raw) || bytes.IndexByte(raw, 0) >= 0 {
+		return nil, errors.New(i18n.T("secrets_binary_export", "A binary file contains a registered secret and cannot be safely redacted."))
+	}
+	return []byte(f.Redact(string(raw))), nil
+}
+
+func (f SecretFilter) CopyRedactedFile(dst io.Writer, src io.ReadSeeker, jsonFile bool) error {
+	if !f.HasSecrets() {
+		_, err := io.Copy(dst, src)
+		return err
+	}
+	if !jsonFile {
+		found, err := f.ContainsReader(src)
+		if err != nil {
+			return err
+		}
+		if _, err := src.Seek(0, io.SeekStart); err != nil {
+			return err
+		}
+		if !found {
+			_, err := io.Copy(dst, src)
+			return err
+		}
+	}
+	raw, err := io.ReadAll(src)
+	if err != nil {
+		return err
+	}
+	clean, err := f.RedactFile(raw, jsonFile)
+	if err != nil {
+		return err
+	}
+	_, err = dst.Write(clean)
+	return err
+}
+
+func (f SecretFilter) HasSecrets() bool {
+	return len(f.values) != 0
+}
+
+// ContainsReader checks consecutive chunks while retaining enough bytes to
+// detect a secret that spans a chunk boundary.
+func (f SecretFilter) ContainsReader(r io.Reader) (bool, error) {
+	if !f.HasSecrets() {
+		return false, nil
+	}
+	overlap := len(f.values[0]) - 1
+	buf := make([]byte, overlap+32*1024)
+	kept := 0
+	for {
+		n, err := io.ReadFull(r, buf[kept:])
+		data := buf[:kept+n]
+		for _, value := range f.values {
+			if bytes.Contains(data, []byte(value)) {
+				return true, nil
+			}
+		}
+		if err == io.EOF || err == io.ErrUnexpectedEOF {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		kept = copy(buf, data[max(0, len(data)-overlap):])
+	}
+}
+
 func (f SecretFilter) Redact(text string) string {
 	if f.mask == nil {
 		return text
@@ -300,13 +407,34 @@ func (f SecretFilter) Expand(text string) string {
 	})
 }
 
+func (f SecretFilter) RedactArguments(args map[string]any) map[string]any {
+	if !f.HasSecrets() || args == nil {
+		return args
+	}
+	// Clone first so sanitizing a display or outbound copy cannot mutate
+	// the original tool call.
+	raw, err := json.Marshal(args)
+	if err != nil {
+		return nil
+	}
+	clean, err := f.RedactJSON(raw)
+	if err != nil {
+		return nil
+	}
+	var output map[string]any
+	if json.Unmarshal(clean, &output) != nil {
+		return nil
+	}
+	return output
+}
+
 func (f SecretFilter) RedactJSON(raw []byte) ([]byte, error) {
 	if f.mask == nil {
 		return raw, nil
 	}
 	// Most payloads, especially multipart image messages, need no second
 	// JSON buffer. Check each escaping layer before allocating a decoded tree.
-	if !f.mightContainJSONSecret(raw) {
+	if !bytes.Contains(raw, []byte(`\u`)) && !f.mightContainJSONSecret(raw) {
 		return raw, nil
 	}
 	value, err := secretJSONValue(raw)

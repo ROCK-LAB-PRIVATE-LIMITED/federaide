@@ -171,7 +171,7 @@ func (o *Orchestrator) Close() error {
 }
 
 func (o *Orchestrator) log(agentName, msg string) {
-	logTo(o.Hooks, agentName, msg)
+	logTo(o.Hooks, agentName, o.RedactChatText(msg))
 }
 
 func logTo(hooks react.Hooks, agentName, msg string) {
@@ -567,13 +567,13 @@ func (o *Orchestrator) submitPrompt(prompt string, files *tools.TextSelection, o
 					logTurnFailure(hooks, hostAgent.Name, i18n.T("error_turn_worker_stopped", "The turn stopped unexpectedly."))
 				}
 			})
-			logFiles := func(msg string) { logTo(hooks, "Files", msg) }
+			logFiles := func(msg string) { logTo(hooks, "Files", o.RedactChatText(msg)) }
 			mediaContext := o.videoContext(ctx, actingAgents[0].Name)
 			expanded := o.expandTurnInput(mediaContext, hooks, turnPrompt{text: rawPrompt, onDisplay: onDisplay})
 			if files != nil {
 				expanded += files.RenderMedia(mediaContext, logFiles) + llm.ForwardedFileTextStart + files.Text + "\n<!-- /FEDLITE_PASTE -->"
 			}
-			expanded = o.redactChatText(expanded)
+			expanded = o.RedactChatText(expanded)
 			o.turnLock.Lock()
 			aborted := ctx.Err() != nil || batchID != o.currentBatchID
 			if aborted {
@@ -837,7 +837,7 @@ func (o *Orchestrator) runAgentTask(ctx context.Context, sm *session.SessionMana
 			return
 		}
 		debuglog.Log("agentTask failed agent=%s batch=%d err=%s", agent.Name, batchID, debuglog.CompactErr(err))
-		logTurnFailure(hooks, agent.Name, err)
+		logTurnFailure(hooks, agent.Name, o.RedactChatText(err.Error()))
 		return
 	}
 	if ctx.Err() != nil || !sm.IsCurrent() {
@@ -1389,7 +1389,11 @@ func (o *Orchestrator) CheckMeshInbox() {
 
 	accepted := true
 	if o.Hooks != nil {
-		accepted = o.Hooks.ConfirmTeamDispatch(ctx, disp.SenderTeam, disp.Instruction, disp.Attachments)
+		displayPaths := make([]string, len(disp.Attachments))
+		for i, path := range disp.Attachments {
+			displayPaths[i] = o.RedactChatText(path)
+		}
+		accepted = o.Hooks.ConfirmTeamDispatch(ctx, o.RedactChatText(disp.SenderTeam), o.RedactChatText(disp.Instruction), displayPaths)
 	}
 	if !accepted {
 		o.log(i18n.T("mesh", "Mesh"), i18n.Tf("log_dismissed_dispatch", "Dismissed dispatch from Team '%s'. Staged files preserved in .inbox_artifacts/%s", disp.SenderTeam, disp.MsgID))

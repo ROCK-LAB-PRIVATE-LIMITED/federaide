@@ -14,6 +14,7 @@ import (
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/gitauth"
 	"github.com/rock-lab/fedlite/internal/i18n"
+	"github.com/rock-lab/fedlite/internal/teamgit"
 )
 
 type RemoteSettings struct {
@@ -35,6 +36,10 @@ func (r Repository) originURL(ctx context.Context) string {
 }
 
 func (r Repository) remoteURL(ctx context.Context) string {
+	if r.TeamPaths != nil {
+		url, _ := teamgit.TeamGitRemote(r.TeamPaths, nil, r.Root)
+		return url
+	}
 	clean, _ := gitauth.ValidateRemoteURL(r.originURL(ctx))
 	return clean
 }
@@ -44,6 +49,17 @@ func (r Repository) credentialKey() string {
 }
 
 func (r Repository) readCredentials(ks *config.Keystore) (credentials, error) {
+	if r.TeamPaths != nil {
+		url, username := teamgit.TeamGitRemote(r.TeamPaths, ks, r.Root)
+		if url == "" || ks == nil {
+			return credentials{}, nil
+		}
+		token, err := gitauth.GetToken(ks, "git_pat_"+config.TeamTagForDir(r.Root), url)
+		if errors.Is(err, config.ErrSecretNotFound) {
+			err = nil
+		}
+		return credentials{URL: url, Username: username, PAT: token}, err
+	}
 	raw, err := ks.GetSecret(r.credentialKey())
 	defer clear(raw)
 	if errors.Is(err, config.ErrSecretNotFound) {
@@ -89,6 +105,9 @@ func (r Repository) SaveRemote(ctx context.Context, ks *config.Keystore, rawURL,
 	if len(pat) == 0 && !clearPAT && old.URL == target {
 		pat = old.PAT
 	}
+	if r.TeamPaths != nil {
+		return teamgit.SaveTeamGitRemote(r.TeamPaths, ks, target, username, pat, r.Root)
+	}
 	c := credentials{URL: target, Username: username, PAT: pat}
 	if err := storeCredentials(ks, r.credentialKey(), c); err != nil {
 		return err
@@ -130,7 +149,7 @@ func storeCredentials(ks *config.Keystore, key string, c credentials) error {
 }
 
 func (r Repository) Sync(ctx context.Context, ks *config.Keystore, action, expectedURL, expectedBranch string, onCompromised func()) error {
-	target, err := gitauth.ValidateRemoteURL(r.originURL(ctx))
+	target, err := gitauth.ValidateRemoteURL(r.remoteURL(ctx))
 	if err != nil {
 		return err
 	}
@@ -185,7 +204,10 @@ func (r Repository) Sync(ctx context.Context, ks *config.Keystore, action, expec
 			return err
 		}
 		id = strings.TrimSpace(id)
-		if err := remote([]string{"push"}, id+":refs/heads/"+branch); err != nil {
+		if err := teamgit.CheckPushHistory(ctx, r.Root, id, ks); err != nil {
+			return err
+		}
+		if err := remote([]string{"push", "--no-follow-tags", "--recurse-submodules=no"}, id+":refs/heads/"+branch); err != nil {
 			return err
 		}
 		return r.Do(ctx, "update-ref", "refs/remotes/origin/"+branch, id)

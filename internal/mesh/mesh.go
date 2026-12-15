@@ -42,6 +42,7 @@ import (
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/gitauth"
 	"github.com/rock-lab/fedlite/internal/i18n"
+	"github.com/rock-lab/fedlite/internal/teamgit"
 	"golang.org/x/crypto/chacha20poly1305"
 	"golang.org/x/crypto/hkdf"
 )
@@ -241,7 +242,7 @@ func syncRelayRepoLocked(paths *config.Paths, ks *config.Keystore, teamDir strin
 	} else {
 		_, _ = runRelayGit(relayDir, nil, 10*time.Second, "add", "-A")
 		if st, err := runRelayGit(relayDir, nil, 10*time.Second, "status", "--porcelain"); err == nil && strings.TrimSpace(st) != "" {
-			_, _ = runRelayGit(relayDir, nil, 10*time.Second, "-c", "user.name=FED-LITE-Mesh", "-c", "user.email=mesh@local", "commit", "-m", "Local relay state commit")
+			_ = teamgit.CommitRelay(context.Background(), relayDir, ks, "Local relay state commit")
 		}
 		branch := "main"
 		if br, err := runRelayGit(relayDir, nil, 10*time.Second, "rev-parse", "--abbrev-ref", "HEAD"); err == nil {
@@ -262,7 +263,7 @@ func syncRelayRepoLocked(paths *config.Paths, ks *config.Keystore, teamDir strin
 			_, _ = f.WriteString("\n*.processed\n")
 			_ = f.Close()
 			_, _ = runRelayGit(relayDir, nil, 10*time.Second, "add", ".gitignore")
-			_, _ = runRelayGit(relayDir, nil, 10*time.Second, "-c", "user.name=FED-LITE-Mesh", "-c", "user.email=mesh@local", "commit", "-m", "Ignore processed message files")
+			_ = teamgit.CommitRelay(context.Background(), relayDir, ks, "Ignore processed message files")
 		}
 	}
 	return true
@@ -289,11 +290,29 @@ func pushRelayRepoLocked(paths *config.Paths, ks *config.Keystore, teamDir strin
 	if _, err := runRelayRemote(ks, teamDir, relayDir, relayURL, user, onAlert, 30*time.Second, []string{"fetch"}, branch); err == nil {
 		_, _ = runRelayGit(relayDir, nil, 15*time.Second, "-c", "user.name=FED-LITE-Mesh", "-c", "user.email=mesh@local", "-c", "credential.helper=", "merge", "--no-edit", "-X", "theirs", "FETCH_HEAD")
 	}
-	_, _ = runRelayGit(relayDir, nil, 15*time.Second, "add", ".")
-	if st, err := runRelayGit(relayDir, nil, 10*time.Second, "status", "--porcelain"); err == nil && strings.TrimSpace(st) != "" {
-		_, _ = runRelayGit(relayDir, nil, 15*time.Second, "-c", "user.name=FED-LITE-Mesh", "-c", "user.email=mesh@local", "commit", "-m", "Mesh State Update")
+	if _, err := runRelayGit(relayDir, nil, 15*time.Second, "add", "."); err != nil {
+		return false
 	}
-	_, err := runRelayRemote(ks, teamDir, relayDir, relayURL, user, onAlert, 30*time.Second, []string{"push"}, "HEAD:"+branch)
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	if err := teamgit.CommitRelay(ctx, relayDir, ks, "Mesh State Update"); err != nil {
+		if onAlert != nil {
+			onAlert(err.Error())
+		}
+		return false
+	}
+	head, err := runRelayGit(relayDir, nil, 10*time.Second, "rev-parse", "--verify", "HEAD")
+	if err != nil {
+		return false
+	}
+	head = strings.TrimSpace(head)
+	if err := teamgit.CheckPushHistory(ctx, relayDir, head, ks); err != nil {
+		if onAlert != nil {
+			onAlert(err.Error())
+		}
+		return false
+	}
+	_, err = runRelayRemote(ks, teamDir, relayDir, relayURL, user, onAlert, 30*time.Second, []string{"push", "--no-follow-tags", "--recurse-submodules=no"}, head+":refs/heads/"+branch)
 	return err == nil
 }
 
@@ -310,6 +329,11 @@ func PublishTeamManifest(paths *config.Paths, ks *config.Keystore, myTeam, readm
 	if myTeam == "" {
 		myTeam = paths.TeamName()
 	}
+	secrets, err := ks.ManagedSecretFilter(teamDir)
+	if err != nil || secrets.Contains(myTeam) || secrets.Contains(oldTeamName) {
+		return false
+	}
+	readmeContent = secrets.Redact(readmeContent)
 	relayDir := RelayLocalDir(paths, teamDir)
 
 	stale := map[string]bool{}
@@ -462,6 +486,14 @@ type bundleHeader struct {
 }
 
 func PackageAndEncrypt(paths *config.Paths, ks *config.Keystore, instruction string, attachments []string, targetTeam, fromTeam, teamDir string) ([]byte, string, error) {
+	secrets, err := ks.ManagedSecretFilter(teamDir)
+	if err != nil {
+		return nil, "", err
+	}
+	if secrets.Contains(fromTeam) || secrets.Contains(targetTeam) {
+		return nil, "", errors.New(i18n.T("secrets_dispatch_identity", "A team name contains a registered secret and cannot be used for dispatch."))
+	}
+	instruction = secrets.Redact(instruction)
 	seed, err := GetOrCreateSeed(paths, ks, teamDir)
 	if err != nil {
 		return nil, "", err
@@ -491,6 +523,17 @@ func PackageAndEncrypt(paths *config.Paths, ks *config.Keystore, instruction str
 		if rel, rErr := filepath.Rel(paths.WorkspaceDir(), target); rErr == nil && !strings.HasPrefix(rel, "..") {
 			arc = filepath.ToSlash(rel)
 		}
+		if secrets.Contains(arc) {
+			arc = "attachment" + secrets.Redact(filepath.Ext(arc))
+		}
+		rawFile, rErr := os.ReadFile(target)
+		if rErr != nil {
+			continue
+		}
+		rawFile, rErr = secrets.RedactFile(rawFile, filepath.Ext(target) == ".json")
+		if rErr != nil {
+			return nil, "", rErr
+		}
 		baseArc := arc
 		idx := 1
 		for usedNames[arc] {
@@ -501,10 +544,6 @@ func PackageAndEncrypt(paths *config.Paths, ks *config.Keystore, instruction str
 		usedNames[arc] = true
 		w, wErr := zw.Create(arc)
 		if wErr != nil {
-			continue
-		}
-		rawFile, rErr := os.ReadFile(target)
-		if rErr != nil {
 			continue
 		}
 		if _, wErr := w.Write(rawFile); wErr == nil {
@@ -801,7 +840,7 @@ func processACKsAndPurgeLocked(paths *config.Paths, ks *config.Keystore, teamDir
 				if _, err := os.Stat(cand); err == nil {
 					_ = os.Remove(cand)
 					_, _ = runRelayGit(relayDir, nil, 15*time.Second, "add", "-A")
-					_, _ = runRelayGit(relayDir, nil, 15*time.Second, "commit", "-m", "Purge acknowledged message "+ack.MsgID)
+					_ = teamgit.CommitRelay(context.Background(), relayDir, ks, "Purge acknowledged message "+ack.MsgID)
 					purgedAny = true
 				}
 			}
