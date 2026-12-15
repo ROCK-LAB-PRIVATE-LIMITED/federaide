@@ -138,20 +138,18 @@ func (m *Model) renderInnerLifeOverlay(w, h int) string {
 			fmt.Sprintf(uiText("expressiveness_s_sensitivity_2f_resilience"),
 				info.Expressiveness, info.Sensitivity, info.Resilience),
 		))
-		if info.NSFWEnabled {
-			if info.ReleaseStatus.Available {
-				lines = append(lines, lipgloss.NewStyle().Foreground(lipgloss.Color(m.sty.Palette.Secondary)).Bold(true).Render(
-					fmt.Sprintf(uiText("release_trigger_available_toward_s"), info.ReleaseStatus.Target, info.ReleaseStatus.Desire),
-				))
-			} else if info.ReleaseStatus.RecentActivation {
-				ltgt := info.ReleaseStatus.LastReleaseTarget
-				if ltgt == "" {
-					ltgt = "partner"
-				}
-				lines = append(lines, lipgloss.NewStyle().Foreground(lipgloss.Color(m.sty.Palette.Secondary)).Render(
-					fmt.Sprintf(uiText("release_trigger_activated_afterglow_with"), ltgt),
-				))
+		if info.ReleaseStatus.Available {
+			lines = append(lines, lipgloss.NewStyle().Foreground(lipgloss.Color(m.sty.Palette.Secondary)).Bold(true).Render(
+				fmt.Sprintf(uiText("release_trigger_available_toward_s"), info.ReleaseStatus.Target, info.ReleaseStatus.Desire),
+			))
+		} else if info.ReleaseStatus.RecentActivation {
+			ltgt := info.ReleaseStatus.LastReleaseTarget
+			if ltgt == "" {
+				ltgt = "partner"
 			}
+			lines = append(lines, lipgloss.NewStyle().Foreground(lipgloss.Color(m.sty.Palette.Secondary)).Render(
+				fmt.Sprintf(uiText("release_trigger_activated_afterglow_with"), ltgt),
+			))
 		}
 		if info.State.LastSessionEndingContext != "" {
 			lines = append(lines, lipgloss.NewStyle().Foreground(lipgloss.Color(m.sty.Palette.Warning)).Italic(true).Render(uiText("carryover")+info.State.LastSessionEndingContext))
@@ -341,6 +339,9 @@ func (m *Model) handleInnerLifeKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	isNoMem := m.orch.Sessions.IsNoMemory()
 	sid := m.orch.Sessions.CurrentSessionID()
 	schema := affect.LoadAffectSchema(false)
+	if affect.IsAgentEmotionsEnabled(ag, isNoMem) {
+		schema = affect.LoadAgentAffectSchema(m.orch.Paths, ag.Name)
+	}
 	visAxes := affect.GetVisibleAxes(schema, ag, isNoMem)
 	if len(visAxes) == 0 {
 		visAxes = schema.Axes

@@ -292,6 +292,10 @@ func (c *Client) buildGeminiRequest(ctx context.Context, req ChatRequest, stream
 	if err != nil {
 		return nil, err
 	}
+	payload, err = c.redactPayload(payload)
+	if err != nil {
+		return nil, err
+	}
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if err != nil {
 		return nil, err

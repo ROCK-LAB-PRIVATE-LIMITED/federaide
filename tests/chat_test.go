@@ -275,42 +275,6 @@ func TestInnerLifeKeysCannotModifyAffectState(t *testing.T) {
 	}
 }
 
-func TestNSFWAffectCanOnlyBeEnabledInAgentJSON(t *testing.T) {
-	m, orch, _ := newChatTestModel(t)
-	agent := orch.ActiveAgent()
-	agent.EnableEmotions = true
-	agent.Pronouns = "she/her"
-	if err := orch.Agents.SaveAgent(agent); err != nil {
-		t.Fatal(err)
-	}
-	m.Update(tea.WindowSizeMsg{Width: 110, Height: 25})
-	_, candidates := tui.ComputeCompletions("/edit_agent enable_nsfw", tui.CompletionContext{ActiveAgent: agent})
-	for _, candidate := range candidates {
-		if candidate.Insert == "enable_nsfw_affect" {
-			t.Fatal("manual-only setting appeared in slash command completions")
-		}
-	}
-	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/edit_agent Rita enable_nsfw_affect yes")})
-	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	if saved, _ := orch.Agents.GetAgent(agent.Name); saved.EnableNSFWAffect {
-		t.Fatal("slash command enabled the manual-only setting")
-	}
-
-	path := filepath.Join(orch.Paths.AgentsDir(), agent.Name+".json")
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	edited := bytes.Replace(raw, []byte(`"enable_nsfw_affect": false`), []byte(`"enable_nsfw_affect": true`), 1)
-	if err := config.AtomicWriteFile(path, edited, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	orch.Agents.LoadAgents()
-	if saved, _ := orch.Agents.GetAgent(agent.Name); !affect.IsNSFWAffectEnabled(saved, false) {
-		t.Fatal("agent JSON could not enable the manual-only setting")
-	}
-}
-
 func TestDisplayLanguageSwitchAndPersistence(t *testing.T) {
 	for _, iphone := range []bool{false, true} {
 		t.Run(fmt.Sprintf("iphone=%v", iphone), func(t *testing.T) {

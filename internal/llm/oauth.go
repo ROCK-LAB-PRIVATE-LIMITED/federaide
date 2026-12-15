@@ -868,7 +868,7 @@ func translateCodexResponseToChatCompletions(rawBody []byte, isStream bool) (int
 	return http.StatusOK, "application/json", b
 }
 
-func executeCodexRoundTrip(ctx context.Context, oauthStore *OAuthTokenStore, chatPayload []byte, isStream bool) (*http.Response, error) {
+func executeCodexRoundTrip(ctx context.Context, oauthStore *OAuthTokenStore, chatPayload []byte, isStream bool, redact func([]byte) ([]byte, error)) (*http.Response, error) {
 	tok, err := oauthStore.GetToken(ctx)
 	if err != nil {
 		return nil, err
@@ -878,6 +878,10 @@ func executeCodexRoundTrip(ctx context.Context, oauthStore *OAuthTokenStore, cha
 		return nil, err
 	}
 	codexBody, err := buildCodexResponsesBody(chatBody)
+	if err != nil {
+		return nil, err
+	}
+	codexBody, err = redact(codexBody)
 	if err != nil {
 		return nil, err
 	}

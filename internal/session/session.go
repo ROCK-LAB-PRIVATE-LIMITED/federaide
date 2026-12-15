@@ -189,9 +189,6 @@ func writeAgentConfig(path string, agent config.AgentConfig) error {
 }
 
 func (am *AgentManager) SaveAgent(agent config.AgentConfig) error {
-	if strings.EqualFold(agent.Pronouns, "neither") || !agent.EnableEmotions {
-		agent.EnableNSFWAffect = false
-	}
 	am.mu.Lock()
 	defer am.mu.Unlock()
 	if err := am.saveAgentLocked(agent); err != nil {
@@ -227,9 +224,6 @@ func (am *AgentManager) checkNewAgentNameLocked(name string) error {
 // AddAgent creates a profile without replacing an existing file or credential
 // namespace. The agent becomes visible after its credentials have been saved.
 func (am *AgentManager) AddAgent(agent config.AgentConfig, saveCredentials func() error) error {
-	if strings.EqualFold(agent.Pronouns, "neither") || !agent.EnableEmotions {
-		agent.EnableNSFWAffect = false
-	}
 	am.mu.Lock()
 	defer am.mu.Unlock()
 	if err := am.checkNewAgentNameLocked(agent.Name); err != nil {
@@ -458,7 +452,7 @@ func BuildFullSystemPrompt(paths *config.Paths, host config.AgentConfig, allAgen
 	}
 
 	prompt += memory.FormatPromptSections(paths, host.Name, isNoMemory)
-	prompt += affect.GetSystemPromptSection(host, isNoMemory)
+	prompt += affect.GetSystemPromptSection(paths, host, isNoMemory)
 
 	wsRoot := paths.WorkspaceDir()
 	if entries, err := os.ReadDir(wsRoot); err == nil {

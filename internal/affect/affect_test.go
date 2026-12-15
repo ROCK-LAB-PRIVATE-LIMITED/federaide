@@ -74,7 +74,7 @@ func TestTurnsGradientAndTimeEvolution(t *testing.T) {
 	paths.SetTeamDir(tmp + "/team")
 
 	ag := config.DefaultAgentConfig("Rita")
-	ag.EnableNSFWAffect = true
+	writeAgentAxes(t, paths, ag.Name, "romance", "sexual_desire")
 	ag.Pronouns = "she/her"
 	all := []config.AgentConfig{ag}
 
@@ -229,8 +229,8 @@ func TestSchemaV4ToV5Migration(t *testing.T) {
 	}
 
 	schema := LoadAffectSchema(true)
-	if schema.SchemaVersion != 6 {
-		t.Fatalf("expected migrated schema version 6, got %d", schema.SchemaVersion)
+	if schema.SchemaVersion != affectSchemaVersion {
+		t.Fatalf("unexpected migrated schema version %d", schema.SchemaVersion)
 	}
 	var hasGlobalCaution, hasGuardedness bool
 	for _, ax := range schema.Axes {

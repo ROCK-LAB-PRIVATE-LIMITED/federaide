@@ -403,6 +403,9 @@ func (m *Model) handleSlashCommand(cmdLine string) (tea.Cmd, bool) {
 			return cmdOutputMsg{title: "Mesh", text: res}
 		}, false
 
+	case "/secrets":
+		return m.openSecrets(), false
+
 	case "/skills":
 		ag := m.orch.ActiveAgent()
 		m.appendLog(uiText("skills"), memory.ListSkills(m.orch.Paths, ag.Name))

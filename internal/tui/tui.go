@@ -201,6 +201,7 @@ type Model struct {
 	expanded  bool
 
 	gitCredentials *ideGitForm
+	secrets        *secretsPanel
 
 	history      []promptHistoryItem
 	histIdx      int
@@ -1741,7 +1742,14 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.syncLayout()
 		return m, tea.Batch(cmds...)
 
+	case secretsResult:
+		m.finishSecrets(msg)
+		return m, nil
+
 	default:
+		if m.overlay == overlaySecrets && m.secrets != nil {
+			return m, m.updateSecretsInput(msg)
+		}
 		if m.overlay == overlaySettingsForm {
 			return m.updateActiveHuhForm(msg)
 		}
@@ -1835,6 +1843,9 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyMsg:
+		if m.overlay == overlaySecrets {
+			return m, m.handleSecretsKey(msg)
+		}
 		if cmd, handled := m.desktopFunctionKey(msg); handled {
 			return m, cmd
 		}
@@ -3254,6 +3265,8 @@ func (m *Model) renderChatCompletions(width int, bottom []string, statusRows int
 
 func (m *Model) renderActiveOverlay(w, h int) string {
 	switch m.overlay {
+	case overlaySecrets:
+		return m.renderSecrets(w, h)
 	case overlayMCP:
 		return m.sty.Panel.Width(w).Height(h).Render(m.renderMCPPanel(w))
 	case overlayTools:

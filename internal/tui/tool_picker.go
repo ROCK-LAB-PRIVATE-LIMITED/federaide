@@ -7,6 +7,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/rock-lab/fedlite/internal/activeskill"
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/mcp"
 	"github.com/rock-lab/fedlite/internal/mesh"
@@ -45,7 +46,19 @@ func (m *Model) manageableTools() []manageableTool {
 	if len(mesh.PeerTeamNames(m.orch.Paths, "")) > 0 {
 		items = append(items, manageableTool{id: "send_team_dispatch", label: "send_team_dispatch", alwaysSafe: true})
 	}
+	items = append(items,
+		manageableTool{id: "prepare_active_skill", label: "prepare_active_skill"},
+		manageableTool{id: "finalize_active_skill", label: "finalize_active_skill"},
+		manageableTool{id: "fix_active_skill", label: "fix_active_skill"},
+		manageableTool{id: "manage_active_skill", label: "manage_active_skill"})
 	items = append([]manageableTool{{label: uiText("tool_picker_builtin"), heading: true}}, items...)
+	library := activeskill.Library{Team: m.orch.Paths.TeamDir(), Agent: m.orch.ActiveAgent().Name}
+	if active := library.List(); len(active) != 0 {
+		items = append(items, manageableTool{label: uiText("active_skill_heading"), heading: true})
+		for _, skill := range active {
+			items = append(items, manageableTool{id: skill.Name, label: skill.Name})
+		}
+	}
 	tools := m.orch.MCP.AllTools()
 	if len(tools) != 0 {
 		items = append(items, manageableTool{label: uiText("tool_picker_mcp"), heading: true})

@@ -334,3 +334,12 @@ in `VERSION`. Published versions are skipped.
 ## License
 
 This project is licensed under the [GNU Affero General Public License v3.0](LICENSE).
+
+
+### Active skills and team secrets
+
+Use **/skills** to see the active agent's reusable tools and passive playbooks. In SEMI-AUTO or FULL-AUTO, an agent can stage workspace source files with prepare_active_skill, test the entry point, and register the tool and its manual with finalize_active_skill. Registered tools appear on the next turn. Use fix_active_skill to inspect, edit, test, or install dependencies, and manage_active_skill to rename or remove a tool.
+
+Use **/secrets** to add a team mnemonic and value in the keyring. In a skill argument, write **%mnemonic%** to resolve the value locally. For source code and build commands, reference **FEDLITE_SECRET_NAME**, using the mnemonic in uppercase with hyphens replaced by underscores. The skill process receives only the environment secrets referenced by its package. The model receives redacted copies of outbound text, including prompts, skill descriptions, tool arguments and results, and online embedding inputs.
+
+In the secrets panel, **Ctrl+D** deletes the selected entry and **Ctrl+P** purges the current team's entries. Press the same shortcut again to confirm.

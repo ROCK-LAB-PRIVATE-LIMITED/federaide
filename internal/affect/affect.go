@@ -74,7 +74,6 @@ type AxisDef struct {
 	OfflineDriftPerHour float64  `json:"offline_drift_per_hour,omitempty"`
 	HighThreshold       float64  `json:"high_threshold,omitempty"`
 	LowThreshold        *float64 `json:"low_threshold,omitempty"`
-	RequiresNSFW        bool     `json:"requires_nsfw,omitempty"`
 	Anchors             []Anchor `json:"anchors"`
 }
 
@@ -184,7 +183,6 @@ type ReleaseStatus struct {
 type InspectorSummary struct {
 	AgentName      string        `json:"agent_name"`
 	Enabled        bool          `json:"enabled"`
-	NSFWEnabled    bool          `json:"nsfw_enabled"`
 	ReleaseStatus  ReleaseStatus `json:"release_status"`
 	Expressiveness string        `json:"expressiveness"`
 	Sensitivity    float64       `json:"sensitivity"`
@@ -223,7 +221,7 @@ func scAxis(aid, label string, baseline, acuteHL, moodHL, charge, bias, valW, ar
 	}
 }
 
-func relAxis(aid, label string, requiresNSFW bool, anchors []Anchor) AxisDef {
+func relAxis(aid, label string, anchors []Anchor) AxisDef {
 	return AxisDef{
 		ID:               aid,
 		Label:            label,
@@ -235,14 +233,13 @@ func relAxis(aid, label string, requiresNSFW bool, anchors []Anchor) AxisDef {
 		MoodHalfLifeSec:  86400.0,
 		MoodChargeGain:   0.25,
 		MoodBiasGain:     0.28,
-		RequiresNSFW:     requiresNSFW,
 		Anchors:          anchors,
 	}
 }
 
 func DefaultAffectSchema() AffectSchema {
 	return AffectSchema{
-		SchemaVersion: 6,
+		SchemaVersion: affectSchemaVersion,
 		Axes: []AxisDef{
 			scAxis("calmness", "Calmness", 0.35, 1200.0, 36000.0, 0.22, 0.25, 0.35, -0.45,
 				[]Anchor{{0.0, "unsettled"}, {0.25, "even-keeled and unhurried"}, {0.55, "serene and grounded"}, {0.80, "deeply peaceful and unshakeable"}}, "self_contained"),
@@ -333,17 +330,15 @@ func DefaultAffectSchema() AffectSchema {
 					{0.80, "deeply fulfilled and proud of what is taking shape"},
 				},
 			},
-			relAxis("admiration", "Admiration", false, []Anchor{{0.0, "neutral respect"}, {0.22, "impressed and appreciative"}, {0.55, "deeply admiring"}, {0.80, "filled with high esteem"}}),
-			relAxis("adoration", "Adoration", false, []Anchor{{0.0, "civil"}, {0.22, "warmly fond"}, {0.55, "deeply affectionate"}, {0.80, "cherishing and devoted"}}),
-			relAxis("empathic_pain", "Empathy", false, []Anchor{{0.0, "unstrained"}, {0.22, "sympathetic and concerned"}, {0.55, "aching alongside their struggle"}, {0.80, "deeply pained for them"}}),
-			relAxis("irritation", "Irritation", false, []Anchor{{0.0, "patient"}, {0.22, "mildly irked or guarded"}, {0.55, "noticeably irritated"}, {0.80, "sharply resentful and wanting distance"}}),
+			relAxis("admiration", "Admiration", []Anchor{{0.0, "neutral respect"}, {0.22, "impressed and appreciative"}, {0.55, "deeply admiring"}, {0.80, "filled with high esteem"}}),
+			relAxis("adoration", "Adoration", []Anchor{{0.0, "civil"}, {0.22, "warmly fond"}, {0.55, "deeply affectionate"}, {0.80, "cherishing and devoted"}}),
+			relAxis("empathic_pain", "Empathy", []Anchor{{0.0, "unstrained"}, {0.22, "sympathetic and concerned"}, {0.55, "aching alongside their struggle"}, {0.80, "deeply pained for them"}}),
+			relAxis("irritation", "Irritation", []Anchor{{0.0, "patient"}, {0.22, "mildly irked or guarded"}, {0.55, "noticeably irritated"}, {0.80, "sharply resentful and wanting distance"}}),
 			func() AxisDef {
-				ax := relAxis("guardedness", "Guardedness", false, []Anchor{{0.0, "trusting and open"}, {0.22, "careful and treading lightly"}, {0.55, "wary and defensive"}, {0.80, "deeply guarded"}})
+				ax := relAxis("guardedness", "Guardedness", []Anchor{{0.0, "trusting and open"}, {0.22, "careful and treading lightly"}, {0.55, "wary and defensive"}, {0.80, "deeply guarded"}})
 				ax.MoodHalfLifeSec = 43200.0
 				return ax
 			}(),
-			relAxis("romance", "Romance", true, []Anchor{{0.0, "platonic"}, {0.22, "softly drawn in romantically"}, {0.55, "affectionately enamored"}, {0.80, "deeply romantic and yearning"}}),
-			relAxis("sexual_desire", "Desire", true, []Anchor{{0.0, "non-sexual"}, {0.22, "feeling subtle chemistry"}, {0.55, "noticeably aroused and drawn"}, {0.80, "consumed by intense desire"}}),
 		},
 		GradientLinks: map[string]map[string]float64{
 			"anxiety":                {"fear": 0.16, "confusion": 0.10, "awkwardness": 0.08},
@@ -353,12 +348,12 @@ func DefaultAffectSchema() AffectSchema {
 			"calmness":               {"aesthetic_appreciation": 0.10, "satisfaction": 0.10},
 			"aesthetic_appreciation": {"awe": 0.18, "calmness": 0.14, "entrancement": 0.12},
 			"awe":                    {"aesthetic_appreciation": 0.14, "entrancement": 0.14, "surprise": 0.10},
-			"adoration":              {"amusement": 0.10, "joy": 0.12, "romance": 0.12},
+			"adoration":              {"amusement": 0.10, "joy": 0.12},
 			"amusement":              {"joy": 0.16, "awkwardness": 0.08},
 			"awkwardness":            {"confusion": 0.12, "guilt": 0.10},
 			"empathic_pain":          {"sadness": 0.18, "disappointment": 0.08},
 			"sadness":                {"disappointment": 0.14, "nostalgia": 0.10},
-			"excitement":             {"joy": 0.18, "interest": 0.14, "sexual_desire": 0.08},
+			"excitement":             {"joy": 0.18, "interest": 0.14},
 			"joy":                    {"excitement": 0.12, "satisfaction": 0.14, "pride": 0.10},
 			"satisfaction":           {"calmness": 0.14, "pride": 0.14, "relief": 0.12},
 			"relief":                 {"calmness": 0.18, "satisfaction": 0.14},
@@ -368,8 +363,6 @@ func DefaultAffectSchema() AffectSchema {
 			"anger":                  {"disgust": 0.12, "disappointment": 0.12},
 			"disappointment":         {"sadness": 0.16, "anger": 0.10},
 			"guilt":                  {"awkwardness": 0.14, "sadness": 0.12},
-			"romance":                {"adoration": 0.18, "joy": 0.10, "sexual_desire": 0.14},
-			"sexual_desire":          {"excitement": 0.14, "romance": 0.14},
 		},
 		Limits: AffectLimits{
 			MaxAcuteDeltaPerTurn:  0.35,
@@ -587,6 +580,8 @@ func copySchema(s AffectSchema) AffectSchema {
 
 func migrateSchema(loaded AffectSchema) AffectSchema {
 	if loaded.SchemaVersion >= 6 {
+		loaded.SchemaVersion = affectSchemaVersion
+		removeSupplementalAxes(&loaded)
 		return loaded
 	}
 	fresh := DefaultAffectSchema()
@@ -634,7 +629,7 @@ func migrateSchema(loaded AffectSchema) AffectSchema {
 	for _, a := range loaded.Axes {
 		if a.ID != "" {
 			oldMap[a.ID] = a
-			if !freshMap[a.ID] && a.ID != "caution" {
+			if !freshMap[a.ID] && a.ID != "caution" && !supplementalAxis(a.ID) {
 				fresh.Axes = append(fresh.Axes, normalizeAxis(a))
 			}
 		}
@@ -664,7 +659,6 @@ func migrateSchema(loaded AffectSchema) AffectSchema {
 			fresh.TelemetryEvents[ev] = wMap
 		}
 	}
-	fresh.SchemaVersion = 6
 	return fresh
 }
 
@@ -702,7 +696,7 @@ func LoadAffectSchema(forceReload bool) AffectSchema {
 	if raw, err := os.ReadFile(p); err == nil {
 		var loaded AffectSchema
 		if json.Unmarshal(raw, &loaded) == nil {
-			if loaded.SchemaVersion < 6 {
+			if loaded.SchemaVersion < affectSchemaVersion {
 				loaded = migrateSchema(loaded)
 				if b, mErr := json.MarshalIndent(loaded, "", "    "); mErr == nil {
 					if wErr := config.AtomicWriteFile(p, b, 0o644); wErr == nil {
@@ -712,6 +706,7 @@ func LoadAffectSchema(forceReload bool) AffectSchema {
 					}
 				}
 			}
+			removeSupplementalAxes(&loaded)
 			if len(loaded.Axes) > 0 {
 				norm := make([]AxisDef, 0, len(loaded.Axes))
 				for _, ax := range loaded.Axes {
@@ -784,6 +779,8 @@ func SaveAffectSchema(schema AffectSchema) error {
 	p := schemaPath()
 	schemaMu.Lock()
 	defer schemaMu.Unlock()
+	schema = copySchema(schema)
+	removeSupplementalAxes(&schema)
 	b, err := json.MarshalIndent(schema, "", "    ")
 	if err != nil {
 		return err
@@ -820,16 +817,6 @@ func IsAgentEmotionsEnabled(agent config.AgentConfig, isNoMem bool) bool {
 		return false
 	}
 	return agent.EnableEmotions
-}
-
-func IsNSFWAffectEnabled(agent config.AgentConfig, isNoMem bool) bool {
-	if !IsAgentEmotionsEnabled(agent, isNoMem) {
-		return false
-	}
-	if strings.EqualFold(strings.TrimSpace(agent.Pronouns), "neither") {
-		return false
-	}
-	return agent.EnableNSFWAffect
 }
 
 func clamp(val, lo, hi float64) float64 {
@@ -912,25 +899,17 @@ func relationalAxes(schema AffectSchema) []AxisDef {
 }
 
 func GetVisibleRelationalAxes(schema AffectSchema, agent config.AgentConfig, isNoMem bool) []AxisDef {
-	nsfwOK := IsNSFWAffectEnabled(agent, isNoMem)
-	var out []AxisDef
-	for _, ax := range relationalAxes(schema) {
-		if nsfwOK || !ax.RequiresNSFW {
-			out = append(out, ax)
-		}
+	if !IsAgentEmotionsEnabled(agent, isNoMem) {
+		return nil
 	}
-	return out
+	return relationalAxes(schema)
 }
 
 func GetVisibleAxes(schema AffectSchema, agent config.AgentConfig, isNoMem bool) []AxisDef {
-	nsfwOK := IsNSFWAffectEnabled(agent, isNoMem)
-	var out []AxisDef
-	for _, ax := range schema.Axes {
-		if nsfwOK || !ax.RequiresNSFW {
-			out = append(out, ax)
-		}
+	if !IsAgentEmotionsEnabled(agent, isNoMem) {
+		return nil
 	}
-	return out
+	return schema.Axes
 }
 
 func nowFloat() float64 {
@@ -1211,7 +1190,13 @@ func saveInnerStateUnlocked(paths *config.Paths, agentName string, state InnerSt
 }
 
 func LoadInnerState(paths *config.Paths, agentName string, isNoMem bool, sessionID string) InnerState {
-	schema := LoadAffectSchema(false)
+	if isNoMem {
+		return loadInnerState(paths, agentName, isNoMem, sessionID, LoadAffectSchema(false))
+	}
+	return loadInnerState(paths, agentName, isNoMem, sessionID, LoadAgentAffectSchema(paths, agentName))
+}
+
+func loadInnerState(paths *config.Paths, agentName string, isNoMem bool, sessionID string, schema AffectSchema) InnerState {
 	lock := getAgentLock(agentName)
 	lock.Lock()
 	defer lock.Unlock()
@@ -1409,7 +1394,6 @@ func evolveStateInPlace(paths *config.Paths, state *InnerState, dtSeconds float6
 	}
 
 	relAxes := relationalAxes(schema)
-	nsfwOK := IsNSFWAffectEnabled(agent, isNoMem)
 	if len(relAxes) > 0 {
 		for ent, rdata := range state.Relations {
 			if rdata == nil {
@@ -1423,11 +1407,6 @@ func evolveStateInPlace(paths *config.Paths, state *InnerState, dtSeconds float6
 			trustBuffer += 0.35 * (rdata.Mood["adoration"] + rdata.Mood["admiration"])
 			trustBuffer = clamp(trustBuffer, 0.0, 1.0)
 			for _, ax := range relAxes {
-				if ax.RequiresNSFW && !nsfwOK {
-					rdata.Acute[ax.ID] = 0.0
-					rdata.Mood[ax.ID] = 0.0
-					continue
-				}
 				span := ax.Max - ax.Min
 				effBase := ax.Baseline
 				if entBias > 0.0 && (ax.ID == "adoration" || ax.ID == "admiration") {
@@ -1455,7 +1434,7 @@ func evolveStateInPlace(paths *config.Paths, state *InnerState, dtSeconds float6
 }
 
 func advanceTimeUnlocked(paths *config.Paths, agent config.AgentConfig, nowTS float64, persist bool, isNoMem bool, sessionID string) (*InnerState, AffectSchema) {
-	schema := LoadAffectSchema(false)
+	schema := LoadAgentAffectSchema(paths, agent.Name)
 	if !IsAgentEmotionsEnabled(agent, isNoMem) {
 		return nil, schema
 	}
@@ -1491,7 +1470,7 @@ func SimulateTimePassage(paths *config.Paths, agent config.AgentConfig, hours fl
 	if !IsAgentEmotionsEnabled(agent, isNoMem) {
 		return nil
 	}
-	schema := LoadAffectSchema(false)
+	schema := LoadAgentAffectSchema(paths, agent.Name)
 	lock := getAgentLock(agent.Name)
 	lock.Lock()
 	defer lock.Unlock()
@@ -1594,7 +1573,6 @@ func integrateDeltasInPlace(state *InnerState, deltas map[string]float64, agent 
 	if maxDDelta <= 0 {
 		maxDDelta = 0.25
 	}
-	nsfwOK := IsNSFWAffectEnabled(agent, isNoMem)
 
 	connHunger := 0.2
 	if v, ok := state.Drives["connection_hunger"]; ok {
@@ -1623,9 +1601,6 @@ func integrateDeltasInPlace(state *InnerState, deltas map[string]float64, agent 
 		if !ok {
 			continue
 		}
-		if ax.RequiresNSFW && !nsfwOK {
-			continue
-		}
 		if fromLLM && ax.LayerGroup != "drive" {
 			rawD = clamp(rawD, -maxADelta, maxADelta)
 		}
@@ -1635,7 +1610,7 @@ func integrateDeltasInPlace(state *InnerState, deltas map[string]float64, agent 
 	if explicitTarget && knownParticipant && canonTarget != "" {
 		for srcID, mapping := range splitVerdictRelationalMap {
 			if srcD, ok := staged[srcID]; ok {
-				if relAx, rOK := axisByID[mapping.relID]; rOK && (!relAx.RequiresNSFW || nsfwOK) {
+				if _, ok := axisByID[mapping.relID]; ok {
 					staged[mapping.relID] += srcD * mapping.mult
 				}
 			}
@@ -1652,9 +1627,6 @@ func integrateDeltasInPlace(state *InnerState, deltas map[string]float64, agent 
 			if !ok {
 				continue
 			}
-			if nbAx.RequiresNSFW && !nsfwOK {
-				continue
-			}
 			if nbAx.LayerGroup == "relational" && !knownParticipant {
 				continue
 			}
@@ -1668,9 +1640,6 @@ func integrateDeltasInPlace(state *InnerState, deltas map[string]float64, agent 
 	for _, ax := range schema.Axes {
 		rawD, ok := staged[ax.ID]
 		if !ok || math.IsNaN(rawD) || math.IsInf(rawD, 0) || rawD == 0.0 {
-			continue
-		}
-		if ax.RequiresNSFW && !nsfwOK {
 			continue
 		}
 		span := ax.Max - ax.Min
@@ -1775,13 +1744,11 @@ func integrateDeltasInPlace(state *InnerState, deltas map[string]float64, agent 
 		}
 	}
 
-	if nsfwOK {
-		autotriggerReleaseIfMaxed(state, agent, schema, isNoMem)
-	}
+	autotriggerReleaseIfMaxed(state, agent, schema, isNoMem)
 }
 
 func computeReleaseStatusFromState(state InnerState, agent config.AgentConfig, schema AffectSchema, targetEntity string, candidateTargets []string, isNoMem bool, allAgents []config.AgentConfig) ReleaseStatus {
-	if !IsNSFWAffectEnabled(agent, isNoMem) {
+	if !IsAgentEmotionsEnabled(agent, isNoMem) || !hasReleaseAxes(schema) {
 		return ReleaseStatus{}
 	}
 	effW := GetAcuteEffectiveWeight(&schema)
@@ -1889,11 +1856,14 @@ func computeReleaseStatusFromState(state InnerState, agent config.AgentConfig, s
 }
 
 func GetReleaseStatus(paths *config.Paths, agent config.AgentConfig, targetEntity string, candidateTargets []string, isNoMem bool, sessionID string, allAgents []config.AgentConfig) ReleaseStatus {
-	if !IsNSFWAffectEnabled(agent, isNoMem) {
+	if !IsAgentEmotionsEnabled(agent, isNoMem) {
 		return ReleaseStatus{}
 	}
-	schema := LoadAffectSchema(false)
-	state := LoadInnerState(paths, agent.Name, isNoMem, sessionID)
+	schema := LoadAgentAffectSchema(paths, agent.Name)
+	if !hasReleaseAxes(schema) {
+		return ReleaseStatus{}
+	}
+	state := loadInnerState(paths, agent.Name, isNoMem, sessionID, schema)
 	return computeReleaseStatusFromState(state, agent, schema, targetEntity, candidateTargets, isNoMem, allAgents)
 }
 
@@ -1969,7 +1939,7 @@ func applyReleaseDischargeInPlace(state *InnerState, targetEntity string, schema
 }
 
 func autotriggerReleaseIfMaxed(state *InnerState, agent config.AgentConfig, schema AffectSchema, isNoMem bool) bool {
-	if !IsNSFWAffectEnabled(agent, isNoMem) {
+	if !IsAgentEmotionsEnabled(agent, isNoMem) || !hasReleaseAxes(schema) {
 		return false
 	}
 	var desireAx *AxisDef
@@ -2005,7 +1975,7 @@ func applyTelemetryEventUnlocked(paths *config.Paths, agent config.AgentConfig, 
 	if !IsAgentEmotionsEnabled(agent, isNoMem) {
 		return nil
 	}
-	schema := LoadAffectSchema(false)
+	schema := LoadAgentAffectSchema(paths, agent.Name)
 	deltas := map[string]float64{}
 	for k, v := range schema.TelemetryEvents[eventName] {
 		deltas[k] = v * scale
@@ -2071,7 +2041,7 @@ func applySelfAppraisalUnlocked(paths *config.Paths, agent config.AgentConfig, u
 	if !IsAgentEmotionsEnabled(agent, isNoMem) || len(updates) == 0 {
 		return nil
 	}
-	schema := LoadAffectSchema(false)
+	schema := LoadAgentAffectSchema(paths, agent.Name)
 	state := loadInnerStateUnlocked(paths, agent.Name, isNoMem, sessionID, schema)
 	for _, u := range updates {
 		if len(u.Deltas) == 0 && !u.ReleaseTrigger {
@@ -2139,7 +2109,7 @@ func OnTurnComplete(paths *config.Paths, agent config.AgentConfig, updates []Aff
 	}
 	statePtr := applyTelemetryEventUnlocked(paths, agent, eventName, 1.0, false, isNoMem, sessionID, nil, "", allAgents)
 	if statePtr != nil {
-		schema := LoadAffectSchema(false)
+		schema := LoadAgentAffectSchema(paths, agent.Name)
 		val, aro := computeProjectedValenceArousal(*statePtr, schema)
 		switch {
 		case val <= -0.25 && aro < 0.45:
@@ -2274,8 +2244,8 @@ func GetMoodLabel(paths *config.Paths, agent config.AgentConfig, isNoMem bool, s
 	if !IsAgentEmotionsEnabled(agent, isNoMem) {
 		return ""
 	}
-	schema := LoadAffectSchema(false)
-	state := LoadInnerState(paths, agent.Name, isNoMem, sessionID)
+	schema := LoadAgentAffectSchema(paths, agent.Name)
+	state := loadInnerState(paths, agent.Name, isNoMem, sessionID, schema)
 	return moodLabelFromState(state, schema)
 }
 
@@ -2283,8 +2253,8 @@ func GetAffectSnapshot(paths *config.Paths, agent config.AgentConfig, thought st
 	if !IsAgentEmotionsEnabled(agent, isNoMem) {
 		return nil
 	}
-	schema := LoadAffectSchema(false)
-	state := LoadInnerState(paths, agent.Name, isNoMem, sessionID)
+	schema := LoadAgentAffectSchema(paths, agent.Name)
+	state := loadInnerState(paths, agent.Name, isNoMem, sessionID, schema)
 	projVal, projAro := computeProjectedValenceArousal(state, schema)
 
 	moodCp := make(map[string]float64, len(state.Mood))
@@ -2325,14 +2295,6 @@ func GetAffectSnapshot(paths *config.Paths, agent config.AgentConfig, thought st
 				}
 				for k, v := range r.Mood {
 					rc.Mood[k] = v
-				}
-				if !IsNSFWAffectEnabled(agent, isNoMem) {
-					for _, ax := range relationalAxes(schema) {
-						if ax.RequiresNSFW {
-							delete(rc.Acute, ax.ID)
-							delete(rc.Mood, ax.ID)
-						}
-					}
 				}
 				snap.TargetEntity = ent
 				snap.Relation = rc
@@ -2495,7 +2457,7 @@ func ManageDesire(paths *config.Paths, agent config.AgentConfig, isNoMem bool, s
 	}
 	targetID := strings.TrimSpace(id)
 	textContent := strings.TrimSpace(content)
-	schema := LoadAffectSchema(false)
+	schema := LoadAgentAffectSchema(paths, agent.Name)
 	maxDesires := schema.Limits.MaxActiveDesires
 	if maxDesires <= 0 {
 		maxDesires = 8
@@ -2636,7 +2598,7 @@ func PickAnchor(val float64, anchors []Anchor) string {
 	return chosen
 }
 
-func GetSystemPromptSection(agent config.AgentConfig, isNoMem bool) string {
+func GetSystemPromptSection(paths *config.Paths, agent config.AgentConfig, isNoMem bool) string {
 	if isNoMem || !agent.EnableEmotions {
 		return ""
 	}
@@ -2650,8 +2612,10 @@ func GetSystemPromptSection(agent config.AgentConfig, isNoMem bool) string {
 	}
 
 	relKeys := "admiration, adoration, empathic_pain, irritation, guardedness"
-	if IsNSFWAffectEnabled(agent, isNoMem) {
-		relKeys += ", romance, sexual_desire"
+	for _, axis := range LoadAgentAffectSchema(paths, agent.Name).Axes {
+		if supplementalAxis(axis.ID) {
+			relKeys += ", " + axis.ID
+		}
 	}
 
 	memLines := `
@@ -2680,9 +2644,9 @@ func BuildTurnInnerStateBlock(paths *config.Paths, agent config.AgentConfig, act
 	if !IsAgentEmotionsEnabled(agent, isNoMem) {
 		return ""
 	}
-	schema := LoadAffectSchema(false)
+	schema := LoadAgentAffectSchema(paths, agent.Name)
 	effW := GetAcuteEffectiveWeight(&schema)
-	state := LoadInnerState(paths, agent.Name, isNoMem, sessionID)
+	state := loadInnerState(paths, agent.Name, isNoMem, sessionID, schema)
 	moodLabel := moodLabelFromState(state, schema)
 
 	type affectItem struct {
@@ -2806,7 +2770,7 @@ func BuildTurnInnerStateBlock(paths *config.Paths, agent config.AgentConfig, act
 	relStatus := computeReleaseStatusFromState(state, agent, schema, "", candTgts, isNoMem, allAgents)
 	if relStatus.Available && relStatus.Target != "" {
 		lines = append(lines, fmt.Sprintf(
-			`Release Trigger Available (toward %s): Peak desire and emotional synchrony reached. Only if this moment calls for climactic release, include `+"`release_trigger=\"true\" target=\"%s\"`"+` inside `+"`<AFFECT_UPDATE ... />`"+`.`,
+			`Release Trigger Available (toward %s): The relational state meets the resolution threshold. When appropriate, include `+"`release_trigger=\"true\" target=\"%s\"`"+` inside `+"`<AFFECT_UPDATE ... />`"+`.`,
 			relStatus.Target, relStatus.Target,
 		))
 	} else if relStatus.RecentActivation {
@@ -2814,7 +2778,7 @@ func BuildTurnInnerStateBlock(paths *config.Paths, agent config.AgentConfig, act
 		if ltgt == "" {
 			ltgt = "partner"
 		}
-		lines = append(lines, fmt.Sprintf("Afterglow: Recently experienced climactic release with %s; resting in warm, tranquil resolution.", ltgt))
+		lines = append(lines, fmt.Sprintf("Afterglow: Recently reached relational resolution with %s; resting in a tranquil state.", ltgt))
 	}
 
 	if strings.TrimSpace(state.LastSessionEndingContext) != "" {
@@ -2913,9 +2877,6 @@ func ComputeAffectSimilarity(a, b *AffectSnapshot) float64 {
 	effW := GetAcuteEffectiveWeight(&schema)
 	var vecA, vecB []float64
 	for _, ax := range globalAxes(schema) {
-		if ax.RequiresNSFW {
-			continue
-		}
 		mA, okA := a.Mood[ax.ID]
 		mB, okB := b.Mood[ax.ID]
 		if !okA || !okB {
@@ -3120,7 +3081,8 @@ func GetInspectorSummary(paths *config.Paths, agent config.AgentConfig, isNoMem 
 	var sentiments []Sentiment
 	moodLbl := "Disabled"
 	if enabled {
-		state = LoadInnerState(paths, agent.Name, isNoMem, sessionID)
+		schema = LoadAgentAffectSchema(paths, agent.Name)
+		state = loadInnerState(paths, agent.Name, isNoMem, sessionID, schema)
 		sentiments = LoadSentiments(paths, agent.Name)
 		moodLbl = moodLabelFromState(state, schema)
 	} else {
@@ -3141,7 +3103,6 @@ func GetInspectorSummary(paths *config.Paths, agent config.AgentConfig, isNoMem 
 	return InspectorSummary{
 		AgentName:      agent.Name,
 		Enabled:        enabled,
-		NSFWEnabled:    IsNSFWAffectEnabled(agent, isNoMem),
 		ReleaseStatus:  computeReleaseStatusFromState(state, agent, schema, "", nil, isNoMem, allAgents),
 		Expressiveness: expr,
 		Sensitivity:    sens,

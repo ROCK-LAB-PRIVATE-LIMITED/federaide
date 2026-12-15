@@ -66,6 +66,7 @@ var builtinToolNames = []string{
 	"dispatch_subagent", "read", "search_web", "fetch_url", "save_file", "edit_file", "renderpdf",
 	"run_terminal_command", "resume_terminal_command", "background_terminal_job", "resume_background_terminal",
 	"send_team_dispatch", "searchcommonsweskills",
+	"prepare_active_skill", "finalize_active_skill", "fix_active_skill", "manage_active_skill",
 	"visual_computer_operation", "send_file_to_telegram",
 }
 
@@ -255,7 +256,8 @@ func buildSlashCommandTree(ctx CompletionContext) []cmdNode {
 		{Name: "/arm", Desc: uiText("cycle_permission_mode"), AutoGo: true},
 		{Name: "/safe", Desc: uiText("switch_to_safe_mode"), AutoGo: true},
 		{Name: "/memory", Desc: uiText("inspect_active_agent_core_memory"), AutoGo: true},
-		{Name: "/skills", Desc: uiText("list_passive_skills"), AutoGo: true},
+		{Name: "/skills", Desc: uiText("list_active_and_passive_skills"), AutoGo: true},
+		{Name: "/secrets", Desc: uiText("secrets_manage"), AutoGo: true},
 		{Name: "/consolidate", Desc: uiText("consolidate_prune_core_memorylets"), AutoGo: true},
 		{Name: "/inner_life", Desc: uiText("inspect_tune_4_timescale_emotions"), AutoGo: true},
 		{Name: "/mood", Desc: uiText("open_inner_life_affect_inspector"), AutoGo: true},

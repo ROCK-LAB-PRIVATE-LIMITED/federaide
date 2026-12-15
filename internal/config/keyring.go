@@ -62,20 +62,21 @@ type encryptedFileEnvelope struct {
 }
 
 type Keystore struct {
-	osMu           sync.Mutex
-	mu             sync.RWMutex
-	paths          *Paths
-	useOS          bool
-	fallbackPath   string
-	masterPass     string
-	unlocked       bool
-	fallbackCache  []byte
-	fallbackLoaded bool
-	cachedSalt     []byte
-	cachedKey      []byte
-	cachedMem      uint32
-	cachedTime     uint32
-	cachedThreads  uint8
+	managedSecretsMu sync.Mutex
+	osMu             sync.Mutex
+	mu               sync.RWMutex
+	paths            *Paths
+	useOS            bool
+	fallbackPath     string
+	masterPass       string
+	unlocked         bool
+	fallbackCache    []byte
+	fallbackLoaded   bool
+	cachedSalt       []byte
+	cachedKey        []byte
+	cachedMem        uint32
+	cachedTime       uint32
+	cachedThreads    uint8
 }
 
 func NewKeystore(paths *Paths, useOSKeychain bool) *Keystore {

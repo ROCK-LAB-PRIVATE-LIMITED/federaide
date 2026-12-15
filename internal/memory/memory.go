@@ -40,9 +40,11 @@ import (
 	"github.com/nlpodyssey/cybertron/pkg/tasks/textencoding"
 	"github.com/rs/zerolog"
 
+	"github.com/rock-lab/fedlite/internal/activeskill"
 	"github.com/rock-lab/fedlite/internal/affect"
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/debuglog"
+	"github.com/rock-lab/fedlite/internal/i18n"
 	"github.com/rock-lab/fedlite/internal/llm"
 	"github.com/rock-lab/fedlite/internal/sqlitedriver"
 )
@@ -281,16 +283,23 @@ func ListPassiveSkillNames(paths *config.Paths, agentName string) []string {
 
 func ListSkills(paths *config.Paths, agentName string) string {
 	passive := ListPassiveSkillNames(paths, agentName)
-	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("Skills Library for %s:\n\nPassive Skills (Use 'read_skill' to read steps):\n", agentName))
-	if len(passive) == 0 {
-		sb.WriteString("- None")
-	} else {
-		for _, p := range passive {
-			sb.WriteString("- " + p + "\n")
+	library := activeskill.Library{Team: paths.TeamDir(), Agent: agentName}
+	active := library.List()
+	lines := make([]string, 0, len(passive)+len(active)+2)
+	if len(passive) != 0 {
+		lines = append(lines, i18n.T("active_skill_passive_heading", "Passive playbooks"))
+		lines = append(lines, passive...)
+	}
+	if len(active) != 0 {
+		lines = append(lines, i18n.T("active_skill_heading", "Active skills"))
+		for _, skill := range active {
+			lines = append(lines, skill.Name)
 		}
 	}
-	return strings.TrimRight(sb.String(), "\n")
+	if len(lines) == 0 {
+		return i18n.T("active_skill_none", "No skills are available for this agent.")
+	}
+	return strings.Join(lines, "\n")
 }
 
 func DistillJourney(paths *config.Paths, agent config.AgentConfig, allAgents []config.AgentConfig, isNoMem bool, sessionID, skillName, taskSummary, successfulSteps string) string {
@@ -589,6 +598,13 @@ func (e *Engine) EmbedText(ctx context.Context, text, modelName string) ([]sente
 		return nil, nil
 	}
 	prov, resolvedModel, baseURL, apiKey, _, _ := e.resolveEmbeddingConfig(modelName)
+	if prov != "local" && prov != "disabled" {
+		filter, err := e.keystore.ManagedSecretFilter("")
+		if err != nil {
+			return nil, err
+		}
+		text = filter.Redact(text)
+	}
 	if err := e.ensureSentTok(); err != nil {
 		return nil, err
 	}

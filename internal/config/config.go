@@ -175,7 +175,6 @@ type AgentConfig struct {
 	SubagentMaxTokens         int      `json:"subagent_max_tokens"`
 	TokenEquivalentCharNumber float64  `json:"token_equivalent_char_number"`
 	EnableEmotions            bool     `json:"enable_emotions"`
-	EnableNSFWAffect          bool     `json:"enable_nsfw_affect"`
 	EmotionalSensitivity      float64  `json:"emotional_sensitivity"`
 	MoodResilience            float64  `json:"mood_resilience"`
 	EmotionalExpressiveness   string   `json:"emotional_expressiveness"`
@@ -224,7 +223,6 @@ func DefaultAgentConfig(name string) AgentConfig {
 		SubagentMaxTokens:         DefaultSubagentMaxTokens,
 		TokenEquivalentCharNumber: 3.9,
 		EnableEmotions:            true,
-		EnableNSFWAffect:          false,
 		EmotionalSensitivity:      1.0,
 		MoodResilience:            1.0,
 		EmotionalExpressiveness:   "balanced",

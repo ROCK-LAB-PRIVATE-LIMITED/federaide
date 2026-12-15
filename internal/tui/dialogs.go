@@ -47,6 +47,7 @@ const (
 	overlayGitCredentials
 	overlayTools
 	overlayIDE
+	overlaySecrets
 )
 
 type SessionEntry struct {

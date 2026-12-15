@@ -31,6 +31,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rock-lab/fedlite/internal/activeskill"
 	"github.com/rock-lab/fedlite/internal/affect"
 	"github.com/rock-lab/fedlite/internal/compress"
 	"github.com/rock-lab/fedlite/internal/config"
@@ -116,6 +117,7 @@ func BuildToolRegistry(
 		sm = sm.Scope()
 	}
 	owner := tools.TerminalOwner{Team: paths.TeamDir(), Agent: agent.Name}
+	library := activeskill.Library{Team: owner.Team, Workspace: paths.WorkspaceDir(), Agent: agent.Name, Keys: ks}
 	if sm != nil {
 		owner.Conversation = sm.CurrentSessionID()
 	}
@@ -351,6 +353,9 @@ func BuildToolRegistry(
 			},
 			fn: func(_ context.Context, args map[string]any) string {
 				sn, _ := args["skill_name"].(string)
+				if definition, ok := library.Describe(sn); ok {
+					return definition
+				}
 				return memory.ReadSkill(paths, agent.Name, sn)
 			},
 		},
@@ -379,7 +384,7 @@ func BuildToolRegistry(
 				Type: "function",
 				Function: llm.FunctionDefinition{
 					Name:        "list_skills",
-					Description: "Lists all passive playbooks currently stored in your skills library.",
+					Description: i18n.T("list_active_and_passive_skills", "List the active agent\x27s executable skills and playbooks"),
 					Parameters:  map[string]any{"type": "object", "properties": map[string]any{}},
 				},
 			},
@@ -945,6 +950,7 @@ func BuildToolRegistry(
 		})
 	}
 
+	registerActiveSkills(library, agent, mode, hooks, reg, registerCandidate)
 	return reg
 }
 

@@ -373,6 +373,15 @@ func parseRetryAfter(h string) time.Duration {
 }
 
 func (e *Engine) doOnlineEmbedChunk(ctx context.Context, chunk []string, prov, model, baseURL, apiKey string) ([][]float64, error) {
+	filter, err := e.keystore.ManagedSecretFilter("")
+	if err != nil {
+		return nil, err
+	}
+	clean := make([]string, len(chunk))
+	for i, text := range chunk {
+		clean[i] = filter.Redact(text)
+	}
+	chunk = clean
 	switch prov {
 	case "gemini":
 		modelID := strings.TrimPrefix(strings.TrimSpace(model), "models/")

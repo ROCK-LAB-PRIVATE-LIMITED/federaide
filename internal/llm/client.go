@@ -261,13 +261,25 @@ func (c *Client) buildRequestPayload(req ChatRequest) ([]byte, string, bool, err
 	return b, baseURL + "/chat/completions", isCodexOAuth, nil
 }
 
+func (c *Client) redactPayload(payload []byte) ([]byte, error) {
+	filter, err := c.keystore.ManagedSecretFilter("")
+	if err != nil {
+		return nil, err
+	}
+	return filter.RedactJSON(payload)
+}
+
 func (c *Client) doHTTP(ctx context.Context, req ChatRequest) (*http.Response, error) {
 	payload, endpoint, isCodexOAuth, err := c.buildRequestPayload(req)
 	if err != nil {
 		return nil, err
 	}
 	if isCodexOAuth && c.oauthStore != nil {
-		return executeCodexRoundTrip(ctx, c.oauthStore, payload, req.Stream)
+		return executeCodexRoundTrip(ctx, c.oauthStore, payload, req.Stream, c.redactPayload)
+	}
+	payload, err = c.redactPayload(payload)
+	if err != nil {
+		return nil, err
 	}
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if err != nil {

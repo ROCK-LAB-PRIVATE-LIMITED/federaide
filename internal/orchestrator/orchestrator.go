@@ -538,7 +538,7 @@ func (o *Orchestrator) submitPrompt(prompt string, files *tools.TextSelection, o
 		return errors.New(i18n.T("error_no_chat_recipients", "No agents are available to receive this message. Select an agent or invite one into the chat."))
 	}
 
-	if files != nil || tools.HasPromptReferences(cleanPrompt) {
+	if files != nil || tools.HasPromptReferences(cleanPrompt) || o.Keystore.ManagedSecretsConfigured() {
 		var toLaunch []config.AgentConfig
 		var skipped []string
 		o.turnLock.Lock()
@@ -573,6 +573,7 @@ func (o *Orchestrator) submitPrompt(prompt string, files *tools.TextSelection, o
 			if files != nil {
 				expanded += files.RenderMedia(mediaContext, logFiles) + llm.ForwardedFileTextStart + files.Text + "\n<!-- /FEDLITE_PASTE -->"
 			}
+			expanded = o.redactChatText(expanded)
 			o.turnLock.Lock()
 			aborted := ctx.Err() != nil || batchID != o.currentBatchID
 			if aborted {
