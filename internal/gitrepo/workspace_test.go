@@ -108,3 +108,26 @@ func TestTeamWorkspaceGitIsOptInAndSeparate(t *testing.T) {
 		t.Fatalf("another team inherited Git: %v", err)
 	}
 }
+
+func TestTeamCheckpointOmitsLegacyToolPermissions(t *testing.T) {
+	repo := fixtureGit(t)
+	if err := os.Mkdir(filepath.Join(repo.Root, "agents"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const legacy = `{"name":"Rita","enabled_tools":["read"],"disable_all_tools":false}`
+	putGitFixture(t, repo.Root, "agents/Rita.json", legacy)
+	if err := repo.Do(t.Context(), "add", "agents/Rita.json"); err != nil {
+		t.Fatal(err)
+	}
+	if err := CommitTeamState(t.Context(), repo.Root, nil, "Fixture", "Snapshot"); err != nil {
+		t.Fatal(err)
+	}
+	blob, err := repo.read(t.Context(), "show", "HEAD:agents/Rita.json")
+	if err != nil || strings.Contains(blob, "enabled_tools") || strings.Contains(blob, "disable_all_tools") || !strings.Contains(blob, "Rita") {
+		t.Fatalf("checkpoint did not remove the tool policy: %s %v", blob, err)
+	}
+	raw, err := os.ReadFile(filepath.Join(repo.Root, "agents", "Rita.json"))
+	if err != nil || string(raw) != legacy {
+		t.Fatalf("checkpoint changed the live file before import: %v", err)
+	}
+}

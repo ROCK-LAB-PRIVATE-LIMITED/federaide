@@ -1035,7 +1035,9 @@ func applyAgentName(edit agentSettingEdit) agentSettingResult {
 		if bKey != "" {
 			_ = m.orch.Keystore.SetAgentAPIKey(val, true, bKey)
 		}
-		m.orch.Agents.DeleteAgent(origName)
+		if err := m.orch.Agents.DeleteAgent(origName); err != nil {
+			return agentSettingResult{cmd: m.showToast(toastError, err.Error()), done: true}
+		}
 		_ = m.orch.Keystore.SetAgentAPIKey(origName, false, "")
 		_ = m.orch.Keystore.SetAgentAPIKey(origName, true, "")
 		if wasActive {

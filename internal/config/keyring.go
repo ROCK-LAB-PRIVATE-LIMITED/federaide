@@ -110,13 +110,21 @@ func (k *Keystore) IsOSKeychainAvailable() bool {
 func (k *Keystore) NeedsUnlock() bool {
 	k.mu.RLock()
 	defer k.mu.RUnlock()
+	if k.unlocked {
+		return false
+	}
+	// A policy store opened in the encrypted keyring stays there if the
+	// user later switches the preferred backend for other credentials.
+	if backend, _ := k.protectedEntryBackend(toolPolicyBackend, false); backend == "encrypted" {
+		return true
+	}
 	if !forceDisableOSKeychain.Load() && k.useOS {
 		_, err := keyring.Get(AppServiceName, "__fedlite_probe__")
 		if err == nil || errors.Is(err, keyring.ErrNotFound) {
 			return false
 		}
 	}
-	return !k.unlocked
+	return true
 }
 
 func (k *Keystore) activeKDFParams() (mem uint32, iter uint32, threads uint8) {

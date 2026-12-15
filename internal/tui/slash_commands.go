@@ -157,7 +157,9 @@ func (m *Model) handleSlashCommand(cmdLine string) (tea.Cmd, bool) {
 		if !ok {
 			return m.showToast(toastError, uiText("agent_not_found_053")+name), false
 		}
-		m.orch.Agents.DeleteAgent(a.Name)
+		if err := m.orch.Agents.DeleteAgent(a.Name); err != nil {
+			return m.showToast(toastError, err.Error()), false
+		}
 		_ = m.orch.Keystore.SetAgentAPIKey(a.Name, false, "")
 		_ = m.orch.Keystore.SetAgentAPIKey(a.Name, true, "")
 		if m.orch.ActiveAgent().Name == a.Name {

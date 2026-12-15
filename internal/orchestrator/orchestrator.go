@@ -114,7 +114,7 @@ func New(workspaceDir string, hooks react.Hooks) (*Orchestrator, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("failed to open episodic memory db: %w", err)
 	}
-	agentMgr := session.NewAgentManager(paths)
+	agentMgr := session.NewAgentManager(paths, ks)
 	sessMgr := session.NewSessionManager(paths, db, agentMgr, memEngine)
 	runner := react.NewRunner(paths, db, ks, client, pacer, mcpMgr, memEngine, sessMgr, agentMgr, hooks)
 

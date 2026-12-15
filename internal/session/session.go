@@ -26,9 +26,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -121,12 +123,14 @@ type BackstoryCacheEntry struct {
 type AgentManager struct {
 	mu     sync.RWMutex
 	paths  *config.Paths
+	keys   *config.Keystore
 	agents map[string]config.AgentConfig
 }
 
-func NewAgentManager(paths *config.Paths) *AgentManager {
+func NewAgentManager(paths *config.Paths, keys *config.Keystore) *AgentManager {
 	am := &AgentManager{
 		paths:  paths,
+		keys:   keys,
 		agents: map[string]config.AgentConfig{},
 	}
 	am.LoadAgents()
@@ -136,56 +140,146 @@ func NewAgentManager(paths *config.Paths) *AgentManager {
 func (am *AgentManager) LoadAgents() {
 	am.mu.Lock()
 	defer am.mu.Unlock()
+	am.loadAgentsLocked()
+}
+
+func (am *AgentManager) loadAgentsLocked() {
 	am.agents = map[string]config.AgentConfig{}
-	dir := am.paths.AgentsDir()
-	entries, err := os.ReadDir(dir)
-	if err == nil {
-		for _, ent := range entries {
-			name := ent.Name()
-			if ent.IsDir() || !strings.HasSuffix(name, ".json") {
-				continue
+	team := am.paths.TeamDir()
+	dir := filepath.Join(team, "agents")
+	entries, _ := os.ReadDir(dir)
+	type profile struct {
+		name string
+		raw  []byte
+		cfg  config.AgentConfig
+	}
+	profiles := make([]profile, 0, len(entries))
+	for _, ent := range entries {
+		name := ent.Name()
+		if !ent.Type().IsRegular() || !strings.HasSuffix(name, ".json") ||
+			name == "settings.json" || name == "translated_backstories.json" || name == "schedules.json" {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			continue
+		}
+		stem := strings.TrimSuffix(name, ".json")
+		cfg := config.DefaultAgentConfig(stem)
+		if err := json.Unmarshal(raw, &cfg); err != nil || cfg.Name != stem || validateAgentFileName(cfg.Name) != nil {
+			continue
+		}
+		if cfg.TokenEquivalentCharNumber <= 0 {
+			cfg.TokenEquivalentCharNumber = 3.9
+		}
+		if cfg.MaxTokens <= 0 {
+			cfg.MaxTokens = 256000
+		}
+		if cfg.EmotionalSensitivity <= 0 {
+			cfg.EmotionalSensitivity = 1.0
+		}
+		if cfg.MoodResilience <= 0 {
+			cfg.MoodResilience = 1.0
+		}
+		if cfg.EmotionalExpressiveness == "" {
+			cfg.EmotionalExpressiveness = "balanced"
+		}
+		profiles = append(profiles, profile{name, raw, cfg})
+	}
+	policies, importLegacy, err := am.keys.ReadToolPolicies(team)
+	if err == nil && importLegacy && len(profiles) != 0 {
+		for _, p := range profiles {
+			if _, hasLegacy, _ := config.StripAgentToolPolicy(p.raw); hasLegacy {
+				policies[p.cfg.Name] = p.cfg.ToolPolicy()
 			}
-			if name == "settings.json" || name == "translated_backstories.json" || name == "schedules.json" {
-				continue
-			}
-			raw, err := os.ReadFile(filepath.Join(dir, name))
-			if err != nil {
-				continue
-			}
-			cfg := config.DefaultAgentConfig(strings.TrimSuffix(name, ".json"))
-			if err := json.Unmarshal(raw, &cfg); err != nil || strings.TrimSpace(cfg.Name) == "" {
-				continue
-			}
-			if cfg.TokenEquivalentCharNumber <= 0 {
-				cfg.TokenEquivalentCharNumber = 3.9
-			}
-			if cfg.MaxTokens <= 0 {
-				cfg.MaxTokens = 256000
-			}
-			if cfg.EmotionalSensitivity <= 0 {
-				cfg.EmotionalSensitivity = 1.0
-			}
-			if cfg.MoodResilience <= 0 {
-				cfg.MoodResilience = 1.0
-			}
-			if cfg.EmotionalExpressiveness == "" {
-				cfg.EmotionalExpressiveness = "balanced"
-			}
-			am.agents[cfg.Name] = cfg
+		}
+		err = am.keys.WriteToolPolicies(team, policies)
+	}
+	if err != nil {
+		if !errors.Is(err, config.ErrKeystoreLocked) {
+			debuglog.Log("could not load agent tool policies: %s", debuglog.CompactErr(err))
+		}
+		policies = nil
+	}
+	for _, p := range profiles {
+		policy, ok := policies[p.cfg.Name]
+		if !ok {
+			policy = config.AgentToolPolicy{DenyAll: true}
+		}
+		p.cfg.ApplyToolPolicy(policy)
+		am.agents[p.cfg.Name] = p.cfg
+		if err != nil {
+			continue
+		}
+		clean, changed, scrubErr := config.StripAgentToolPolicy(p.raw)
+		if scrubErr == nil && changed {
+			scrubErr = config.AtomicWriteFile(filepath.Join(dir, p.name), clean, 0o644)
+		}
+		if scrubErr != nil {
+			debuglog.Log("could not strip the legacy agent tool policy: %s", debuglog.CompactErr(scrubErr))
 		}
 	}
 }
 
-func (am *AgentManager) saveAgentLocked(agent config.AgentConfig) error {
-	return writeAgentConfig(filepath.Join(am.paths.AgentsDir(), agent.Name+".json"), agent)
+func marshalAgentProfile(agent config.AgentConfig) ([]byte, error) {
+	raw, err := json.Marshal(agent)
+	if err != nil {
+		return nil, err
+	}
+	clean, _, err := config.StripAgentToolPolicy(raw)
+	return clean, err
 }
 
 func writeAgentConfig(path string, agent config.AgentConfig) error {
-	b, err := json.MarshalIndent(agent, "", "    ")
+	b, err := marshalAgentProfile(agent)
 	if err != nil {
 		return err
 	}
 	return config.AtomicWriteFile(path, b, 0o644)
+}
+
+func (am *AgentManager) readToolPoliciesLocked(team string) (map[string]config.AgentToolPolicy, error) {
+	policies, importLegacy, err := am.keys.ReadToolPolicies(team)
+	if err == nil && importLegacy {
+		am.loadAgentsLocked()
+		policies, importLegacy, err = am.keys.ReadToolPolicies(team)
+		if err == nil && importLegacy && len(am.agents) != 0 {
+			return nil, errors.New("could not migrate agent tool permissions")
+		}
+	}
+	return policies, err
+}
+
+func (am *AgentManager) saveAgentLocked(agent config.AgentConfig) error {
+	if err := validateAgentFileName(agent.Name); err != nil {
+		return err
+	}
+	team := am.paths.TeamDir()
+	policies, err := am.readToolPoliciesLocked(team)
+	if err != nil {
+		return err
+	}
+	old, ok := policies[agent.Name]
+	next := agent.ToolPolicy()
+	policyChanged := !ok || !slices.Equal(old.Enabled, next.Enabled) || !slices.Equal(old.Disabled, next.Disabled) ||
+		!slices.Equal(old.MCP, next.MCP) || old.DenyAll != next.DenyAll
+	if policyChanged {
+		policies = maps.Clone(policies)
+		policies[agent.Name] = next
+		if err := am.keys.WriteToolPolicies(team, policies); err != nil {
+			return err
+		}
+	}
+	err = writeAgentConfig(filepath.Join(am.paths.AgentsDir(), agent.Name+".json"), agent)
+	if err == nil || !policyChanged {
+		return err
+	}
+	if ok {
+		policies[agent.Name] = old
+	} else {
+		delete(policies, agent.Name)
+	}
+	return errors.Join(err, am.keys.WriteToolPolicies(team, policies))
 }
 
 func (am *AgentManager) SaveAgent(agent config.AgentConfig) error {
@@ -204,13 +298,20 @@ func (am *AgentManager) CheckNewAgentName(name string) error {
 	return am.checkNewAgentNameLocked(name)
 }
 
-func (am *AgentManager) checkNewAgentNameLocked(name string) error {
+func validateAgentFileName(name string) error {
 	if name == "" || strings.TrimSpace(name) != name || strings.ContainsAny(name, "/\\:\r\n\x00") {
 		return fmt.Errorf("enter a name without path separators")
 	}
 	switch strings.ToLower(name) {
 	case "settings", "translated_backstories", "schedules":
 		return fmt.Errorf("the name %q is reserved", name)
+	}
+	return nil
+}
+
+func (am *AgentManager) checkNewAgentNameLocked(name string) error {
+	if err := validateAgentFileName(name); err != nil {
+		return err
 	}
 	keyName := config.AgentCredentialName(name)
 	for existing := range am.agents {
@@ -229,7 +330,12 @@ func (am *AgentManager) AddAgent(agent config.AgentConfig, saveCredentials func(
 	if err := am.checkNewAgentNameLocked(agent.Name); err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(agent, "", "    ")
+	team := am.paths.TeamDir()
+	policies, err := am.readToolPoliciesLocked(team)
+	if err != nil {
+		return err
+	}
+	data, err := marshalAgentProfile(agent)
 	if err != nil {
 		return err
 	}
@@ -243,9 +349,19 @@ func (am *AgentManager) AddAgent(agent config.AgentConfig, saveCredentials func(
 	if err := errors.Join(writeErr, closeErr); err != nil {
 		return errors.Join(err, os.Remove(path))
 	}
+	old, hadPolicy := policies[agent.Name]
+	policies[agent.Name] = agent.ToolPolicy()
+	if err := am.keys.WriteToolPolicies(team, policies); err != nil {
+		return errors.Join(err, os.Remove(path))
+	}
 	if saveCredentials != nil {
 		if err := saveCredentials(); err != nil {
-			return errors.Join(err, os.Remove(path))
+			if hadPolicy {
+				policies[agent.Name] = old
+			} else {
+				delete(policies, agent.Name)
+			}
+			return errors.Join(err, os.Remove(path), am.keys.WriteToolPolicies(team, policies))
 		}
 	}
 	am.agents[agent.Name] = agent
@@ -259,23 +375,49 @@ func (am *AgentManager) SetBackupProvider(ctx context.Context, name string, useB
 	if !ok {
 		return fmt.Errorf("agent %q is no longer configured", name)
 	}
-	path := filepath.Join(am.paths.AgentsDir(), agent.Name+".json")
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	policies, err := am.readToolPoliciesLocked(am.paths.TeamDir())
+	if err != nil {
+		return err
+	}
+	policy, ok := policies[name]
+	if !ok {
+		policy = config.AgentToolPolicy{DenyAll: true}
+	}
+	agent.ApplyToolPolicy(policy)
 	agent.UseBackup = useBackup
-	if err := writeAgentConfig(path, agent); err != nil {
+	if err := writeAgentConfig(filepath.Join(am.paths.AgentsDir(), name+".json"), agent); err != nil {
 		return err
 	}
 	am.agents[name] = agent
 	return nil
 }
 
-func (am *AgentManager) DeleteAgent(name string) {
+func (am *AgentManager) DeleteAgent(name string) error {
 	am.mu.Lock()
 	defer am.mu.Unlock()
+	team := am.paths.TeamDir()
+	policies, err := am.readToolPoliciesLocked(team)
+	if err != nil {
+		return err
+	}
+	old, hadPolicy := policies[name]
+	if hadPolicy {
+		delete(policies, name)
+		if err := am.keys.WriteToolPolicies(team, policies); err != nil {
+			return err
+		}
+	}
+	if err := os.Remove(filepath.Join(am.paths.AgentsDir(), name+".json")); err != nil && !os.IsNotExist(err) {
+		if hadPolicy {
+			policies[name] = old
+			err = errors.Join(err, am.keys.WriteToolPolicies(team, policies))
+		}
+		return err
+	}
 	delete(am.agents, name)
-	_ = os.Remove(filepath.Join(am.paths.AgentsDir(), name+".json"))
 
 	cachePath := filepath.Join(am.paths.AgentsDir(), "translated_backstories.json")
 	if raw, err := os.ReadFile(cachePath); err == nil {
@@ -289,6 +431,7 @@ func (am *AgentManager) DeleteAgent(name string) {
 			}
 		}
 	}
+	return nil
 }
 
 func (am *AgentManager) GetAgent(name string) (config.AgentConfig, bool) {

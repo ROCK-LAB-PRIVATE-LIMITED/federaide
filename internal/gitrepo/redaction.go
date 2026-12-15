@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -54,7 +55,7 @@ func (r Repository) Commit(ctx context.Context, keys *config.Keystore, message s
 		}
 		return r.Do(ctx, append(args, "-m", message)...)
 	}
-	return r.commitGuarded(ctx, secrets, r.workspaceRules, message, amend, false, "")
+	return r.commitGuarded(ctx, secrets, r.workspaceRules, message, amend, false, "", false)
 }
 
 func CommitTeamState(ctx context.Context, dir string, keys *config.Keystore, author, message string) error {
@@ -62,10 +63,10 @@ func CommitTeamState(ctx context.Context, dir string, keys *config.Keystore, aut
 	if err != nil {
 		return err
 	}
-	return (Repository{Root: dir}).commitGuarded(ctx, filter, nil, message, false, true, author)
+	return (Repository{Root: dir}).commitGuarded(ctx, filter, nil, message, false, true, author, true)
 }
 
-func (r Repository) commitGuarded(ctx context.Context, secrets config.SecretFilter, rules []string, message string, amend, skipEmpty bool, author string) error {
+func (r Repository) commitGuarded(ctx context.Context, secrets config.SecretFilter, rules []string, message string, amend, skipEmpty bool, author string, teamProfiles bool) error {
 	git := func(input []byte, args ...string) ([]byte, error) {
 		return guardedGit(ctx, r.Root, input, args...).Output()
 	}
@@ -94,14 +95,22 @@ func (r Repository) commitGuarded(ctx context.Context, secrets config.SecretFilt
 			if secrets.Contains(name) {
 				return protectedGitError()
 			}
-			if !secrets.HasSecrets() || mode == "160000" {
+			profile := teamProfiles && filepath.Dir(name) == "agents" && filepath.Ext(name) == ".json"
+			if (!profile && !secrets.HasSecrets()) || mode == "160000" {
 				continue
 			}
 			data, err := git(nil, "cat-file", "blob", meta[3])
 			if err != nil {
 				return protectedGitError()
 			}
-			clean, err := secrets.RedactFile(data, filepath.Ext(name) == ".json")
+			clean := data
+			if profile && json.Valid(clean) {
+				clean, _, err = config.StripAgentToolPolicy(clean)
+				if err != nil {
+					return err
+				}
+			}
+			clean, err = secrets.RedactFile(clean, filepath.Ext(name) == ".json")
 			if err != nil || secrets.Contains(string(clean)) {
 				return protectedGitError()
 			}

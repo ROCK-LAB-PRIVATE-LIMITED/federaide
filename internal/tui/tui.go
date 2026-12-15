@@ -2704,6 +2704,7 @@ func (m *Model) handleSubmit(raw string) (tea.Cmd, bool) {
 				m.appendLog(uiText("keystore"), uiText("reset_failed_433")+err.Error())
 				return m.showToast(toastError, uiText("reset_failed_432")), false
 			}
+			m.orch.Agents.LoadAgents()
 			m.mode = modeChat
 			m.items = m.initialChatItems()
 			m.flushedCount = 0
@@ -2721,6 +2722,7 @@ func (m *Model) handleSubmit(raw string) (tea.Cmd, bool) {
 			m.appendLog(uiText("keystore"), uiText("unlock_failed")+err.Error())
 			return m.showToast(toastError, uiText("invalid_password")), false
 		}
+		m.orch.Agents.LoadAgents()
 		m.mode = modeChat
 		m.items = m.initialChatItems()
 		m.flushedCount = 0

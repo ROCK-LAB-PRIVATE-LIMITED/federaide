@@ -25,15 +25,15 @@ var ErrInvalidMnemonic = errors.New("invalid secret mnemonic")
 // registry must never be mistaken for an empty one at a provider boundary.
 type managedSecrets map[string]map[string]string
 
-func (k *Keystore) managedSecretsBackend(create bool) (string, error) {
-	marker := filepath.Join(filepath.Dir(k.fallbackPath), "managed-secrets.backend")
+func (k *Keystore) protectedEntryBackend(name string, create bool) (string, error) {
+	marker := filepath.Join(filepath.Dir(k.fallbackPath), name)
 	raw, err := os.ReadFile(marker)
 	if err == nil {
 		switch string(raw) {
 		case "os", "encrypted":
 			return string(raw), nil
 		default:
-			return "", errors.New("invalid managed secret backend")
+			return "", errors.New("invalid protected keyring backend")
 		}
 	}
 	if !errors.Is(err, os.ErrNotExist) || !create {
@@ -49,12 +49,12 @@ func (k *Keystore) managedSecretsBackend(create bool) (string, error) {
 	return backend, AtomicWriteFile(marker, []byte(backend), 0o600)
 }
 
-func (k *Keystore) readManagedSecretEntry(backend string) ([]byte, error) {
+func (k *Keystore) readProtectedEntry(backend, key string) ([]byte, error) {
 	if backend == "os" {
 		if forceDisableOSKeychain.Load() {
 			return nil, ErrKeystoreLocked
 		}
-		value, err := k.getOSSecret(managedSecretsKey)
+		value, err := k.getOSSecret(key)
 		if errors.Is(err, keyring.ErrNotFound) {
 			return nil, ErrSecretNotFound
 		}
@@ -75,7 +75,7 @@ func (k *Keystore) readManagedSecretEntry(backend string) ([]byte, error) {
 		return nil, err
 	}
 	defer wipeSecretValues(entries)
-	raw, ok := entries[managedSecretsKey]
+	raw, ok := entries[key]
 	if !ok {
 		return nil, ErrSecretNotFound
 	}
@@ -91,11 +91,11 @@ func (k *Keystore) loadManagedSecrets() (managedSecrets, error) {
 	if k == nil {
 		return result, nil
 	}
-	backend, err := k.managedSecretsBackend(false)
+	backend, err := k.protectedEntryBackend("managed-secrets.backend", false)
 	if err != nil || backend == "" {
 		return result, err
 	}
-	raw, err := k.readManagedSecretEntry(backend)
+	raw, err := k.readProtectedEntry(backend, managedSecretsKey)
 	if errors.Is(err, ErrSecretNotFound) {
 		return result, nil
 	}
@@ -110,7 +110,7 @@ func (k *Keystore) loadManagedSecrets() (managedSecrets, error) {
 }
 
 func (k *Keystore) storeManagedSecrets(registry managedSecrets) error {
-	backend, err := k.managedSecretsBackend(true)
+	backend, err := k.protectedEntryBackend("managed-secrets.backend", true)
 	if err != nil {
 		return err
 	}

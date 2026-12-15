@@ -402,5 +402,5 @@ func (r Repository) checkpointWorkspace(ctx context.Context, rules []string, key
 			return workspaceGitError()
 		}
 	}
-	return r.commitGuarded(ctx, secrets, rules, message, false, true, "FEDERaiDE")
+	return r.commitGuarded(ctx, secrets, rules, message, false, true, "FEDERaiDE", false)
 }
