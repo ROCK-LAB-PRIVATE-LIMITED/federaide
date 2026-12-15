@@ -36,9 +36,12 @@ var externalBuiltinTools = []manageableTool{
 }
 
 func (m *Model) manageableTools() []manageableTool {
-	items := append(slices.Clone(externalBuiltinTools), manageableTool{
-		id: "searchcommonsweskills", label: uiText("common_swe_skills_label"), alwaysSafe: true,
-	})
+	items := slices.Clone(externalBuiltinTools)
+	if len(config.LoadGlobalSettings().SkillRepositories) > 0 {
+		items = append(items, manageableTool{
+			id: "searchcommonsweskills", label: uiText("common_swe_skills_label"), alwaysSafe: true,
+		})
+	}
 	if len(mesh.PeerTeamNames(m.orch.Paths, "")) > 0 {
 		items = append(items, manageableTool{id: "send_team_dispatch", label: "send_team_dispatch", alwaysSafe: true})
 	}

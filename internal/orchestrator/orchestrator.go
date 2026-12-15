@@ -89,6 +89,9 @@ type Orchestrator struct {
 
 func New(workspaceDir string, hooks react.Hooks) (*Orchestrator, error) {
 	paths := config.NewPaths(workspaceDir)
+	if err := config.PurgeLegacySkillRepositories(); err != nil {
+		debuglog.Log("could not purge legacy skill repositories: %s", debuglog.CompactErr(err))
+	}
 	gs := config.LoadGlobalSettings()
 	ks := config.NewKeystore(paths, gs.UseOSKeychain)
 	oauth := llm.NewOAuthTokenStore(ks)

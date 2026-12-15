@@ -31,10 +31,9 @@ import (
 )
 
 const (
-	AppServiceName         = "Fedlite"
-	DefaultAgentBaseURL    = "https://generativelanguage.googleapis.com/v1beta"
-	DefaultAgentModel      = "gemini-3.5-flash-lite"
-	DefaultSkillRepository = "mattpocock/skills"
+	AppServiceName      = "Fedlite"
+	DefaultAgentBaseURL = "https://generativelanguage.googleapis.com/v1beta"
+	DefaultAgentModel   = "gemini-3.5-flash-lite"
 )
 
 var nonAlnumUnderscore = regexp.MustCompile(`[^a-zA-Z0-9_]`)
@@ -112,7 +111,8 @@ type GlobalSettings struct {
 	ToolResultVisibility       string      `json:"tool_result_visibility"`
 	PrecompressMode            string      `json:"precompress_mode"`
 	UseOSKeychain              bool        `json:"use_os_keychain"`
-	SkillRepositories          []string    `json:"skill_repositories"`
+	SkillRepositories          []string    `json:"skill_repositories,omitempty"`
+	SkillRepositoriesOptedIn   bool        `json:"skill_repositories_opted_in,omitempty"`
 	SearchProvider             string      `json:"search_provider"`
 	SearXNGURL                 string      `json:"searxng_url"`
 	MaxSearchResults           int         `json:"max_search_results"`
@@ -253,7 +253,6 @@ func DefaultGlobalSettings() GlobalSettings {
 		ToolResultVisibility:       "private",
 		PrecompressMode:            "self",
 		UseOSKeychain:              true,
-		SkillRepositories:          []string{DefaultSkillRepository},
 		SearchProvider:             "duckduckgo",
 		SearXNGURL:                 "http://localhost:8080",
 		MaxSearchResults:           10,
@@ -493,6 +492,10 @@ func LoadGlobalSettings() GlobalSettings {
 	data, err := os.ReadFile(GlobalSettingsFile())
 	if err == nil {
 		_ = json.Unmarshal(data, &gs)
+	}
+	// Ignore legacy sources even if the settings file cannot be rewritten.
+	if !gs.SkillRepositoriesOptedIn {
+		gs.SkillRepositories = nil
 	}
 	gs.Animation.normalize()
 	gs.normalizeAppearance()

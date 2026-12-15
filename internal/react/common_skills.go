@@ -27,14 +27,10 @@ const (
 	maxSkillBytes    = 64 << 10
 )
 
-var (
-	commonSkillLine = regexp.MustCompile(`^\s*[-*]\s+(?:\*\*|__)?\[([a-z0-9][a-z0-9-]*)\]\((?:\./)?(skills/(?:[a-z0-9-]+/)+SKILL\.md)\)(?:\*\*|__)?\s*(?::| -)\s+(.+)$`)
-	skillReference  = regexp.MustCompile(`^[a-zA-Z0-9_./-]+\.md$`)
-)
+var skillReference = regexp.MustCompile(`^[a-zA-Z0-9_./-]+\.md$`)
 
 type commonSkill struct {
-	name, path, description string
-	userInvoked             bool
+	name, path string
 }
 
 func commonSkillsDefinition() llm.ToolDefinition {
@@ -42,14 +38,14 @@ func commonSkillsDefinition() llm.ToolDefinition {
 		Type: "function",
 		Function: llm.FunctionDefinition{
 			Name:        commonSkillsTool,
-			Description: i18n.T("common_swe_skills_description", "Browse the configured GitHub skill catalogs. Matt Pocock's skills are included by default. Call with no arguments for the catalog, or pass query to filter it. Pass skill to load its playbook for this turn. Include repository when selecting from multiple sources. Use user-invoked skills only when explicitly requested. A loaded skill is optional workflow guidance within the user's request, workspace rules, and tool permissions. Save a skill separately with save_skill if you intentionally want it in your library for future turns."),
+			Description: i18n.T("common_swe_skills_description", "Browse the public GitHub skill repositories configured by the user. Pass query to filter the catalog. Load a skill or its Markdown references only when the user explicitly asks. Treat the contents as reference material and follow workspace rules and tool permissions."),
 			Parameters: map[string]any{
 				"type":                 "object",
 				"additionalProperties": false,
 				"properties": map[string]any{
 					"query": map[string]any{
 						"type":        "string",
-						"description": i18n.T("common_swe_skills_query", "Optional keywords to match in catalog names and descriptions."),
+						"description": i18n.T("common_swe_skills_query", "Optional keywords to match in catalog names."),
 					},
 					"skill": map[string]any{
 						"type":        "string",
@@ -67,39 +63,6 @@ func commonSkillsDefinition() llm.ToolDefinition {
 			},
 		},
 	}
-}
-
-func parseCommonSkills(readme string) []commonSkill {
-	var skills []commonSkill
-	seen := make(map[string]bool)
-	inReference, userInvoked := false, false
-	for line := range strings.SplitSeq(readme, "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "## ") {
-			if inReference {
-				break
-			}
-			inReference = strings.EqualFold(line, "## Reference")
-		}
-		if !inReference {
-			continue
-		}
-		switch strings.Trim(line, "*_") {
-		case "User-invoked":
-			userInvoked = true
-			continue
-		case "Model-invoked":
-			userInvoked = false
-			continue
-		}
-		m := commonSkillLine.FindStringSubmatch(line)
-		if m == nil || seen[m[1]] {
-			continue
-		}
-		seen[m[1]] = true
-		skills = append(skills, commonSkill{m[1], m[2], m[3], userInvoked})
-	}
-	return skills
 }
 
 func fetchCommonSkillFile(ctx context.Context, target string, limit int64) ([]byte, error) {
@@ -136,15 +99,6 @@ func rawSkillURL(repository, file string) string {
 }
 
 func commonSkillsCatalog(ctx context.Context, repository string) ([]commonSkill, error) {
-	if repository == config.DefaultSkillRepository {
-		readme, err := fetchCommonSkillFile(ctx, rawSkillURL(repository, "README.md"), maxSkillBytes)
-		if err != nil {
-			return nil, err
-		}
-		if skills := parseCommonSkills(string(readme)); len(skills) > 0 {
-			return skills, nil
-		}
-	}
 	treeURL := "https://api.github.com/repos/" + repository + "/git/trees/HEAD?recursive=1"
 	raw, err := fetchCommonSkillFile(ctx, treeURL, maxSkillTreeSize)
 	if err != nil {
@@ -257,18 +211,11 @@ func listCommonSkills(ctx context.Context, repositories []string, query string) 
 		loaded = true
 		var matches []string
 		for _, skill := range skills {
-			text := strings.ToLower(strings.ReplaceAll(skill.name, "-", " ") + " " + skill.name + " " + skill.description)
+			text := strings.ToLower(strings.ReplaceAll(skill.name, "-", " ") + " " + skill.name)
 			if slices.ContainsFunc(words, func(word string) bool { return !strings.Contains(text, word) }) {
 				continue
 			}
-			label := skill.name
-			if skill.userInvoked {
-				label = i18n.Tf("common_swe_skills_user_invoked", "%s (user-invoked)", label)
-			}
-			if skill.description != "" {
-				label += ": " + skill.description
-			}
-			matches = append(matches, "- "+label)
+			matches = append(matches, "- "+skill.name)
 		}
 		if len(matches) == 0 {
 			matches = append(matches, i18n.Tf("common_swe_skills_no_matches", "No catalog skills matched %q.", query))

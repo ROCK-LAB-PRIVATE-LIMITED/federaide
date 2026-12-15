@@ -17,10 +17,7 @@ import (
 	"github.com/rock-lab/fedlite/internal/session"
 )
 
-const (
-	commonSkillsToolName = "searchcommonsweskills"
-	skillCatalogFixture  = "## Reference\n### Engineering\n**Model-invoked**\n- **[tdd](./skills/engineering/tdd/SKILL.md)**: Test-first workflow.\n"
-)
+const commonSkillsToolName = "searchcommonsweskills"
 
 func skillsHTTPResponse(status int, body string) (*http.Response, error) {
 	return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body))}, nil
@@ -28,6 +25,12 @@ func skillsHTTPResponse(status int, body string) (*http.Response, error) {
 
 func TestCommonSkillExpiresAfterTurn(t *testing.T) {
 	_, o, _ := newChatTestModel(t)
+	settings := config.LoadGlobalSettings()
+	settings.SkillRepositories = []string{"example/playbooks"}
+	settings.SkillRepositoriesOptedIn = true
+	if err := config.SaveGlobalSettings(settings); err != nil {
+		t.Fatal(err)
+	}
 	agent := o.ActiveAgent()
 	stream := false
 	agent.EnableStreaming = &stream
@@ -45,11 +48,12 @@ func TestCommonSkillExpiresAfterTurn(t *testing.T) {
 	t.Cleanup(func() { http.DefaultTransport = prev })
 	providerCalls := 0
 	http.DefaultTransport = embeddingTransport(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Host == "api.github.com" && req.URL.Path == "/repos/example/playbooks/git/trees/HEAD" {
+			return skillsHTTPResponse(http.StatusOK, `{"tree":[{"path":"engineering/test-first/SKILL.md","type":"blob","mode":"100644"}]}`)
+		}
 		if req.URL.Host == "raw.githubusercontent.com" {
 			switch req.URL.Path {
-			case "/mattpocock/skills/HEAD/README.md":
-				return skillsHTTPResponse(http.StatusOK, skillCatalogFixture)
-			case "/mattpocock/skills/HEAD/skills/engineering/tdd/SKILL.md":
+			case "/example/playbooks/HEAD/engineering/test-first/SKILL.md":
 				return skillsHTTPResponse(http.StatusOK, "# TDD\n"+marker)
 			default:
 				return nil, fmt.Errorf("unexpected skill file %s", req.URL)
@@ -78,11 +82,11 @@ func TestCommonSkillExpiresAfterTurn(t *testing.T) {
 			}}
 		case 2:
 			last := body.Messages[len(body.Messages)-1]
-			if last.Role != llm.RoleTool || !strings.Contains(last.Content, "tdd: Test-first workflow") {
+			if last.Role != llm.RoleTool || !strings.Contains(last.Content, "engineering/test-first") {
 				t.Fatalf("agent received the wrong catalog: %+v", last)
 			}
 			reply = map[string]any{"tool_calls": []llm.ToolCall{
-				call("selected", commonSkillsToolName, "{\"skill\":\"tdd\"}"),
+				call("selected", commonSkillsToolName, "{\"skill\":\"engineering/test-first\"}"),
 				call("library", "list_skills", "{}"),
 			}}
 		case 3:
@@ -150,13 +154,27 @@ func TestCommonSkillRepositoriesCanBeConfigured(t *testing.T) {
 		m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)})
 		m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	}
+	catalogTool := func() (react.ToolEntry, bool) {
+		reg := react.BuildToolRegistry(o.Paths, o.Keystore, o.LLMClient, o.Pacer, o.Memory, o.ActiveAgent(), react.ModeSafe, o.MCP, o.DB, o.Sessions, o.Agents, o.Hooks)
+		return reg.Tool(commonSkillsToolName)
+	}
+	if _, ok := catalogTool(); ok {
+		t.Fatal("skill catalog tool was available without configured repositories")
+	}
+	legacy := config.LoadGlobalSettings()
+	legacy.SkillRepositories = []string{"mattpocock/skills", "example/old-playbooks"}
+	if err := config.SaveGlobalSettings(legacy); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := catalogTool(); ok {
+		t.Fatal("old bundled repository still enables the tool")
+	}
+
 	submit("/settings skill_repositories mattpocock/skills, https://github.com/example/playbooks.git")
 	if got := config.LoadGlobalSettings().SkillRepositories; !slices.Equal(got, []string{"mattpocock/skills", "example/playbooks"}) {
 		t.Fatalf("configured skill repositories: %v", got)
 	}
-	agent := o.ActiveAgent()
-	reg := react.BuildToolRegistry(o.Paths, o.Keystore, o.LLMClient, o.Pacer, o.Memory, agent, react.ModeSafe, o.MCP, o.DB, o.Sessions, o.Agents, o.Hooks)
-	tool, ok := reg.Tool(commonSkillsToolName)
+	tool, ok := catalogTool()
 	if !ok || !tool.BoundToLLM {
 		t.Fatal("missing skill catalog tool")
 	}
@@ -167,8 +185,8 @@ func TestCommonSkillRepositoriesCanBeConfigured(t *testing.T) {
 	http.DefaultTransport = embeddingTransport(func(req *http.Request) (*http.Response, error) {
 		requests++
 		switch req.URL.String() {
-		case "https://raw.githubusercontent.com/mattpocock/skills/HEAD/README.md":
-			return skillsHTTPResponse(http.StatusOK, skillCatalogFixture)
+		case "https://api.github.com/repos/mattpocock/skills/git/trees/HEAD?recursive=1":
+			return skillsHTTPResponse(http.StatusOK, `{"tree":[{"path":"skills/engineering/tdd/SKILL.md","type":"blob","mode":"100644"}]}`)
 		case "https://api.github.com/repos/example/playbooks/git/trees/HEAD?recursive=1":
 			return skillsHTTPResponse(http.StatusOK, "{\"tree\":[{\"path\":\"lib/deep-testing/SKILL.md\",\"type\":\"blob\",\"mode\":\"100644\"}]}")
 		case "https://raw.githubusercontent.com/example/playbooks/HEAD/lib/deep-testing/tests.md":
@@ -197,6 +215,9 @@ func TestCommonSkillRepositoriesCanBeConfigured(t *testing.T) {
 		t.Fatalf("accepted an unconfigured repository: %s", got)
 	}
 	submit("/settings skill_repositories none")
+	if _, ok := catalogTool(); ok {
+		t.Fatal("skill catalog tool was still available after clearing repositories")
+	}
 	if got := tool.Execute(t.Context(), nil); !strings.HasPrefix(got, "Error:") || requests != networkCalls {
 		t.Fatalf("tool contacted the network after the catalog was disabled: %s", got)
 	}

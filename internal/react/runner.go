@@ -653,10 +653,6 @@ func BuildToolRegistry(
 			},
 		},
 		{
-			def:  commonSkillsDefinition(),
-			exec: searchCommonSkills,
-		},
-		{
 			def: llm.ToolDefinition{
 				Type: "function",
 				Function: llm.FunctionDefinition{
@@ -880,6 +876,9 @@ func BuildToolRegistry(
 		}
 	}
 
+	if len(config.LoadGlobalSettings().SkillRepositories) > 0 {
+		registerCandidate(commonSkillsTool, commonSkillsDefinition(), false, searchCommonSkills)
+	}
 	for _, b := range builtins {
 		if b.def.Function.Name == "send_team_dispatch" && len(peerNames) == 0 {
 			continue

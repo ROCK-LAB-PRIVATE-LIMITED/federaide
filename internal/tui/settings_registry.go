@@ -174,6 +174,7 @@ var globalSettingSpecs = []globalSettingSpec{
 				}
 			}
 			gs.SkillRepositories = repositories
+			gs.SkillRepositoriesOptedIn = true
 			return formatSkillRepositories(repositories), true
 		},
 	},

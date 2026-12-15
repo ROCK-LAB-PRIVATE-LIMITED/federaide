@@ -1225,25 +1225,6 @@ func SaveInnerState(paths *config.Paths, agentName string, state InnerState, isN
 	saveInnerStateUnlocked(paths, agentName, state, isNoMem, sessionID)
 }
 
-func ResetTransientState(paths *config.Paths, agentName string, isNoMem bool, sessionID string) InnerState {
-	schema := LoadAffectSchema(false)
-	lock := getAgentLock(agentName)
-	lock.Lock()
-	defer lock.Unlock()
-	state := loadInnerStateUnlocked(paths, agentName, isNoMem, sessionID, schema)
-	fresh := makeFreshState(schema)
-	state.Acute = fresh.Acute
-	state.Mood = fresh.Mood
-	state.Drives = fresh.Drives
-	state.Relations = fresh.Relations
-	state.LastUpdatedTS = nowFloat()
-	state.LastSessionEndingContext = ""
-	state.LastReleaseTS = 0.0
-	state.LastReleaseTarget = ""
-	saveInnerStateUnlocked(paths, agentName, state, isNoMem, sessionID)
-	return state
-}
-
 func LoadSentiments(paths *config.Paths, agentName string) []Sentiment {
 	p := filepath.Join(agentMemDir(paths, agentName), "SENTIMENTS.json")
 	raw, err := os.ReadFile(p)
@@ -2084,69 +2065,6 @@ func ApplyTelemetryEvent(paths *config.Paths, agent config.AgentConfig, eventNam
 	lock.Lock()
 	defer lock.Unlock()
 	return applyTelemetryEventUnlocked(paths, agent, eventName, scale, persist, isNoMem, sessionID, senderAffect, targetEntity, allAgents)
-}
-
-func ApplyManualAxisNudge(paths *config.Paths, agent config.AgentConfig, axisID string, delta float64, isNoMem bool, sessionID string, targetEntity string, allAgents []config.AgentConfig) *InnerState {
-	if !IsAgentEmotionsEnabled(agent, isNoMem) {
-		return nil
-	}
-	schema := LoadAffectSchema(false)
-	nsfwOK := IsNSFWAffectEnabled(agent, isNoMem)
-	lock := getAgentLock(agent.Name)
-	lock.Lock()
-	defer lock.Unlock()
-
-	state := loadInnerStateUnlocked(paths, agent.Name, isNoMem, sessionID, schema)
-	for _, ax := range schema.Axes {
-		if ax.ID != axisID {
-			continue
-		}
-		if ax.RequiresNSFW && !nsfwOK {
-			return &state
-		}
-		span := ax.Max - ax.Min
-		if isGlobalAffectGroup(ax.LayerGroup) {
-			curM := ax.Baseline
-			if v, ok := state.Mood[axisID]; ok {
-				curM = v
-			}
-			state.Mood[axisID] = clamp(curM+delta, ax.Min, ax.Max)
-			state.Acute[axisID] = clamp(state.Acute[axisID]+(delta*0.5), axisAcuteMin(ax), span)
-		} else if ax.LayerGroup == "drive" {
-			curD := ax.Baseline
-			if v, ok := state.Drives[axisID]; ok {
-				curD = v
-			}
-			state.Drives[axisID] = clamp(curD+delta, ax.Min, ax.Max)
-		} else if ax.LayerGroup == "relational" {
-			ent := CanonicalEntityName(targetEntity, agent.Name, allAgents)
-			if ent == "" {
-				ent = "User"
-			}
-			if state.Relations == nil {
-				state.Relations = map[string]*RelationState{}
-			}
-			rdata, ok := state.Relations[ent]
-			if !ok || rdata == nil {
-				rdata = MakeFreshRelation(schema, 0)
-				state.Relations[ent] = rdata
-			}
-			curM := ax.Baseline
-			if v, exists := rdata.Mood[axisID]; exists {
-				curM = v
-			}
-			rdata.Mood[axisID] = clamp(curM+delta, ax.Min, ax.Max)
-			rdata.Acute[axisID] = clamp(rdata.Acute[axisID]+(delta*0.5), axisAcuteMin(ax), span)
-			rdata.LastUpdatedTS = nowFloat()
-		}
-		break
-	}
-	if nsfwOK {
-		autotriggerReleaseIfMaxed(&state, agent, schema, isNoMem)
-	}
-	state.LastUpdatedTS = nowFloat()
-	saveInnerStateUnlocked(paths, agent.Name, state, isNoMem, sessionID)
-	return &state
 }
 
 func applySelfAppraisalUnlocked(paths *config.Paths, agent config.AgentConfig, updates []AffectUpdate, isNoMem bool, sessionID string, defaultTarget string, allAgents []config.AgentConfig) *InnerState {

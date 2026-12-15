@@ -120,8 +120,12 @@ func agentToolListChildren(ctx CompletionContext) []cmdNode {
 	toolPickNodes := func() []cmdNode {
 		seen := map[string]bool{}
 		var out []cmdNode
+		hasSkillRepositories := len(config.LoadGlobalSettings().SkillRepositories) > 0
 		for _, t := range builtinToolNames {
 			if t == "send_team_dispatch" && (ctx.GetPeerTeams == nil || len(ctx.GetPeerTeams()) == 0) {
+				continue
+			}
+			if t == "searchcommonsweskills" && !hasSkillRepositories {
 				continue
 			}
 			if !seen[t] {

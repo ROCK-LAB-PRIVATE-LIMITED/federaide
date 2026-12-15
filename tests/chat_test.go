@@ -249,6 +249,32 @@ func TestSettingsRegistryUpdatesAffectSchemaAndAgentAliases(t *testing.T) {
 	}
 }
 
+func TestInnerLifeKeysCannotModifyAffectState(t *testing.T) {
+	m, o, _ := newChatTestModel(t)
+	agent := o.ActiveAgent()
+	sessionID := o.Sessions.CurrentSessionID()
+	state := affect.LoadInnerState(o.Paths, agent.Name, false, sessionID)
+	state.Mood["anger"] = 0.7
+	affect.SaveInnerState(o.Paths, agent.Name, state, false, sessionID)
+	file := filepath.Join(o.Paths.AgentsDir(), "memory", config.SafeAgentName(agent.Name), "INNER_STATE.json")
+	before, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/inner_life")})
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	for _, key := range "+=-_[]sx" {
+		m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{key}})
+	}
+	after, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatal("inspector shortcuts modified the saved affect state")
+	}
+}
+
 func TestNSFWAffectCanOnlyBeEnabledInAgentJSON(t *testing.T) {
 	m, orch, _ := newChatTestModel(t)
 	agent := orch.ActiveAgent()

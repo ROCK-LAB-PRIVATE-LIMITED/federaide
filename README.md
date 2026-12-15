@@ -173,17 +173,15 @@ You can optionally set separate `primary` and `secondary` colors. Reopen
 
 ### Use a skill for one turn
 
-Ask your agent to use `searchcommonsweskills` to browse public GitHub skill
-repositories or find a playbook by keyword. The default catalog is
-[mattpocock/skills](https://github.com/mattpocock/skills). The agent can load a
-catalog entry and its Markdown references for the current turn. To keep a
-playbook for future turns, use `save_skill` separately.
+To use a public GitHub skill repository, add it with
+`/settings skill_repositories owner/repo`. You can enter several repositories
+separated by commas. GitHub repository URLs also work.
 
-Set the full repository list with `/settings skill_repositories`. For example,
-`/settings skill_repositories mattpocock/skills,owner/repo` keeps the default
-and adds another public repository containing `SKILL.md` files. GitHub
-repository URLs also work. Use `/settings skill_repositories none` to turn off
-catalog access.
+Once configured, ask the agent to find a playbook by name or load one of its
+Markdown references. The repository must contain `SKILL.md` files. Use
+`/settings skill_repositories none` to remove all configured sources.
+Upgrading clears every previously saved skill repository. Add the repositories
+you want to use again with `/settings skill_repositories`.
 
 ### Manage Git from the IDE
 

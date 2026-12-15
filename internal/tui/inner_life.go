@@ -406,28 +406,10 @@ func (m *Model) handleInnerLifeKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "t":
 		m.ilEntityIdx = (m.ilEntityIdx + 1) % len(ents)
 		return m, nil
-	case "+", "=", "]":
-		ax := visAxes[m.ilAxisIdx]
-		affect.ApplyManualAxisNudge(m.orch.Paths, ag, ax.ID, 0.2, isNoMem, sid, ents[m.ilEntityIdx], agents)
-		m.syncLayout()
-		return m, m.showToast(toastInfo, fmt.Sprintf("%s %s +0.2", ag.Name, ax.Label))
-	case "-", "_", "[":
-		ax := visAxes[m.ilAxisIdx]
-		affect.ApplyManualAxisNudge(m.orch.Paths, ag, ax.ID, -0.2, isNoMem, sid, ents[m.ilEntityIdx], agents)
-		m.syncLayout()
-		return m, m.showToast(toastInfo, fmt.Sprintf("%s %s -0.2", ag.Name, ax.Label))
-	case "s":
-		affect.SimulateTimePassage(m.orch.Paths, ag, 6.0, isNoMem, sid)
-		m.syncLayout()
-		return m, m.showToast(toastInfo, uiText("simulated_6h_offline_evolution_for")+ag.Name)
 	case "r":
 		affect.LoadAffectSchema(true)
 		m.syncLayout()
 		return m, m.showToast(toastSuccess, uiText("reloaded_affect_schema_json"))
-	case "x":
-		affect.ResetTransientState(m.orch.Paths, ag.Name, isNoMem, sid)
-		m.syncLayout()
-		return m, m.showToast(toastWarn, uiText("reset_transient_layers_1_3")+ag.Name)
 	case "e":
 		ag.EnableEmotions = !ag.EnableEmotions
 		saveAndRefreshAgent(ag)

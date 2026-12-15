@@ -189,9 +189,6 @@ func TestToolFailuresAndRejectionsStayOffRelationalGuardedness(t *testing.T) {
 		t.Fatalf("expected acute caution and guardedness to clear: caution=%v guardedness=%v",
 			updated.Acute["caution"], updated.Relations["User"].Acute["guardedness"])
 	}
-
-	assertNonnegativeAcute("manual caution nudge", ApplyManualAxisNudge(paths, ag, "caution", -0.5, false, "sess_r1", "", all))
-	assertNonnegativeAcute("manual guardedness nudge", ApplyManualAxisNudge(paths, ag, "guardedness", -0.5, false, "sess_r1", "User", all))
 }
 
 func TestWorkCompletedPreservesBaselineAcuteFloor(t *testing.T) {
