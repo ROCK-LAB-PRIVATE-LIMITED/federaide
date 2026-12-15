@@ -78,8 +78,8 @@ func (m *Model) queueVoice(id, agent, text string) tea.Cmd {
 }
 
 func (m *Model) enqueueVoice(id, agent, text string, vocalize *config.AgentConfig, snapshot *affect.AffectSnapshot) tea.Cmd {
-	raw := text
-	text = fedvoice.SpokenText(text)
+	raw := m.orch.RedactChatText(text)
+	text = fedvoice.SpokenText(raw)
 	if text == "" || len(m.voice.queue) >= 8 {
 		return nil
 	}

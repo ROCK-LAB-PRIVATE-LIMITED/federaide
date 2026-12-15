@@ -129,14 +129,20 @@ func (m *Model) replayChat(scrollToBottom bool) {
 
 	agColor, agModel := m.agentMeta(owner)
 	newItems := m.initialChatItems()
+	secrets, err := m.orch.Keystore.ManagedSecretFilter(m.orch.Paths.TeamDir())
+	if err != nil {
+		m.items = newItems
+		return
+	}
 	appendRemarks := func(remarks []string) {
 		for _, remark := range remarks {
-			newItems = append(newItems, &UserMsgItem{Author: uName, Color: uColor, Text: cleanReplayUserAttachments(remark)})
+			newItems = append(newItems, &UserMsgItem{Author: uName, Color: uColor, Text: cleanReplayUserAttachments(secrets.Redact(remark))})
 		}
 	}
 
 	for idx := 0; idx < len(hist); idx++ {
 		hm := hist[idx]
+		hm.Content = secrets.Redact(hm.Content)
 		if hm.Role == "system" {
 			continue
 		}
@@ -153,7 +159,7 @@ func (m *Model) replayChat(scrollToBottom bool) {
 						break
 					}
 				}
-				tcItem := NewToolCallItem(m.sty, owner, agColor, tc.Name, tc.Args, false)
+				tcItem := NewToolCallItem(m.sty, owner, agColor, tc.Name, secrets.RedactArguments(tc.Args), false)
 				tcItem.StartedAt = time.Time{}
 				tcItem.FinishedAt = time.Time{}
 				if matched != nil {
@@ -161,7 +167,7 @@ func (m *Model) replayChat(scrollToBottom bool) {
 					if rawOut == "" {
 						rawOut = matched.CompressedContent
 					}
-					tcItem.Summary = scrubReplayText(rawOut)
+					tcItem.Summary = scrubReplayText(secrets.Redact(rawOut))
 					tcItem.Status = replayToolStatus(tcItem.ToolName, rawOut)
 				} else if session.PrivateInternalTools[tc.Name] {
 					tcItem.Status = ToolStatusSuccess
@@ -182,7 +188,7 @@ func (m *Model) replayChat(scrollToBottom bool) {
 				tcItem := NewToolCallItem(m.sty, owner, agColor, out.Name, nil, false)
 				tcItem.StartedAt = time.Time{}
 				tcItem.FinishedAt = time.Time{}
-				tcItem.Summary = scrubReplayText(rawOut)
+				tcItem.Summary = scrubReplayText(secrets.Redact(rawOut))
 				tcItem.Status = replayToolStatus(tcItem.ToolName, rawOut)
 				newItems = append(newItems, tcItem)
 				appendRemarks(out.UserRemarks)

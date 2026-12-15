@@ -66,16 +66,16 @@ func (o *Orchestrator) expandTurnInput(ctx context.Context, hooks react.Hooks, p
 	logFiles := func(msg string) { logTo(hooks, "Files", msg) }
 	workspace := o.Paths.WorkspaceDir()
 	if prompt.onDisplay == nil {
-		return o.redactChatText(tools.ExpandAmpersandRefsContext(ctx, workspace, prompt.text, logFiles))
+		return o.RedactChatText(tools.ExpandAmpersandRefsContext(ctx, workspace, prompt.text, logFiles))
 	}
 	expanded, display := tools.ExpandPromptWithDisplay(ctx, workspace, prompt.text, logFiles)
 	if display != "" && ctx.Err() == nil {
-		prompt.onDisplay(o.redactChatText(display))
+		prompt.onDisplay(o.RedactChatText(display))
 	}
-	return o.redactChatText(expanded)
+	return o.RedactChatText(expanded)
 }
 
-func (o *Orchestrator) redactChatText(text string) string {
+func (o *Orchestrator) RedactChatText(text string) string {
 	if !o.Keystore.ManagedSecretsConfigured() {
 		return text
 	}

@@ -32,6 +32,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/gitauth"
+	"github.com/rock-lab/fedlite/internal/gitrepo"
 	"github.com/rock-lab/fedlite/internal/mcp"
 	"github.com/rock-lab/fedlite/internal/memory"
 	"github.com/rock-lab/fedlite/internal/mesh"
@@ -618,6 +620,7 @@ func (m *Model) handleTeamCmd(args []string) tea.Cmd {
 			}
 		}
 		sb.WriteString(uiText("team_subcommands_help"))
+		sb.WriteString("\n" + uiText("workspace_git_help"))
 		m.appendLog(uiText("team_553"), sb.String())
 		return nil
 	}
@@ -733,6 +736,46 @@ func (m *Model) handleTeamCmd(args []string) tea.Cmd {
 		}
 		go mesh.PublishTeamManifest(m.orch.Paths, m.orch.Keystore, m.orch.Paths.TeamName(), txt, "", "", alertFn)
 		return m.showToast(toastSuccess, uiText("updated_team_readme_md"))
+
+	case "workspace":
+		paths, ks := m.orch.Paths, m.orch.Keystore
+		team := paths.TeamDir()
+		if len(rest) == 0 {
+			return m.openTeamGitCredentials("workspace", nil)
+		}
+		action := strings.ToLower(rest[0])
+		switch action {
+		case "whitelist":
+			if len(rest) == 1 {
+				m.appendLog(uiText("workspace_git_title"), strings.Join(gitrepo.WorkspaceAllowlist(paths.LoadTeamSettings()), " "))
+				return nil
+			}
+			rules := rest[1:]
+			if len(rules) == 1 && strings.EqualFold(rules[0], "reset") {
+				rules = nil
+			}
+			if err := gitrepo.SetWorkspaceAllowlist(paths, team, rules); err != nil {
+				return m.showToast(toastError, err.Error())
+			}
+			return m.showToast(toastSuccess, uiText("workspace_allowlist_saved"))
+		case "off":
+			if err := gitrepo.SaveWorkspaceRemote(context.Background(), paths, ks, team, "", "", nil); err != nil {
+				return m.showToast(toastError, err.Error())
+			}
+			return m.showToast(toastSuccess, uiText("workspace_git_disabled"))
+		case "pull", "push", "sync":
+			return func() tea.Msg {
+				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+				defer cancel()
+				err := gitrepo.WorkspaceOperation(ctx, paths, ks, team, action, "Workspace checkpoint", func() { alertFn(gitauth.CompromisedMessage()) })
+				if err != nil {
+					return cmdOutputMsg{title: uiText("workspace_git_title"), text: err.Error()}
+				}
+				return cmdOutputMsg{title: uiText("workspace_git_title"), text: uiText("ide_git_done")}
+			}
+		default:
+			return m.showToast(toastWarn, uiText("workspace_git_help"))
+		}
 
 	case "git", "relay":
 		return m.openTeamGitCredentials(sub, rest)

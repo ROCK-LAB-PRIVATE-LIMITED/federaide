@@ -39,7 +39,7 @@ func (o *Orchestrator) runTeamGitLocked(worker string, run func(context.Context)
 
 func (o *Orchestrator) initTeamGit() {
 	teamDir := o.Paths.TeamDir()
-	if !teamgit.InitTeamGitRepo(teamDir, o.DB) {
+	if !teamgit.InitTeamGitRepo(teamDir, o.Keystore, o.DB) {
 		return
 	}
 	o.turnLock.Lock()

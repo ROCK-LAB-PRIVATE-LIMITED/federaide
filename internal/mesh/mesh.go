@@ -41,6 +41,7 @@ import (
 
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/gitauth"
+	"github.com/rock-lab/fedlite/internal/gitrepo"
 	"github.com/rock-lab/fedlite/internal/i18n"
 	"golang.org/x/crypto/chacha20poly1305"
 	"golang.org/x/crypto/hkdf"
@@ -241,7 +242,9 @@ func syncRelayRepoLocked(paths *config.Paths, ks *config.Keystore, teamDir strin
 	} else {
 		_, _ = runRelayGit(relayDir, nil, 10*time.Second, "add", "-A")
 		if st, err := runRelayGit(relayDir, nil, 10*time.Second, "status", "--porcelain"); err == nil && strings.TrimSpace(st) != "" {
-			_, _ = runRelayGit(relayDir, nil, 10*time.Second, "-c", "user.name=FED-LITE-Mesh", "-c", "user.email=mesh@local", "commit", "-m", "Local relay state commit")
+			if err := gitrepo.CommitTeamState(context.Background(), relayDir, ks, "FED-LITE-Mesh", "Local relay state commit"); err != nil {
+				return false
+			}
 		}
 		branch := "main"
 		if br, err := runRelayGit(relayDir, nil, 10*time.Second, "rev-parse", "--abbrev-ref", "HEAD"); err == nil {
@@ -291,9 +294,24 @@ func pushRelayRepoLocked(paths *config.Paths, ks *config.Keystore, teamDir strin
 	}
 	_, _ = runRelayGit(relayDir, nil, 15*time.Second, "add", ".")
 	if st, err := runRelayGit(relayDir, nil, 10*time.Second, "status", "--porcelain"); err == nil && strings.TrimSpace(st) != "" {
-		_, _ = runRelayGit(relayDir, nil, 15*time.Second, "-c", "user.name=FED-LITE-Mesh", "-c", "user.email=mesh@local", "commit", "-m", "Mesh State Update")
+		if err := gitrepo.CommitTeamState(context.Background(), relayDir, ks, "FED-LITE-Mesh", "Mesh State Update"); err != nil {
+			return false
+		}
 	}
-	_, err := runRelayRemote(ks, teamDir, relayDir, relayURL, user, onAlert, 30*time.Second, []string{"push"}, "HEAD:"+branch)
+	head, err := runRelayGit(relayDir, nil, 10*time.Second, "rev-parse", "--verify", "HEAD")
+	if err != nil {
+		return false
+	}
+	head = strings.TrimSpace(head)
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	if err := gitrepo.CheckPush(ctx, relayDir, head, ks); err != nil {
+		if onAlert != nil {
+			onAlert(err.Error())
+		}
+		return false
+	}
+	_, err = runRelayRemote(ks, teamDir, relayDir, relayURL, user, onAlert, 30*time.Second, []string{"push", "--no-follow-tags", "--recurse-submodules=no"}, head+":refs/heads/"+branch)
 	return err == nil
 }
 
@@ -310,6 +328,11 @@ func PublishTeamManifest(paths *config.Paths, ks *config.Keystore, myTeam, readm
 	if myTeam == "" {
 		myTeam = paths.TeamName()
 	}
+	secrets, err := ks.ManagedSecretFilter(teamDir)
+	if err != nil || secrets.Contains(myTeam) {
+		return false
+	}
+	readmeContent = secrets.Redact(readmeContent)
 	relayDir := RelayLocalDir(paths, teamDir)
 
 	stale := map[string]bool{}
@@ -462,6 +485,14 @@ type bundleHeader struct {
 }
 
 func PackageAndEncrypt(paths *config.Paths, ks *config.Keystore, instruction string, attachments []string, targetTeam, fromTeam, teamDir string) ([]byte, string, error) {
+	secrets, err := ks.ManagedSecretFilter(teamDir)
+	if err != nil {
+		return nil, "", err
+	}
+	if secrets.Contains(fromTeam) || secrets.Contains(targetTeam) {
+		return nil, "", errors.New(i18n.T("secrets_dispatch_identity", "A team name contains a registered secret and cannot be used for dispatch."))
+	}
+	instruction = secrets.Redact(instruction)
 	seed, err := GetOrCreateSeed(paths, ks, teamDir)
 	if err != nil {
 		return nil, "", err
@@ -491,6 +522,12 @@ func PackageAndEncrypt(paths *config.Paths, ks *config.Keystore, instruction str
 		if rel, rErr := filepath.Rel(paths.WorkspaceDir(), target); rErr == nil && !strings.HasPrefix(rel, "..") {
 			arc = filepath.ToSlash(rel)
 		}
+		if secrets.Contains(arc) {
+			arc = "attachment" + secrets.Redact(filepath.Ext(arc))
+		}
+		if secrets.Contains(arc) {
+			return nil, "", errors.New(i18n.T("workspace_git_secret", "Git stopped because a saved secret could not be removed safely."))
+		}
 		baseArc := arc
 		idx := 1
 		for usedNames[arc] {
@@ -506,6 +543,10 @@ func PackageAndEncrypt(paths *config.Paths, ks *config.Keystore, instruction str
 		rawFile, rErr := os.ReadFile(target)
 		if rErr != nil {
 			continue
+		}
+		rawFile, rErr = secrets.RedactFile(rawFile, filepath.Ext(target) == ".json")
+		if rErr != nil {
+			return nil, "", rErr
 		}
 		if _, wErr := w.Write(rawFile); wErr == nil {
 			hasFiles = true

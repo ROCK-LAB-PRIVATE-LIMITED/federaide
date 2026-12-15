@@ -1,11 +1,14 @@
 package tui
 
 import (
+	"context"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/rock-lab/fedlite/internal/gitrepo"
 	"github.com/rock-lab/fedlite/internal/mesh"
 	"github.com/rock-lab/fedlite/internal/teamgit"
 )
@@ -83,7 +86,7 @@ func handleGitCredentialKey(form *ideGitForm, key tea.KeyMsg, closeForm func(), 
 func isGitCredentialCommand(input string) bool {
 	parts := strings.Fields(input)
 	return len(parts) >= 2 && (strings.EqualFold(parts[0], "/team") || strings.EqualFold(parts[0], "/teams")) &&
-		(strings.EqualFold(parts[1], "git") || strings.EqualFold(parts[1], "relay"))
+		(strings.EqualFold(parts[1], "git") || strings.EqualFold(parts[1], "relay") || strings.EqualFold(parts[1], "workspace") && len(parts) == 2)
 }
 
 type gitCredentialDefaults struct {
@@ -112,6 +115,9 @@ func (m *Model) openTeamGitCredentials(kind string, args []string) tea.Cmd {
 		var url, user string
 		if kind == "git" {
 			url, user = teamgit.TeamGitRemote(paths, ks, dir)
+		} else if kind == "workspace" {
+			settings := gitrepo.WorkspaceRemoteSettings(context.Background(), paths, ks, dir)
+			url, user = settings.URL, settings.Username
 		} else {
 			url, user = mesh.RelayRemote(paths, ks, dir)
 		}
@@ -134,6 +140,14 @@ func (m *Model) handleTeamGitCredentialKey(key tea.KeyMsg) tea.Cmd {
 					return cmdOutputMsg{title: uiText("git"), text: uiText("save_failed") + err.Error()}
 				}
 				return cmdOutputMsg{title: uiText("git"), text: uiText("saved_team_git_remote_pat")}
+			}
+			if form.action == "workspace" {
+				ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+				defer cancel()
+				if err := gitrepo.SaveWorkspaceRemote(ctx, paths, ks, dir, url, user, pat); err != nil {
+					return cmdOutputMsg{title: uiText("workspace_git_title"), text: err.Error()}
+				}
+				return cmdOutputMsg{title: uiText("workspace_git_title"), text: uiText("workspace_git_saved")}
 			}
 			if err := mesh.SaveRelayRemote(paths, ks, url, user, pat, dir); err != nil {
 				return cmdOutputMsg{title: uiText("mesh"), text: uiText("save_failed") + err.Error()}

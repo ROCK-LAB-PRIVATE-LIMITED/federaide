@@ -183,6 +183,25 @@ Markdown references. The repository must contain `SKILL.md` files. Use
 Upgrading clears every previously saved skill repository. Add the repositories
 you want to use again with `/settings skill_repositories`.
 
+### Team workspaces
+
+The Default team opens `~/FedLiteDefaultWorkspace`. Switching teams opens
+that team's own project folder. Team state and project files live in separate
+directories. Existing files stay in place when upgrading, and an explicit
+path such as `fedlite /path/to/project` still works at launch.
+
+Open **Workspace Repo for this team** in Teams or run `/team workspace` to
+configure a separate HTTPS remote, username, and PAT. If the remote already
+contains a project, pull it into the workspace before starting work. Fedlite
+creates local Git checkpoints after completed turns using an allowlist.
+Use the workspace-specific **Pull**, **Push**, or **Sync** controls to
+transfer changes. Team Git and `/rollback` apply to team state.
+
+Run `/team workspace whitelist` to see the list or
+`/team workspace whitelist .go .md Makefile go.mod` to replace it. Use
+`/team workspace whitelist reset` to restore defaults. Registered secrets
+are redacted in text snapshots and checked before pushes.
+
 ### Manage Git from the IDE
 
 Press **Ctrl+G** in the IDE. In the file browser, the highlighted folder

@@ -69,3 +69,31 @@ func TestManagedSecretsRedactNestedJSONAcrossTeamsAndPurge(t *testing.T) {
 		t.Fatal("last deletion did not remove registry values")
 	}
 }
+
+func TestSecretRedactionHoldsPartialStreamAndKeepsJSONValid(t *testing.T) {
+	k := NewKeystore(nil, false)
+	k.fallbackPath = filepath.Join(t.TempDir(), "keystore.enc.json")
+	if err := k.Unlock("fixture passphrase"); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.UpdateManagedSecret("team", "token", []byte("private-token")); err != nil {
+		t.Fatal(err)
+	}
+	filter, err := k.ManagedSecretFilter("team")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ in, want string }{
+		{"answer private", "answer "},
+		{"answer private-token", "answer %token%"},
+		{"answer private-told", "answer private-told"},
+	} {
+		if got := filter.RedactStream(tc.in, false); got != tc.want {
+			t.Fatalf("stream snapshot: %q, want %q", got, tc.want)
+		}
+	}
+	clean, err := filter.RedactFile([]byte(`{"input":"\u0070rivate-token"}`), true)
+	if err != nil || string(clean) != `{"input":"%token%"}` {
+		t.Fatalf("JSON fixture was not cleaned: %q, %v", clean, err)
+	}
+}

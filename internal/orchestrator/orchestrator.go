@@ -37,6 +37,7 @@ import (
 	"github.com/rock-lab/fedlite/internal/compress"
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/debuglog"
+	"github.com/rock-lab/fedlite/internal/gitrepo"
 	"github.com/rock-lab/fedlite/internal/i18n"
 	"github.com/rock-lab/fedlite/internal/llm"
 	"github.com/rock-lab/fedlite/internal/mcp"
@@ -573,7 +574,7 @@ func (o *Orchestrator) submitPrompt(prompt string, files *tools.TextSelection, o
 			if files != nil {
 				expanded += files.RenderMedia(mediaContext, logFiles) + llm.ForwardedFileTextStart + files.Text + "\n<!-- /FEDLITE_PASTE -->"
 			}
-			expanded = o.redactChatText(expanded)
+			expanded = o.RedactChatText(expanded)
 			o.turnLock.Lock()
 			aborted := ctx.Err() != nil || batchID != o.currentBatchID
 			if aborted {
@@ -867,6 +868,13 @@ func (o *Orchestrator) runAgentTask(ctx context.Context, sm *session.SessionMana
 					logTo(hooks, "SECURITY", alert)
 				})
 			})
+			if gitrepo.ManagedWorkspaceContains(o.Paths, o.Paths.WorkspaceDir()) {
+				o.runTeamGitLocked("workspacegit.autoCommit", func(gitCtx context.Context) {
+					if err := gitrepo.WorkspaceOperation(gitCtx, o.Paths, o.Keystore, teamDir, "checkpoint", agent.Name+": Completed response turn", nil); err != nil && gitCtx.Err() == nil {
+						logTo(hooks, i18n.T("workspace_git_title", "Workspace repository"), o.RedactChatText(err.Error()))
+					}
+				})
+			}
 		}
 		o.turnLock.Unlock()
 		if !hasFollowUp {

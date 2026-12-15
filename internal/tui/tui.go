@@ -2844,7 +2844,7 @@ func (m *Model) handleChatSubmit(displayRaw string, pasted []pasteBlock) (tea.Cm
 		return m.handleSlashCommand(actualPrompt)
 	}
 
-	item := m.appendUserPrompt(displayTrimmed)
+	item := m.appendUserPrompt(m.orch.RedactChatText(displayTrimmed))
 	var onDisplay func(string)
 	if m.hooks != nil && tools.HasPromptReferences(actualPrompt) {
 		hooks, session := m.hooks, m.orch.Sessions.Scope()
@@ -3273,6 +3273,9 @@ func (m *Model) renderActiveOverlay(w, h int) string {
 		return m.sty.Panel.Width(w).Height(h).Render(m.renderToolPicker(w, h))
 	case overlayGitCredentials:
 		lines, footer := m.renderGitForm(m.gitCredentials, w)
+		if m.gitCredentials.action == "workspace" {
+			lines = append([]string{m.sty.HeaderTitle.Render(uiText("workspace_git_title"))}, lines...)
+		}
 		return m.sty.Panel.Width(w).Height(h).Render(strings.Join(append(lines, footer), "\n"))
 	case overlayIDE:
 		return m.renderIDE(w, h)

@@ -17,9 +17,10 @@ import (
 const HistoryPage = 80
 
 type Repository struct {
-	Root      string
-	CommonDir string
-	lowMemory bool
+	Root           string
+	CommonDir      string
+	lowMemory      bool
+	workspaceRules []string
 }
 
 type File struct {

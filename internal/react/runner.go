@@ -82,8 +82,10 @@ type ToolEntry struct {
 }
 
 type ToolRegistry struct {
-	entries map[string]ToolEntry
-	llmDefs []llm.ToolDefinition
+	keystore *config.Keystore
+	team     string
+	entries  map[string]ToolEntry
+	llmDefs  []llm.ToolDefinition
 }
 
 func (r *ToolRegistry) Tool(name string) (ToolEntry, bool) {
@@ -107,7 +109,9 @@ func BuildToolRegistry(
 	runtimes ...TerminalRuntime,
 ) *ToolRegistry {
 	reg := &ToolRegistry{
-		entries: map[string]ToolEntry{},
+		entries:  map[string]ToolEntry{},
+		keystore: ks,
+		team:     paths.TeamDir(),
 	}
 	var terminalRuntime TerminalRuntime
 	if len(runtimes) > 0 {
@@ -182,7 +186,7 @@ func BuildToolRegistry(
 
 	logForAgent := func(msg string) {
 		if hooks != nil {
-			hooks.OnLog(agent.Name, msg)
+			hooks.OnLog(agent.Name, ks.RedactManagedText(owner.Team, msg))
 		}
 	}
 
@@ -194,7 +198,7 @@ func BuildToolRegistry(
 			return nil
 		}
 		return func(changes string) {
-			sink.OnTerminalFileChanges(agent.Name, toolName, changes)
+			sink.OnTerminalFileChanges(agent.Name, toolName, ks.RedactManagedText(owner.Team, changes))
 		}
 	}
 
@@ -901,7 +905,7 @@ func BuildToolRegistry(
 			return nil
 		}
 		return func(id, command, prompt string, secret bool) (string, string) {
-			return hooks.RequestTerminalInput(ctx, agent.Name, command, id, prompt, secret)
+			return hooks.RequestTerminalInput(ctx, agent.Name, ks.RedactManagedText(owner.Team, command), id, ks.RedactManagedText(owner.Team, prompt), secret)
 		}
 	}
 	resumeMutates := func(args map[string]any) bool {
@@ -1135,6 +1139,10 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 	if !r.sm.IsCurrent() {
 		return RunResult{Aborted: true}, context.Canceled
 	}
+	secrets, err := r.keystore.ManagedSecretFilter(r.paths.TeamDir())
+	if err != nil {
+		return RunResult{}, err
+	}
 	provider := agent
 	model, baseURL, apiKey := r.client.ResolveEndpoint(provider)
 	if apiKey == "" {
@@ -1357,7 +1365,7 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 					}
 				}
 
-				var currentAIText strings.Builder
+				var currentAIText, privateThought strings.Builder
 				mountedBox := false
 
 				chatReq := llm.ChatRequest{
@@ -1384,7 +1392,7 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 						r.hooks.OnAIMessageStart(agent.Name, agent.Color)
 						mountedBox = true
 					}
-					r.hooks.OnAIMessageDelta(agent.Name, currentAIText.String())
+					r.hooks.OnAIMessageDelta(agent.Name, secrets.RedactStream(currentAIText.String(), false))
 				}
 				emitText := func(delta string) {
 					if emotionsActive && streamFilter != nil {
@@ -1396,15 +1404,20 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 				var streamErr error
 				if provider.StreamingEnabled() {
 					resp, streamErr = r.client.Stream(ctx, chatReq, emitText, func(thought string) {
-						if r.hooks != nil && strings.TrimSpace(thought) != "" {
+						if secrets.HasSecrets() {
+							privateThought.WriteString(thought)
+						} else if r.hooks != nil && strings.TrimSpace(thought) != "" {
 							r.hooks.OnThought(agent.Name, thought)
 						}
 					})
+					if r.hooks != nil && privateThought.Len() != 0 {
+						r.hooks.OnThought(agent.Name, secrets.Redact(privateThought.String()))
+					}
 				} else {
 					resp, streamErr = r.client.Invoke(ctx, chatReq)
 					if streamErr == nil {
 						if r.hooks != nil && strings.TrimSpace(resp.Thought) != "" {
-							r.hooks.OnThought(agent.Name, resp.Thought)
+							r.hooks.OnThought(agent.Name, secrets.Redact(resp.Thought))
 						}
 						if resp.Content != "" {
 							emitText(resp.Content)
@@ -1418,11 +1431,15 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 					}
 					emitVisible(remVisible)
 				}
+				visibleText := secrets.Redact(currentAIText.String())
 				if mountedBox && r.hooks != nil {
+					if secrets.HasSecrets() {
+						r.hooks.OnAIMessageDelta(agent.Name, visibleText)
+					}
 					r.hooks.OnAIMessageEnd(agent.Name)
 				}
 				if err := ctx.Err(); err != nil {
-					fullAIResponse.WriteString(currentAIText.String())
+					fullAIResponse.WriteString(visibleText)
 					return err
 				}
 				if streamErr != nil {
@@ -1431,7 +1448,7 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 					}
 					return streamErr
 				}
-				fullAIResponse.WriteString(currentAIText.String())
+				fullAIResponse.WriteString(visibleText)
 				providerFailures = 0
 				if len(resp.ToolCalls) == 0 && strings.TrimSpace(currentAIText.String()) == "" {
 					return llm.ErrEmptyResponse
@@ -1443,7 +1460,7 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 				}
 				aiMsg := llm.Message{
 					Role:      llm.RoleAssistant,
-					Content:   respContent,
+					Content:   secrets.Redact(respContent),
 					ToolCalls: resp.ToolCalls,
 				}
 				activeMessages = append(activeMessages, aiMsg)
@@ -1456,7 +1473,7 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 
 				// Record & announce tool calls
 				for _, tc := range resp.ToolCalls {
-					parsedArgs := tc.ParsedArgs()
+					parsedArgs := secrets.RedactArguments(tc.ParsedArgs())
 					if tc.Function.Name != commonSkillsTool {
 						collectedCalls = append(collectedCalls, session.ToolCallRecord{
 							ID:           tc.ID,
@@ -1475,6 +1492,7 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 				for _, tc := range resp.ToolCalls {
 					tName := tc.Function.Name
 					parsedArgs, parseErr := tc.ParseArgsStrict()
+					parsedArgs = secrets.RedactArguments(parsedArgs)
 					if toolInput != nil {
 						toolInput(true)
 					}
@@ -1514,6 +1532,7 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 						return ctx.Err()
 					}
 
+					rawOut = secrets.Redact(rawOut)
 					toolMsg := llm.Message{
 						Role:       llm.RoleTool,
 						Name:       tName,

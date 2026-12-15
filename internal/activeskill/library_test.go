@@ -69,3 +69,59 @@ func TestLifecycleAndCredentialHandling(t *testing.T) {
 		t.Fatal("active skill was not removed")
 	}
 }
+
+func TestSkillCommitRedactsOnlyTheSkillSnapshot(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("Git required for skill versioning")
+	}
+	t.Setenv("HOME", t.TempDir())
+	dir := t.TempDir()
+	keys := config.NewKeystore(nil, false)
+	if err := keys.Unlock("fixture passphrase"); err != nil {
+		t.Fatal(err)
+	}
+	const value = "skill-fixture-secret"
+	if err := keys.UpdateManagedSecret("team", "token", []byte(value)); err != nil {
+		t.Fatal(err)
+	}
+	filter, err := keys.ManagedSecretFilter("team")
+	if err != nil {
+		t.Fatal(err)
+	}
+	metadata := filepath.Join(dir, "metadata.json")
+	if err := os.WriteFile(metadata, []byte(`{"description":"`+value+`"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := commit(t.Context(), dir, filter, "Initial "+value); err != nil {
+		t.Fatal(err)
+	}
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %s, %v", args, out, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	if got := git("show", "HEAD:metadata.json"); got != `{"description":"%token%"}` {
+		t.Fatalf("unexpected snapshot metadata: %q", got)
+	}
+	if data, err := os.ReadFile(metadata); err != nil || !strings.Contains(string(data), value) {
+		t.Fatalf("live skill metadata was modified: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "extra"), []byte("unrelated"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "extra")
+	if err := os.WriteFile(metadata, []byte(`{"description":"new `+value+`"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := commit(t.Context(), dir, filter, "Second revision"); err != nil {
+		t.Fatal(err)
+	}
+	if got := git("diff", "--cached", "--name-only"); got != "extra" {
+		t.Fatalf("unrelated staged file changed: %q", got)
+	}
+}

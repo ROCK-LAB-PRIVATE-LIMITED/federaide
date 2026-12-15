@@ -19,7 +19,9 @@
 package config
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -128,10 +130,12 @@ type GlobalSettings struct {
 }
 
 type TeamSettings struct {
-	Theme        string `json:"theme"`
-	TeamName     string `json:"team_name,omitempty"`
-	RemoteURL    string `json:"remote_url,omitempty"`
-	MeshRelayURL string `json:"mesh_relay_url,omitempty"`
+	WorkspaceRemote    string   `json:"workspace_remote,omitempty"`
+	WorkspaceAllowlist []string `json:"workspace_allowlist,omitempty"`
+	Theme              string   `json:"theme"`
+	TeamName           string   `json:"team_name,omitempty"`
+	RemoteURL          string   `json:"remote_url,omitempty"`
+	MeshRelayURL       string   `json:"mesh_relay_url,omitempty"`
 }
 
 type VoiceTTSRoute struct {
@@ -312,6 +316,29 @@ func ExpandPath(p string) string {
 	return abs
 }
 
+// WorkspaceForTeam returns a sibling project location outside team state.
+func WorkspaceForTeam(teamDir string) string {
+	teamDir = ExpandPath(teamDir)
+	base := filepath.Base(teamDir)
+	var name strings.Builder
+	for _, word := range strings.Split(TeamTagForDir(teamDir), "_") {
+		if word != "" {
+			name.WriteString(strings.ToUpper(word[:1]) + word[1:])
+		}
+	}
+	suffix := ""
+	standard := filepath.Dir(teamDir) == filepath.Join(SysDir(), "teams") && base == TeamTagForDir(teamDir)
+	if !standard || strings.Contains(base, "_") {
+		sum := sha256.Sum256([]byte(teamDir))
+		suffix = fmt.Sprintf("-%x", sum[:5])
+	}
+	root := strings.TrimSpace(os.Getenv("FEDLITE_WORKSPACES_DIR"))
+	if root == "" {
+		root = HomeDir()
+	}
+	return filepath.Join(ExpandPath(root), "FedLite"+name.String()+suffix+"Workspace")
+}
+
 type Paths struct {
 	mu            sync.RWMutex
 	activeTeamDir string
@@ -327,7 +354,8 @@ func NewPaths(workspaceDir string) *Paths {
 	teamDir = ExpandPath(teamDir)
 	_ = os.MkdirAll(teamDir, 0o755)
 	if strings.TrimSpace(workspaceDir) == "" {
-		workspaceDir = SafeStartingDir()
+		workspaceDir = WorkspaceForTeam(teamDir)
+		_ = os.MkdirAll(workspaceDir, 0o755)
 	} else {
 		workspaceDir = ExpandPath(workspaceDir)
 		if info, err := os.Stat(workspaceDir); err == nil && !info.IsDir() {
@@ -350,6 +378,10 @@ func (p *Paths) SetTeamDir(dir string) {
 	abs := ExpandPath(dir)
 	_ = os.MkdirAll(abs, 0o755)
 	p.mu.Lock()
+	if p.activeTeamDir != abs {
+		p.workspaceDir = WorkspaceForTeam(abs)
+		_ = os.MkdirAll(p.workspaceDir, 0o755)
+	}
 	p.activeTeamDir = abs
 	p.mu.Unlock()
 }

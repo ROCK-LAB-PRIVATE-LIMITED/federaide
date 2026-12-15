@@ -185,7 +185,10 @@ func (r Repository) Sync(ctx context.Context, ks *config.Keystore, action, expec
 			return err
 		}
 		id = strings.TrimSpace(id)
-		if err := remote([]string{"push"}, id+":refs/heads/"+branch); err != nil {
+		if err := CheckPush(ctx, r.Root, id, ks); err != nil {
+			return err
+		}
+		if err := remote([]string{"push", "--no-follow-tags", "--recurse-submodules=no"}, id+":refs/heads/"+branch); err != nil {
 			return err
 		}
 		return r.Do(ctx, "update-ref", "refs/remotes/origin/"+branch, id)

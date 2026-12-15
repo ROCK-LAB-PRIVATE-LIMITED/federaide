@@ -109,8 +109,13 @@ func (m *Model) openIDEGit() tea.Cmd {
 	if s.pending {
 		return nil
 	}
+	paths := m.orch.Paths
+	folder := s.gitFolder(paths.WorkspaceDir())
+	if gitrepo.ManagedWorkspaceContains(paths, folder) && paths.LoadTeamSettings().WorkspaceRemote == "" {
+		return m.showToast(toastWarn, uiText("workspace_git_disabled"))
+	}
 	ctx, cancel := context.WithCancel(s.ctx)
-	s.git = &ideGit{ctx: ctx, cancel: cancel, folder: s.gitFolder(m.orch.Paths.WorkspaceDir()), allChanges: true}
+	s.git = &ideGit{ctx: ctx, cancel: cancel, folder: folder, allChanges: true}
 	return s.git.refresh(0)
 }
 
@@ -344,15 +349,15 @@ func (m *Model) handleIDEGitForm(key tea.KeyMsg) tea.Cmd {
 	switch form.action {
 	case "commit":
 		g.form = nil
-		return g.mutate(func(ctx context.Context) error { return repo.Do(ctx, "commit", "-m", value) })
+		return g.mutate(func(ctx context.Context) error {
+			return repo.WithWorkspaceRules(m.orch.Paths).Commit(ctx, m.orch.Keystore, value, false)
+		})
 	case "amend":
 		g.form = nil
-		args := []string{"commit", "--amend", "--no-edit"}
-		if value != g.snapshot.LastSubject {
-			args = []string{"commit", "--amend", "-m", value}
-		}
 		return g.ask(uiText("ide_git_confirm_amend"), func() tea.Cmd {
-			return g.mutate(func(ctx context.Context) error { return repo.Do(ctx, args...) })
+			return g.mutate(func(ctx context.Context) error {
+				return repo.WithWorkspaceRules(m.orch.Paths).Commit(ctx, m.orch.Keystore, value, true)
+			})
 		})
 	case "branch":
 		g.form = nil
@@ -409,6 +414,9 @@ func (m *Model) handleIDEGitKey(key tea.KeyMsg) tea.Cmd {
 		return g.refresh(g.page)
 	}
 	if g.repo.Root == "" {
+		if key.String() == "i" && gitrepo.ManagedWorkspaceContains(m.orch.Paths, g.folder) {
+			return m.showToast(toastWarn, uiText("workspace_git_disabled"))
+		}
 		if key.String() == "i" && g.message == "" {
 			return g.ask(fmt.Sprintf(uiText("ide_git_confirm_init"), gitOneLine(g.folder)), func() tea.Cmd {
 				folder := g.folder
@@ -633,6 +641,9 @@ func (m *Model) handleGitRemoteKey(key tea.KeyMsg, rows int) tea.Cmd {
 		action = [...]string{"e", "f", "l", "p"}[g.cursor[g.tab]]
 	}
 	if action == "e" {
+		if gitrepo.ManagedWorkspaceContains(m.orch.Paths, repo.Root) {
+			return m.showToast(toastWarn, uiText("workspace_git_disabled"))
+		}
 		return g.command(func(ctx context.Context) ideGitResult {
 			settings, err := repo.RemoteSettings(ctx, ks)
 			return ideGitResult{settings: &settings, err: err}

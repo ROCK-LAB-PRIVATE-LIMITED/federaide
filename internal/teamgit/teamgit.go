@@ -30,6 +30,7 @@ import (
 
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/gitauth"
+	"github.com/rock-lab/fedlite/internal/gitrepo"
 	"github.com/rock-lab/fedlite/internal/i18n"
 	"github.com/rock-lab/fedlite/internal/store"
 )
@@ -82,7 +83,7 @@ nomem_sessions/**
 
 // InitTeamGitRepo prepares the local repository and reports whether an
 // existing repository is eligible for a background pull.
-func InitTeamGitRepo(teamDir string, db *store.DB) bool {
+func InitTeamGitRepo(teamDir string, ks *config.Keystore, db *store.DB) bool {
 	commitMu.Lock()
 	defer commitMu.Unlock()
 
@@ -102,7 +103,7 @@ func InitTeamGitRepo(teamDir string, db *store.DB) bool {
 		_ = db.FlushWAL()
 	}
 	runGit(teamDir, nil, "add", ".")
-	runGit(teamDir, nil, "-c", "user.name=FED-LITE", "-c", "user.email=harness@local", "commit", "-m", "Initial baseline state")
+	_ = gitrepo.CommitTeamState(context.Background(), teamDir, ks, "FED-LITE", "Initial baseline state")
 	return false
 }
 
@@ -255,8 +256,12 @@ func syncTeamRemote(ctx context.Context, paths *config.Paths, ks *config.Keystor
 		_ = db.FlushWAL()
 	}
 	if st, err := runGit(teamDir, nil, "status", "--porcelain"); err == nil && strings.TrimSpace(st) != "" && !hasUnmergedIndex(teamDir) {
-		_, _ = runGit(teamDir, nil, "add", ".")
-		_, _ = runGit(teamDir, nil, "-c", "user.name=FED-LITE", "-c", "user.email=harness@local", "commit", "-m", "Auto-commit before remote sync")
+		if _, err := runGit(teamDir, nil, "add", "."); err != nil {
+			return false, err.Error()
+		}
+		if err := gitrepo.CommitTeamState(ctx, teamDir, ks, "FED-LITE", "Auto-commit before remote sync"); err != nil {
+			return false, err.Error()
+		}
 	}
 
 	branch := "main"
@@ -282,11 +287,22 @@ func syncTeamRemote(ctx context.Context, paths *config.Paths, ks *config.Keystor
 	}
 	fetch := func() (string, error) { return runRemote([]string{"fetch"}, branch) }
 	push := func(force bool) (string, error) {
-		args := []string{"push"}
+		head, err := runGit(teamDir, nil, "rev-parse", "--verify", "HEAD")
+		if err != nil {
+			return "", err
+		}
+		head = strings.TrimSpace(head)
+		if err := gitrepo.CheckPush(ctx, teamDir, head, ks); err != nil {
+			if onAlert != nil {
+				onAlert(err.Error())
+			}
+			return "", err
+		}
+		args := []string{"push", "--no-follow-tags", "--recurse-submodules=no"}
 		if force {
 			args = append(args, "--force")
 		}
-		return runRemote(args, "HEAD:"+branch)
+		return runRemote(args, head+":refs/heads/"+branch)
 	}
 	merge := func() bool {
 		_, err := runGit(teamDir, nil, "-c", "user.name=FED-LITE", "-c", "user.email=harness@local", "merge", "--no-edit", "FETCH_HEAD")
@@ -363,7 +379,10 @@ func AutoCommitState(ctx context.Context, paths *config.Paths, ks *config.Keysto
 	if _, err := runGit(teamDir, nil, "add", "."); err != nil {
 		return
 	}
-	if _, err := runGit(teamDir, nil, "-c", "user.name=Fedlight", "-c", "user.email=harness@local", "commit", "-m", message); err != nil {
+	if err := gitrepo.CommitTeamState(context.Background(), teamDir, ks, "Fedlight", message); err != nil {
+		if onAlert != nil {
+			onAlert(err.Error())
+		}
 		return
 	}
 	_, _ = syncTeamRemote(ctx, paths, ks, db, "sync", teamDir, onAlert)
