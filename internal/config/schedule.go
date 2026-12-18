@@ -113,6 +113,10 @@ func (s Schedule) occurrenceInMonth(anchor time.Time, year int, month time.Month
 	return time.Date(year, month, min(anchor.Day(), lastDay), anchor.Hour(), anchor.Minute(), 0, 0, anchor.Location())
 }
 
+func ScheduleRepeatOptions() []string {
+	return []string{"once", "hourly", "daily", "weekly", "monthly", "annually"}
+}
+
 func (s Schedule) validate() error {
 	switch {
 	case s.ID == "":
@@ -130,9 +134,7 @@ func (s Schedule) validate() error {
 	if _, err := time.Parse("15:04", s.Time); err != nil {
 		return &ScheduleFieldError{Field: "time", Err: err}
 	}
-	switch s.Repeat {
-	case "once", "hourly", "daily", "weekly", "monthly", "annually":
-	default:
+	if !slices.Contains(ScheduleRepeatOptions(), s.Repeat) {
 		return errors.New("invalid schedule recurrence")
 	}
 	if s.Tools == nil {

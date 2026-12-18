@@ -216,18 +216,19 @@ func (h *Hooks) dispatchLoop() {
 	}
 }
 
-func (h *Hooks) send(msg tea.Msg) {
+func (h *Hooks) send(msg tea.Msg) bool {
 	if h.session != nil && !h.session.IsCurrent() {
-		return
+		return false
 	}
 	h.mu.Lock()
 	if h.closed {
 		h.mu.Unlock()
-		return
+		return false
 	}
 	h.queue = append(h.queue, h.wrap(msg))
 	h.mu.Unlock()
 	h.cond.Signal()
+	return true
 }
 
 func (h *Hooks) OnTurnStart(agentName string) {

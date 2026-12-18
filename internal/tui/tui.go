@@ -819,6 +819,17 @@ func (m *Model) flushFinalizedCmd() tea.Cmd {
 }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	// Proposals need a reply even if their originating chat became stale while
+	// the request was queued. Route them before ordinary scoped chat events.
+	if scoped, ok := msg.(sessionHookMsg); ok {
+		if proposal, ok := scoped.msg.(scheduleProposalMsg); ok {
+			if scoped.background || !scoped.session.IsCurrent() {
+				proposal.reply <- false
+				return m, nil
+			}
+			msg = proposal
+		}
+	}
 	switch event := msg.(type) {
 	case scheduleProposalMsg:
 		if event.ctx.Err() != nil || m.orch.Mode() == react.ModeFullAuto || m.overlay != overlayNone || m.mode != modeChat {

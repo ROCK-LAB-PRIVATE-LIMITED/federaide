@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -129,5 +130,80 @@ func TestScheduleEditorPromptAndTools(t *testing.T) {
 	press(tea.KeyEsc)
 	if p.draft == nil || p.edit != "" || p.err != "" {
 		t.Fatal("canceling authorization did not return to the same job draft")
+	}
+}
+
+func TestScopedScheduleProposalReturnsAfterPasswordSave(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	paths := config.NewPaths(dir)
+	keys := config.NewKeystore(paths, false)
+	if err := keys.Unlock("password"); err != nil {
+		t.Fatal(err)
+	}
+	sm := session.NewDetachedSession(paths, nil, nil, nil)
+	m := &Model{orch: &orchestrator.Orchestrator{Paths: paths, Sessions: sm, Keystore: keys}}
+	start := time.Now().Add(48 * time.Hour).Truncate(time.Minute)
+	proposal := scheduleProposalMsg{ctx: t.Context(), prompt: "Summarize notes", agent: "Rita",
+		start: start, repeat: "weekly", reply: make(chan bool, 1)}
+	m.Update(sessionHookMsg{session: sm.Scope(), msg: proposal})
+	panel := m.schedulePanel
+	if panel == nil || m.overlay != overlaySchedules || panel.draft.Repeat != "weekly" || !panel.draft.Automatic {
+		t.Fatal("foreground proposal did not open the prefilled schedule")
+	}
+	if items, err := keys.Schedules(paths.TeamDir()); err != nil || len(items) != 0 {
+		t.Fatal("proposal saved before authorization")
+	}
+	m.scheduleKey(tea.KeyMsg{Type: tea.KeyCtrlS})
+	panel.fields.SetValue("wrong password")
+	m.finishScheduleSave(m.finishScheduleField(panel)().(scheduleSavedMsg))
+	if m.schedulePanel != panel || len(proposal.reply) != 0 {
+		t.Fatal("bad password closed the proposal or released the caller")
+	}
+	panel.fields.SetValue("password")
+	m.finishScheduleSave(m.finishScheduleField(panel)().(scheduleSavedMsg))
+	select {
+	case approved := <-proposal.reply:
+		if !approved {
+			t.Fatal("valid save declined the proposal")
+		}
+	default:
+		t.Fatal("proposal waited for its due time after save")
+	}
+	if m.schedulePanel != nil || m.overlay != overlayNone {
+		t.Fatal("save did not return to the foreground chat")
+	}
+	early, err := keys.DueSchedules(paths.TeamDir(), start.Add(-time.Minute))
+	if err != nil || len(early) != 0 {
+		t.Fatal("schedule ran before its start time")
+	}
+	due, err := keys.DueSchedules(paths.TeamDir(), start)
+	if err != nil || len(due) != 1 || due[0].Schedule.Repeat != "weekly" || !due[0].Schedule.Automatic {
+		t.Fatalf("saved schedule was not eligible when due: %v, %v", due, err)
+	}
+}
+
+func TestScopedScheduleProposalDeclinesStaleOrBackgroundChats(t *testing.T) {
+	paths := config.NewPaths(t.TempDir())
+	sm := session.NewDetachedSession(paths, nil, nil, nil)
+	stale := sm.Scope()
+	sm.Invalidate()
+	m := &Model{}
+	for _, event := range []sessionHookMsg{
+		{session: stale},
+		{session: sm.Scope(), background: true},
+	} {
+		reply := make(chan bool, 1)
+		event.msg = scheduleProposalMsg{ctx: t.Context(), reply: reply}
+		m.Update(event)
+		select {
+		case accepted := <-reply:
+			if accepted {
+				t.Fatal("accepted a proposal from a stale or background chat")
+			}
+		default:
+			t.Fatal("dropped a proposal without replying")
+		}
 	}
 }

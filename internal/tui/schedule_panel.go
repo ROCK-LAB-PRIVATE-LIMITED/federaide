@@ -20,10 +20,10 @@ import (
 )
 
 type scheduleProposalMsg struct {
-	ctx           context.Context
-	prompt, agent string
-	start         time.Time
-	reply         chan bool
+	ctx                   context.Context
+	prompt, agent, repeat string
+	start                 time.Time
+	reply                 chan bool
 }
 
 type schedulePanel struct {
@@ -52,9 +52,11 @@ type scheduleSavedMsg struct {
 	err   error
 }
 
-func (h *Hooks) ProposeSchedule(ctx context.Context, agent, prompt string, start time.Time) bool {
+func (h *Hooks) ProposeSchedule(ctx context.Context, agent, prompt string, start time.Time, repeat string) bool {
 	reply := make(chan bool, 1)
-	h.send(scheduleProposalMsg{ctx: ctx, prompt: prompt, agent: agent, start: start, reply: reply})
+	if h.background || !h.send(scheduleProposalMsg{ctx: ctx, prompt: prompt, agent: agent, start: start, repeat: repeat, reply: reply}) {
+		return false
+	}
 	select {
 	case <-ctx.Done():
 		return false
@@ -106,6 +108,10 @@ func (m *Model) newSchedule(agent, prompt string) *config.Schedule {
 func (m *Model) openScheduleProposal(msg scheduleProposalMsg) tea.Cmd {
 	p := &schedulePanel{team: m.orch.Paths.TeamDir(), fields: textinput.New(), proposal: &msg,
 		draft: m.newSchedule(msg.agent, msg.prompt)}
+	p.draft.Automatic = true
+	if slices.Contains(config.ScheduleRepeatOptions(), msg.repeat) {
+		p.draft.Repeat = msg.repeat
+	}
 	if !msg.start.IsZero() {
 		p.draft.Date, p.draft.Time = msg.start.Format("2006-01-02"), msg.start.Format("15:04")
 	}
@@ -283,7 +289,7 @@ func (m *Model) rotateScheduleOption(p *schedulePanel, step int) bool {
 			}
 		}
 	case 6:
-		repeats := []string{"once", "hourly", "daily", "weekly", "monthly", "annually"}
+		repeats := config.ScheduleRepeatOptions()
 		s.Repeat = repeats[index(slices.Index(repeats, s.Repeat), len(repeats))]
 	case 7:
 		s.Active = !s.Active
@@ -349,6 +355,9 @@ func (m *Model) finishScheduleField(p *schedulePanel) tea.Cmd {
 			draft = *p.draft
 		}
 		return func() tea.Msg {
+			if m.orch.Paths.TeamDir() != p.team || p.proposal != nil && (p.proposal.ctx.Err() != nil || m.orch.Mode() == react.ModeFullAuto) {
+				return scheduleSavedMsg{p, context.Canceled}
+			}
 			var err error
 			if field == "schedule_password_unlock" || p.proposal != nil {
 				_, readErr := m.orch.Keystore.Schedules(p.team)
@@ -378,6 +387,10 @@ func (m *Model) finishScheduleSave(msg scheduleSavedMsg) tea.Cmd {
 		return nil
 	}
 	p.saving = false
+	if errors.Is(msg.err, context.Canceled) {
+		m.closeSchedulePanel(false)
+		return nil
+	}
 	if msg.err != nil {
 		if errors.Is(msg.err, config.ErrInvalidMasterPassword) {
 			p.err = uiText("schedule_password_wrong")
@@ -480,6 +493,9 @@ func (m *Model) renderSchedulePanel(w, h int) string {
 	}
 	detail := p.err
 	if detail == "" && p.draft != nil {
+		if p.proposal != nil {
+			detail = uiText("schedule_propose_review")
+		}
 		switch p.cursor {
 		case 8:
 			detail = uiText("schedule_automatic_help")
