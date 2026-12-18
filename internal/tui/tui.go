@@ -3311,7 +3311,7 @@ func (m *Model) renderBottomArea() string {
 		{"ctrl+o", uiText("shortcut_tools")},
 		{"ctrl+b", uiText("shortcut_ide")},
 		{"ctrl+e", uiText("shortcut_expand")},
-		{"ctrl+]", uiText("background_manager_title")},
+		{"ctrl+x", uiText("background_manager_title")},
 		{"ctrl+c", uiText("shortcut_copy")},
 		{"ctrl+k", uiText("shortcut_new")},
 		{"ctrl+l", uiText("shortcut_load")},

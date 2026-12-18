@@ -80,7 +80,7 @@ func (m *Model) backgroundManagerKey(key tea.KeyMsg) tea.Cmd {
 	}
 	cursor := min(m.backgroundManagerCursor, len(m.backgroundChats))
 	switch key.String() {
-	case "esc", "ctrl+]":
+	case "esc", "ctrl+x":
 		m.overlay = overlayNone
 	case "up", "k":
 		m.backgroundManagerCursor = max(0, cursor-1)
