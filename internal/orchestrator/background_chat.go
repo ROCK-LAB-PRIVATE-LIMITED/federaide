@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rock-lab/fedlite/internal/affect"
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/debuglog"
 	"github.com/rock-lab/fedlite/internal/react"
@@ -16,6 +17,14 @@ type backgroundChatObserver interface {
 	OpenBackgroundChat(*session.SessionManager, string, string, string, bool, func(string) bool) react.Hooks
 	StartBackgroundChat(*session.SessionManager)
 	CloseBackgroundChat(*session.SessionManager)
+}
+
+func emitVoiceReply(hooks react.Hooks, agent config.AgentConfig, text string, snapshot *affect.AffectSnapshot) {
+	if sink, ok := hooks.(interface {
+		OnVoiceReply(config.AgentConfig, string, *affect.AffectSnapshot)
+	}); ok && text != "" {
+		sink.OnVoiceReply(agent, text, snapshot)
+	}
 }
 
 // Called with chatLock held before the shared team storage changes.
@@ -160,5 +169,8 @@ func (o *Orchestrator) runBackgroundChat(ctx context.Context, previous <-chan st
 			return
 		}
 		sm.BroadcastMessage(agent.Name, result.FullAIResponse, true, result.ToolOutputs, result.ToolCalls, result.AffectSnapshot)
+		if runCtx.Err() == nil && sm.IsCurrent() {
+			emitVoiceReply(hooks, agent, strings.TrimSpace(result.FullAIResponse), result.AffectSnapshot)
+		}
 	}
 }

@@ -773,6 +773,10 @@ func (sm *SessionManager) IsCurrent() bool {
 	return sm.activation == nil || sm.activation == sm.active.Load()
 }
 
+func (sm *SessionManager) TeamDir() string {
+	return sm.paths.TeamDir()
+}
+
 // WhileCurrent serializes a session-specific side effect with chat changes.
 // fn must not call back into the session manager.
 func (sm *SessionManager) WhileCurrent(fn func() error) error {

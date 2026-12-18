@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -14,7 +15,53 @@ import (
 	"github.com/muesli/termenv"
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/fedvoice"
+	"github.com/rock-lab/fedlite/internal/orchestrator"
+	"github.com/rock-lab/fedlite/internal/session"
 )
+
+func TestOffscreenBackgroundSpeechSharesForegroundQueue(t *testing.T) {
+	previousPhoneMode := iphoneMode.Swap(false)
+	t.Cleanup(func() { iphoneMode.Store(previousPhoneMode) })
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	paths := config.NewPaths(dir)
+	keys := config.NewKeystore(paths, false)
+	if err := keys.Unlock("password"); err != nil {
+		t.Fatal(err)
+	}
+	agents := session.NewAgentManager(paths, keys)
+	enabled := true
+	for _, name := range []string{"Foreground", "Rita", "Mateo"} {
+		if err := agents.SaveAgent(config.AgentConfig{Name: name, FedVoiceTTS: &enabled}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	main := session.NewDetachedSession(paths, nil, agents, nil)
+	first := session.NewDetachedSession(paths.Snapshot(), nil, agents, nil).Scope()
+	second := session.NewDetachedSession(paths.Snapshot(), nil, agents, nil).Scope()
+	_, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	m := &Model{orch: &orchestrator.Orchestrator{Paths: paths, Agents: agents, Keystore: keys, Sessions: main},
+		sty: LoadTheme("kitt"), voice: voicePlayback{cancel: cancel, session: main.Scope(), team: paths.TeamDir(), agent: "Foreground"}}
+	m.openBackgroundChat(openBackgroundChatMsg{session: first, title: "First", agent: "Rita"})
+	m.openBackgroundChat(openBackgroundChatMsg{session: second, title: "Second", agent: "Mateo"})
+	m.Update(sessionHookMsg{session: first, background: true, msg: toolCallMsg{agent: "Rita", toolName: "search_web", args: map[string]any{"query": "sensitive argument"}}})
+	m.Update(sessionHookMsg{session: second, background: true, msg: toolCallMsg{agent: "Mateo", toolName: "read"}})
+	m.Update(sessionHookMsg{session: first, background: true, msg: voiceReplyMsg{agent: config.AgentConfig{Name: "Rita"}, text: "Done."}})
+	if len(m.voice.queue) != 3 || m.voice.agent != "Foreground" || m.activeBackgroundChat() != nil {
+		t.Fatal("offscreen speech did not queue behind foreground playback")
+	}
+	if text := m.voice.queue[0].text; !strings.Contains(text, "Rita") || strings.Contains(text, "sensitive argument") {
+		t.Fatalf("tool announcement lacked the speaker or exposed arguments: %q", text)
+	}
+	main.ClearAllContexts(false)
+	for _, want := range []*session.SessionManager{first, second, first} {
+		if item, ok := m.voice.takeNext(paths.TeamDir()); !ok || item.session != want {
+			t.Fatal("background playback order changed when the foreground session was replaced")
+		}
+	}
+}
 
 func TestVoiceServerInputInfersHTTPOnlyForLAN(t *testing.T) {
 	for _, test := range []struct{ input, want string }{

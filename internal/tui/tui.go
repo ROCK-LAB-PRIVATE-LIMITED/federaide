@@ -848,9 +848,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.voiceDraft = agentVoiceDraft{}
 		m.voicePreview = false
 	}
-	if m.voice.session != nil && !m.voice.session.IsCurrent() {
-		m.stopVoice()
-	}
+	m.cancelStaleVoice()
 	if m.mic.scope != nil && m.mic.agent != "" && m.mic.agent != m.orch.ActiveAgent().Name {
 		m.stopMic()
 		m.mic.paused = false
@@ -869,9 +867,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if event.background {
 			if chat := m.backgroundChatFor(event.session); chat != nil && !chat.done {
 				chat.receive(m.sty, event.msg)
+				voiceCmd := m.backgroundVoice(event.session, event.msg)
 				if m.iphoneBackgroundView().chat == chat {
-					return m, m.flushBackgroundUpdate(chat)
+					return m, tea.Batch(voiceCmd, m.flushBackgroundUpdate(chat))
 				}
+				return m, voiceCmd
 			}
 			return m, nil
 		}
@@ -929,9 +929,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.mic.scope != nil && (!m.mic.scope.IsCurrent() || m.mode != modeChat || m.overlay != overlayNone) {
 		m.stopMic()
 	}
-	if m.voice.session != nil && !m.voice.session.IsCurrent() {
-		m.stopVoice()
-	}
+	m.cancelStaleVoice()
 	if m.chatViewport != nil {
 		m.updateChatViewport(msg, previousCount, previousExpanded, previousTheme)
 	}
@@ -3313,7 +3311,7 @@ func (m *Model) renderBottomArea() string {
 		{"ctrl+o", uiText("shortcut_tools")},
 		{"ctrl+b", uiText("shortcut_ide")},
 		{"ctrl+e", uiText("shortcut_expand")},
-		{"ctrl+r", uiText("background_manager_title")},
+		{"ctrl+]", uiText("background_manager_title")},
 		{"ctrl+c", uiText("shortcut_copy")},
 		{"ctrl+k", uiText("shortcut_new")},
 		{"ctrl+l", uiText("shortcut_load")},

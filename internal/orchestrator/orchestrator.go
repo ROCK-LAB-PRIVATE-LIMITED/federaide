@@ -864,11 +864,7 @@ func (o *Orchestrator) runAgentTask(ctx context.Context, sm *session.SessionMana
 		if !sm.IsCurrent() {
 			return
 		}
-		if sink, ok := hooks.(interface {
-			OnVoiceReply(config.AgentConfig, string, *affect.AffectSnapshot)
-		}); ok && aiResp != "" {
-			sink.OnVoiceReply(agent, aiResp, res.AffectSnapshot)
-		}
+		emitVoiceReply(hooks, agent, aiResp, res.AffectSnapshot)
 		go o.triggerBackgroundNaming(ctx, sm, hooks, agent, prompt, aiResp)
 
 		o.turnLock.Lock()

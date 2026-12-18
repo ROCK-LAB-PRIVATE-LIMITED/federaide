@@ -80,7 +80,10 @@ func TestBackgroundManagerShowsQueueAndOpensRequestedSession(t *testing.T) {
 	m.openBackgroundChat(openBackgroundChatMsg{session: first, title: "Weekly report", agent: "Rita"})
 	m.openBackgroundChat(openBackgroundChatMsg{session: second, title: "Incoming request", agent: "Mateo", queued: true})
 	m.backgroundChats[0].receive(m.sty, confirmReqMsg{toolName: "scheduled_run"})
-	if _, ok := m.backgroundKey(tea.KeyMsg{Type: tea.KeyCtrlR}); !ok {
+	if _, ok := m.backgroundKey(tea.KeyMsg{Type: tea.KeyCtrlR}); ok {
+		t.Fatal("the session switcher intercepted the recording shortcut")
+	}
+	if _, ok := m.backgroundKey(tea.KeyMsg{Type: tea.KeyCtrlCloseBracket}); !ok {
 		t.Fatal("could not open the session list")
 	}
 	view := m.renderBackgroundManager(64, 18)
@@ -163,8 +166,8 @@ func TestBackgroundAlertOnlyShowsOutstandingSessions(t *testing.T) {
 	if m.activeBackgroundChat() != chat {
 		t.Fatal("Ctrl+N did not open the finished chat")
 	}
-	m.backgroundKey(tea.KeyMsg{Type: tea.KeyCtrlR})
+	m.backgroundKey(tea.KeyMsg{Type: tea.KeyCtrlCloseBracket})
 	if m.overlay != overlayBackground {
-		t.Fatal("Ctrl+R did not open the manager after the alert disappeared")
+		t.Fatal("Ctrl+] did not open the manager after the alert disappeared")
 	}
 }

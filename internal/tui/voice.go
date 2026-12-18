@@ -35,6 +35,9 @@ func (h *Hooks) OnVoiceReply(agent config.AgentConfig, text string, snapshot *af
 
 type voiceItem struct {
 	id, agent, text string
+	session         *session.SessionManager
+	team            string
+	background      bool
 	vocalize        *config.AgentConfig
 	affect          *affect.AffectSnapshot
 	reply           *AIMsgItem
@@ -43,6 +46,7 @@ type voiceItem struct {
 
 type voicePlayback struct {
 	session    *session.SessionManager
+	team       string
 	cancel     context.CancelFunc
 	generation uint64
 	agent      string
@@ -78,9 +82,18 @@ func (m *Model) queueVoice(id, agent, text string) tea.Cmd {
 }
 
 func (m *Model) enqueueVoice(id, agent, text string, vocalize *config.AgentConfig, snapshot *affect.AffectSnapshot) tea.Cmd {
+	return m.enqueueScopedVoice(m.orch.Sessions.Scope(), false, id, agent, text, vocalize, snapshot)
+}
+
+func (m *Model) enqueueScopedVoice(scope *session.SessionManager, background bool, id, agent, text string,
+	vocalize *config.AgentConfig, snapshot *affect.AffectSnapshot) tea.Cmd {
+	team := scope.TeamDir()
+	if !scope.IsCurrent() || team != m.orch.Paths.TeamDir() {
+		return nil
+	}
 	raw := m.orch.RedactChatText(text)
 	text = fedvoice.SpokenText(raw)
-	if text == "" || len(m.voice.queue) >= 8 {
+	if text == "" {
 		return nil
 	}
 	if id == "" {
@@ -90,16 +103,41 @@ func (m *Model) enqueueVoice(id, agent, text string, vocalize *config.AgentConfi
 	if agentConfig.VoiceProvider != elevenlabs.Provider && !voiceID.MatchString(id) {
 		return m.showToast(toastWarn, fmt.Sprintf(uiText("voice_agent_missing"), agent))
 	}
-	if m.voice.session == nil {
-		m.voice.session = m.orch.Sessions.Scope()
-	}
-	item := voiceItem{id: id, agent: agent, text: text, vocalize: vocalize, affect: snapshot}
+	item := voiceItem{id: id, agent: agent, text: text, vocalize: vocalize, affect: snapshot,
+		session: scope, team: team, background: background}
 	if agentConfig.VoiceTTSSentences {
 		item.paragraphs = newVoiceParagraphQueue()
 		item.paragraphs.push(fedvoice.SpeechParagraphs(raw, true), true)
 	}
 	m.voice.queue = append(m.voice.queue, item)
 	return m.nextVoicePlayback()
+}
+
+func (m *Model) backgroundVoice(scope *session.SessionManager, msg tea.Msg) tea.Cmd {
+	var name, text string
+	var snapshot *affect.AffectSnapshot
+	var reply bool
+	switch event := msg.(type) {
+	case toolCallMsg:
+		name, text = event.agent, fmt.Sprintf(uiText("background_tool_voice"), event.agent, PrettyToolName(event.toolName))
+	case voiceReplyMsg:
+		name, text, snapshot, reply = event.agent.Name, event.text, event.affect, true
+	default:
+		return nil
+	}
+	if m.orch == nil || scope == nil || iphoneMode.Load() || m.micTest || m.voicePreview || m.mic.phase == "hold" || m.mic.phase == "transcribing" ||
+		scope.TeamDir() != m.orch.Paths.TeamDir() {
+		return nil
+	}
+	agent, ok := m.orch.Agents.GetAgent(name)
+	if !ok || !agentVoiceEnabled(agent, config.LoadGlobalSettings()) {
+		return nil
+	}
+	var vocalize *config.AgentConfig
+	if reply {
+		vocalize = &agent
+	}
+	return m.enqueueScopedVoice(scope, true, agent.FedVoice, agent.Name, text, vocalize, snapshot)
 }
 
 func (m *Model) readback() tea.Cmd {
@@ -128,6 +166,14 @@ func (m *Model) stopVoice() {
 	m.voice = voicePlayback{generation: m.voice.generation + 1}
 }
 
+func (m *Model) cancelStaleVoice() {
+	if m.voice.cancel != nil && m.voice.session != nil &&
+		(!m.voice.session.IsCurrent() || m.voice.team != m.orch.Paths.TeamDir()) {
+		// Let the old playback report completion before starting the next item.
+		m.voice.cancel()
+	}
+}
+
 func (m *Model) setVoiceWaiting(waiting bool) {
 	m.voice.waiting = waiting
 	if item := m.voice.response; item != nil {
@@ -145,6 +191,9 @@ func (m *Model) voiceResponse(item voiceItem) *AIMsgItem {
 	if item.reply != nil {
 		return item.reply
 	}
+	if item.background {
+		return nil
+	}
 	for i := len(m.items) - 1; i >= 0; i-- {
 		msg, ok := m.items[i].(*AIMsgItem)
 		if ok && strings.EqualFold(msg.AgentName, item.agent) && fedvoice.SpokenText(msg.Content) == item.text {
@@ -158,14 +207,17 @@ func (m *Model) nextVoicePlayback() tea.Cmd {
 	if m.voice.cancel != nil || len(m.voice.queue) == 0 {
 		return nil
 	}
+	team := m.orch.Paths.TeamDir()
+	item, valid := m.voice.takeNext(team)
+	if !valid {
+		return nil
+	}
 	if m.mic.phase == "hotword" || m.mic.phase == "connecting" {
 		m.stopMic()
 	}
-	item := m.voice.queue[0]
-	m.voice.queue[0] = voiceItem{}
-	m.voice.queue = m.voice.queue[1:]
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 	m.voice.cancel = cancel
+	m.voice.session, m.voice.team = item.session, item.team
 	m.voice.agent = item.agent
 	m.voice.generation++
 	m.voice.response = m.voiceResponse(item)
@@ -179,8 +231,7 @@ func (m *Model) nextVoicePlayback() tea.Cmd {
 	m.setVoiceWaiting(true)
 	keys, generation, modelClient, pacer := m.orch.Keystore, m.voice.generation, m.orch.LLMClient, m.orch.Pacer
 	hooks := m.hooks
-	paths, agents, voiceSession := m.orch.Paths, m.orch.Agents, m.voice.session
-	team := paths.TeamDir()
+	paths, agents, voiceSession := m.orch.Paths.Snapshot(), m.orch.Agents, item.session
 	settings := config.LoadGlobalSettings()
 	guidance := settings.FedVoiceGuidance
 	if agent.VoiceTTSGuidance != nil {
@@ -246,6 +297,18 @@ func (m *Model) nextVoicePlayback() tea.Cmd {
 	}
 }
 
+func (v *voicePlayback) takeNext(team string) (voiceItem, bool) {
+	for len(v.queue) > 0 {
+		item := v.queue[0]
+		v.queue[0] = voiceItem{}
+		v.queue = v.queue[1:]
+		if item.team == team && item.session != nil && item.session.IsCurrent() {
+			return item, true
+		}
+	}
+	return voiceItem{}, false
+}
+
 func playElevenLabs(ctx context.Context, key string, agent config.AgentConfig, item voiceItem, guidance bool, waiting func(bool)) error {
 	client, err := elevenlabs.NewClientAt(key, agent.VoiceTTSEndpoint)
 	if err != nil {
@@ -284,6 +347,7 @@ func (m *Model) finishVoicePlayback(msg voicePlaybackDone) tea.Cmd {
 	}
 	m.setVoiceWaiting(false)
 	m.voice.response = nil
+	m.voice.session, m.voice.team = nil, ""
 	m.voice.color = ""
 	if msg.err != nil && !errors.Is(msg.err, context.Canceled) {
 		m.appendLog(uiText("voice"), fmt.Sprintf(uiText("voice_playback_failed"), msg.agent, msg.err))

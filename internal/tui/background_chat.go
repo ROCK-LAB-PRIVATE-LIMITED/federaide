@@ -264,7 +264,7 @@ func (m *Model) backgroundKey(key tea.KeyMsg) (tea.Cmd, bool) {
 	if !m.backgroundNavigationAllowed() || m.overlay != overlayNone {
 		return nil, false
 	}
-	if !key.Paste && !key.Alt && key.Type == tea.KeyCtrlR {
+	if !key.Paste && !key.Alt && key.Type == tea.KeyCtrlCloseBracket {
 		m.openBackgroundManager()
 		return nil, true
 	}

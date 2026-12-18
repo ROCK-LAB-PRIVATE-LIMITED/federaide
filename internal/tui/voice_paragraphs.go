@@ -100,10 +100,9 @@ func (m *Model) queueStreamParagraphs(reply *AIMsgItem, final bool) tea.Cmd {
 	if id == "" {
 		id = "shared/" + fedvoice.AgentVoiceID(agent.Name)
 	}
-	if m.voice.session == nil {
-		m.voice.session = m.orch.Sessions.Scope()
-	}
-	m.voice.queue = append(m.voice.queue, voiceItem{id: id, agent: agent.Name, reply: reply, paragraphs: q, text: pending[0], vocalize: &agent})
+	scope := m.orch.Sessions.Scope()
+	m.voice.queue = append(m.voice.queue, voiceItem{id: id, agent: agent.Name, reply: reply, paragraphs: q,
+		text: pending[0], vocalize: &agent, session: scope, team: scope.TeamDir()})
 	return m.nextVoicePlayback()
 }
 
