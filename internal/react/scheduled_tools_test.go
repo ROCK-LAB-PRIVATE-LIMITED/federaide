@@ -72,6 +72,72 @@ func TestScheduleRunsOnlyItsOwnGrantsRegardlessOfAgentPermissions(t *testing.T) 
 	}
 }
 
+func TestScheduledSubagentBorrowsScopedAndFixedGrants(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	workspace, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := config.NewPaths(workspace)
+	keys := config.NewKeystore(paths, false)
+	if err := keys.Unlock("password"); err != nil {
+		t.Fatal(err)
+	}
+	agents := session.NewAgentManager(paths, keys)
+	agent := config.AgentConfig{Name: "Rita", EnabledTools: []string{"run_terminal_command", "search_web"}}
+	if err := agents.SaveAgent(agent); err != nil {
+		t.Fatal(err)
+	}
+	notes := filepath.Join(workspace, "notes.txt")
+	if err := os.WriteFile(notes, []byte("assignment notes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	grant, err := ScheduledGrant(t.Context(), paths, nil, agent.Name, "fetch_url", `{"url":"https://example.org"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := config.Schedule{ID: "workers", Agent: agent.Name, Prompt: "Read notes", Workspace: workspace,
+		Date: "2026-12-18", Time: "09:00", Repeat: "once", Active: true,
+		Tools: []string{subagentToolName, "read", "fetch_url", "list_skills"}, ExternalTools: map[string]config.ScheduleToolGrant{"fetch_url": grant}}
+	if err := keys.SaveSchedule(paths.TeamDir(), "password", job); err != nil {
+		t.Fatal(err)
+	}
+	reg, err := (&Runner{paths: paths, keystore: keys, am: agents}).ForSchedule(job).scheduledRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := reg.Tool(subagentToolName); !ok {
+		t.Fatal("the scheduled job could not dispatch a worker")
+	}
+	worker := reg.subagentTools()
+	for _, name := range []string{subagentToolName, "run_terminal_command", "search_web"} {
+		if _, ok := worker.Tool(name); ok {
+			t.Fatalf("worker received an unapproved or recursive tool: %s", name)
+		}
+	}
+	if _, ok := worker.Tool("list_skills"); !ok {
+		t.Fatal("worker did not receive a tool explicitly granted to its job")
+	}
+	read, ok := worker.Tool("read")
+	if !ok || read.Execute(t.Context(), map[string]any{"path": "notes.txt"}) != "assignment notes" ||
+		read.Execute(t.Context(), map[string]any{"path": notes}) == "assignment notes" {
+		t.Fatal("worker file reads did not use the job's relative path restriction")
+	}
+	if fetch, ok := worker.Tool("fetch_url"); !ok || !strings.Contains(fetch.Execute(t.Context(), map[string]any{"url": "https://example.com"}), "approved arguments") {
+		t.Fatal("worker could replace a fixed URL grant")
+	}
+	job.Tools = []string{subagentToolName}
+	job.ExternalTools = nil
+	if err := keys.SaveSchedule(paths.TeamDir(), "password", job); err != nil {
+		t.Fatal(err)
+	}
+	if got := read.Execute(t.Context(), map[string]any{"path": "notes.txt"}); !strings.Contains(got, "permissions changed") {
+		t.Fatalf("worker retained a revoked read grant: %s", got)
+	}
+}
+
 func TestScheduledPDFRendersAndPublishesOnlyWithGrant(t *testing.T) {
 	folder, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

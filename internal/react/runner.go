@@ -82,10 +82,11 @@ type ToolEntry struct {
 }
 
 type ToolRegistry struct {
-	keystore *config.Keystore
-	team     string
-	entries  map[string]ToolEntry
-	llmDefs  []llm.ToolDefinition
+	keystore  *config.Keystore
+	team      string
+	entries   map[string]ToolEntry
+	llmDefs   []llm.ToolDefinition
+	scheduled bool
 }
 
 func (r *ToolRegistry) Tool(name string) (ToolEntry, bool) {
@@ -473,12 +474,12 @@ func BuildToolRegistry(
 				q, _ := args["query"].(string)
 				logForAgent("Searching memory for: " + q)
 				var queryAffect *affect.AffectSnapshot
-				if affect.IsAgentEmotionsEnabled(agent, sm.IsNoMemory()) {
+				if affect.IsAgentEmotionsEnabled(agent, sm.AffectDisabled()) {
 					var allAgents []config.AgentConfig
 					if am != nil {
 						allAgents = am.AllAgents()
 					}
-					queryAffect = affect.GetAffectSnapshot(paths, agent, "", sm.IsNoMemory(), sm.CurrentSessionID(), "", allAgents)
+					queryAffect = affect.GetAffectSnapshot(paths, agent, "", sm.AffectDisabled(), sm.CurrentSessionID(), "", allAgents)
 				}
 				return mem.SearchToolOutput(ctx, agent.Name, q, sm.CurrentSessionID(), queryAffect)
 			},
@@ -508,7 +509,7 @@ func BuildToolRegistry(
 	}
 
 	isNoMem := sm.IsNoMemory()
-	if affect.IsAgentEmotionsEnabled(agent, sm.IsNoMemory()) {
+	if affect.IsAgentEmotionsEnabled(agent, sm.AffectDisabled()) {
 		internalTools = append(internalTools, struct {
 			def llm.ToolDefinition
 			fn  func(ctx context.Context, args map[string]any) string
@@ -552,16 +553,15 @@ func BuildToolRegistry(
 					urg = u
 				}
 				if strings.EqualFold(strings.TrimSpace(ttype), "desire") {
-					return affect.ManageDesire(paths, agent, sm.IsNoMemory(), sm.CurrentSessionID(), act, cont, ld, urg, id, allAgents)
+					return affect.ManageDesire(paths, agent, sm.AffectDisabled(), sm.CurrentSessionID(), act, cont, ld, urg, id, allAgents)
 				}
-				return affect.ManageSentiment(paths, agent, sm.IsNoMemory(), sm.CurrentSessionID(), act, cat, tgt, subj, cont, id, allAgents)
+				return affect.ManageSentiment(paths, agent, sm.AffectDisabled(), sm.CurrentSessionID(), act, cat, tgt, subj, cont, id, allAgents)
 			},
 		})
 	}
 
 	noMemExcluded := map[string]bool{
 		"update_core_memory":       true,
-		"update_inner_life":        true,
 		"search_episodic_memory":   true,
 		"retrieve_episodic_memory": true,
 		"mark_quagmire":            true,
@@ -1149,6 +1149,7 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 	if !r.sm.IsCurrent() {
 		return RunResult{Aborted: true}, context.Canceled
 	}
+	agent = r.sm.AgentWithBackgroundState(agent)
 	secrets, err := r.keystore.ManagedSecretFilter(r.paths.TeamDir())
 	if err != nil {
 		return RunResult{}, err
@@ -1179,8 +1180,8 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 	} else {
 		reg = BuildToolRegistry(r.paths, r.keystore, r.client, r.pacer, r.mem, agent, mode, r.mcpMgr, r.db, r.sm, r.am, r.hooks, r.terminalRuntime)
 	}
-	isNoMem := r.sm.IsNoMemory()
-	emotionsActive := r.scheduled == nil && affect.IsAgentEmotionsEnabled(agent, isNoMem)
+	noAffect := r.sm.AffectDisabled()
+	emotionsActive := affect.IsAgentEmotionsEnabled(agent, noAffect)
 	var allAgents []config.AgentConfig
 	if r.am != nil {
 		allAgents = r.am.AllAgents()
@@ -1194,7 +1195,7 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 	}
 	if emotionsActive && !strings.Contains(overrideThreadID, "_rst_") {
 		_ = r.sm.WhileCurrent(func() error {
-			affect.OnTurnStart(r.paths, agent, incomingPrompt, isNoMem, r.sm.CurrentSessionID(), allAgents)
+			affect.OnTurnStart(r.paths, agent, incomingPrompt, noAffect, r.sm.CurrentSessionID(), allAgents)
 			return nil
 		})
 	}
@@ -1357,7 +1358,7 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 					}
 					participants = append(participants, "User")
 					participants = append(participants, r.sm.ActiveAgentNames()...)
-					if innerBlock := affect.BuildTurnInnerStateBlock(r.paths, agent, participants, incomingPrompt, isNoMem, r.sm.CurrentSessionID(), allAgents); innerBlock != "" {
+					if innerBlock := affect.BuildTurnInnerStateBlock(r.paths, agent, participants, incomingPrompt, noAffect, r.sm.CurrentSessionID(), allAgents); innerBlock != "" {
 						targetIdx := -1
 						fallbackIdx := -1
 						for pi := len(preprocessed) - 1; pi >= 0; pi-- {
@@ -1549,7 +1550,7 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 								return
 							}
 							if emotionsActive {
-								affect.ApplyTelemetryEvent(r.paths, agent, "user_confirm_approved", 1.0, true, isNoMem, r.sm.CurrentSessionID(), nil, "User", allAgents)
+								affect.ApplyTelemetryEvent(r.paths, agent, "user_confirm_approved", 1.0, true, noAffect, r.sm.CurrentSessionID(), nil, "User", allAgents)
 							}
 						}
 						rawOut = entry.Execute(ctx, parsedArgs)
@@ -1632,7 +1633,7 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 						default:
 							evName = "tool_success"
 						}
-						affect.ApplyTelemetryEvent(r.paths, agent, evName, 1.0, true, isNoMem, r.sm.CurrentSessionID(), nil, tgtEnt, allAgents)
+						affect.ApplyTelemetryEvent(r.paths, agent, evName, 1.0, true, noAffect, r.sm.CurrentSessionID(), nil, tgtEnt, allAgents)
 					}
 
 					if r.hooks != nil {
@@ -1794,8 +1795,8 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 			}
 		}
 		_ = r.sm.WhileCurrent(func() error {
-			affect.OnTurnComplete(r.paths, agent, turnAffectUpdates, isConsolidation, len(collectedOutputs) > 0, interlocutor, isNoMem, r.sm.CurrentSessionID(), allAgents)
-			affectSnap = affect.GetAffectSnapshot(r.paths, agent, lastThought, isNoMem, r.sm.CurrentSessionID(), interlocutor, allAgents)
+			affect.OnTurnComplete(r.paths, agent, turnAffectUpdates, isConsolidation, len(collectedOutputs) > 0, interlocutor, noAffect, r.sm.CurrentSessionID(), allAgents)
+			affectSnap = affect.GetAffectSnapshot(r.paths, agent, lastThought, noAffect, r.sm.CurrentSessionID(), interlocutor, allAgents)
 			return nil
 		})
 	}
@@ -1871,11 +1872,11 @@ func (r *Runner) healAndSaveAborted(agent config.AgentConfig, partialAI string, 
 		}
 	}
 	var abortSnap *affect.AffectSnapshot
-	isNoMem := r.sm.IsNoMemory()
-	if affect.IsAgentEmotionsEnabled(agent, isNoMem) {
+	noAffect := r.sm.AffectDisabled()
+	if affect.IsAgentEmotionsEnabled(agent, noAffect) {
 		_ = r.sm.WhileCurrent(func() error {
-			affect.OnTurnAbort(r.paths, agent, isNoMem, r.sm.CurrentSessionID(), allAgents)
-			abortSnap = affect.GetAffectSnapshot(r.paths, agent, "", isNoMem, r.sm.CurrentSessionID(), "", allAgents)
+			affect.OnTurnAbort(r.paths, agent, noAffect, r.sm.CurrentSessionID(), allAgents)
+			abortSnap = affect.GetAffectSnapshot(r.paths, agent, "", noAffect, r.sm.CurrentSessionID(), "", allAgents)
 			return nil
 		})
 	}

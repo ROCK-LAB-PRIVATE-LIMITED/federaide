@@ -9,6 +9,7 @@ import (
 	"github.com/rock-lab/fedlite/internal/affect"
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/debuglog"
+	"github.com/rock-lab/fedlite/internal/i18n"
 	"github.com/rock-lab/fedlite/internal/react"
 	"github.com/rock-lab/fedlite/internal/session"
 )
@@ -85,11 +86,13 @@ func (o *Orchestrator) runBackgroundChat(ctx context.Context, previous <-chan st
 	if ctx.Err() != nil {
 		return
 	}
-	sm := session.NewDetachedSession(paths, o.DB, o.Agents, o.Memory)
+	var state config.BackgroundStatePermissions
 	if job != nil {
-		sm.ClearAllContexts(true)
+		state = job.State
+	} else if policy, err := o.Keystore.IncomingDispatchPolicy(paths.TeamDir(), dispatchPeer); err == nil {
+		state = policy.State
 	}
-	sm = sm.Scope()
+	sm := session.NewBackgroundSession(paths, o.DB, o.Agents, o.Memory, state).Scope()
 
 	var lock sync.Mutex
 	var queued []string
@@ -146,6 +149,13 @@ func (o *Orchestrator) runBackgroundChat(ctx context.Context, previous <-chan st
 	}
 	if !approve(ctx, hooks) || ctx.Err() != nil {
 		return
+	}
+	if job == nil && state != (config.BackgroundStatePermissions{}) {
+		current, err := o.Keystore.IncomingDispatchPolicy(paths.TeamDir(), dispatchPeer)
+		if err != nil || current.State != state {
+			logTo(hooks, agent.Name, i18n.T("background_state_changed", "Background memory or affect permissions changed before the run started."))
+			return
+		}
 	}
 	runCtx := ctx
 	if job != nil {

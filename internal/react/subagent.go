@@ -27,6 +27,8 @@ var (
 
 func SetLowMemorySubagents(enabled bool) { lowMemorySubagents.Store(enabled) }
 
+const subagentToolName = "dispatch_subagent"
+
 func subagentDefinition() llm.ToolDefinition {
 	task := map[string]any{
 		"task_description": map[string]any{"type": "string", "description": "Assignment and expected deliverable."},
@@ -34,7 +36,7 @@ func subagentDefinition() llm.ToolDefinition {
 		"context":          map[string]any{"type": "string", "description": "Relevant background or paths."},
 	}
 	return llm.ToolDefinition{Type: "function", Function: llm.FunctionDefinition{
-		Name:        "dispatch_subagent",
+		Name:        subagentToolName,
 		Description: "Run one anonymous worker with task_description and stop_criteria, or dispatch independent workers in parallel with tasks. Inspect each report's stop-criteria assessment, process and evidence. Reject incomplete or unsupported reports. Continue an idle worker with worker_id and guidance. A report with context_limit_reached means the worker has retired. Dispatch a fresh task and include relevant findings if more work is needed. Worker IDs are available during your current turn.",
 		Parameters: map[string]any{"type": "object", "properties": map[string]any{
 			"task_description": task["task_description"], "stop_criteria": task["stop_criteria"], "context": task["context"],
@@ -133,6 +135,10 @@ func (g *subagentGroup) dispatch(ctx context.Context, args map[string]any, works
 	}
 	ids := make([]string, len(tasks))
 	workers := make([]*subagentWorker, len(tasks))
+	instructions := session.AttachmentInstructions
+	if parent.scheduled {
+		instructions = i18n.T("schedule_subagent_workspace", "Use the scheduled job's approved tools to access files. File paths passed to its file tools are relative to the job folder.")
+	}
 	for i, task := range tasks {
 		g.next++
 		id := fmt.Sprintf("worker-%d", g.next)
@@ -143,7 +149,7 @@ func (g *subagentGroup) dispatch(ctx context.Context, args map[string]any, works
 		owner := tools.TerminalOwnerFrom(ctx)
 		owner.Worker = fmt.Sprintf("terminal-worker-%d", workerTerminalSequence.Add(1))
 		w := &subagentWorker{owner: owner, busy: true, messages: []llm.Message{
-			{Role: llm.RoleSystem, Content: subagentInstructions + " " + session.AttachmentInstructions + " Workspace: " + workspace},
+			{Role: llm.RoleSystem, Content: subagentInstructions + " " + instructions + " Workspace: " + workspace},
 			{Role: llm.RoleUser, Content: prompt},
 		}}
 		g.workers[id], ids[i], workers[i] = w, id, w
@@ -218,14 +224,20 @@ func (parent *ToolRegistry) subagentTools() *ToolRegistry {
 	reg := &ToolRegistry{entries: make(map[string]ToolEntry)}
 	for _, def := range parent.llmDefs {
 		name := def.Function.Name
-		switch name {
-		case "read", "save_file", "edit_file", "renderpdf", "search_web", "fetch_url", "run_terminal_command", foregroundResumeTool, backgroundJobTool, backgroundResumeTool:
-		default:
-			if !strings.HasPrefix(name, config.MCPToolPrefix) {
-				continue
+		entry, ok := parent.Tool(name)
+		if !ok || !entry.BoundToLLM || name == subagentToolName {
+			continue
+		}
+		if !parent.scheduled {
+			switch name {
+			case "read", "save_file", "edit_file", "renderpdf", "search_web", "fetch_url", "run_terminal_command", foregroundResumeTool, backgroundJobTool, backgroundResumeTool:
+			default:
+				if !strings.HasPrefix(name, config.MCPToolPrefix) {
+					continue
+				}
 			}
 		}
-		reg.entries[name] = parent.entries[name]
+		reg.entries[name] = entry
 		reg.llmDefs = append(reg.llmDefs, def)
 	}
 	return reg
@@ -288,7 +300,10 @@ func runSubagent(ctx context.Context, worker *subagentWorker, id, workspace stri
 		if key == "" {
 			return fail("No API key configured for subagent execution.")
 		}
-		req.Messages = client.PreprocessMessages(ctx, worker.messages, agent.IsCapableVision, workspace)
+		req.Messages = worker.messages
+		if !parent.scheduled {
+			req.Messages = client.PreprocessMessages(ctx, worker.messages, agent.IsCapableVision, workspace)
+		}
 		promptTokens := budget.promptTokens(req.Messages, schemaTokens)
 		// Preserve room both for the next model response and for a final report.
 		req.MaxOutputTokens = workLimit - max(promptTokens, used)
@@ -363,7 +378,7 @@ func runSubagent(ctx context.Context, worker *subagentWorker, id, workspace stri
 						output = secrets.Redact(entry.Execute(ctx, arguments))
 					}()
 					worker.toolCalls++
-					if budget.textTokens(output) < remaining {
+					if !parent.scheduled && budget.textTokens(output) < remaining {
 						output, _ = compress.ApplyMinicompressIfNeeded(ctx, client, pacer, name, arguments, output, agent, log)
 					}
 				}

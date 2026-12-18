@@ -249,9 +249,9 @@ func (m *Model) selectScheduleField(p *schedulePanel) tea.Cmd {
 		return p.editField("schedule_date", s.Date)
 	case 5:
 		return p.editField("schedule_time", s.Time)
-	case 9:
+	case 11:
 		return p.editField("schedule_password_save", "")
-	case 10:
+	case 12:
 		if p.proposal == nil {
 			return p.editField("schedule_password_delete", "")
 		}
@@ -289,6 +289,10 @@ func (m *Model) rotateScheduleOption(p *schedulePanel, step int) bool {
 		s.Active = !s.Active
 	case 8:
 		s.Automatic = !s.Automatic
+	case 9:
+		s.State.Memory = !s.State.Memory
+	case 10:
+		s.State.Affect = !s.State.Affect
 	default:
 		return false
 	}
@@ -432,6 +436,8 @@ func scheduleDraftRows(s *config.Schedule, proposal bool) []string {
 		uiText("schedule_repeat") + "  ‹ " + uiText("schedule_repeat_"+s.Repeat) + " ›",
 		mark(s.Active) + " " + uiText("schedule_enabled"),
 		mark(s.Automatic) + " " + uiText("schedule_automatic"),
+		mark(s.State.Memory) + " " + uiText("background_memory_permission"),
+		mark(s.State.Affect) + " " + uiText("background_affect_permission"),
 		uiText("schedule_save"),
 	}
 	if !proposal {
@@ -473,8 +479,15 @@ func (m *Model) renderSchedulePanel(w, h int) string {
 			uiText("schedule_field_controls"), w, h)
 	}
 	detail := p.err
-	if detail == "" && p.draft != nil && p.cursor == 8 {
-		detail = uiText("schedule_automatic_help")
+	if detail == "" && p.draft != nil {
+		switch p.cursor {
+		case 8:
+			detail = uiText("schedule_automatic_help")
+		case 9:
+			detail = uiText("background_memory_help")
+		case 10:
+			detail = uiText("background_affect_help")
+		}
 	}
 	return m.renderOverlayModal(uiText("schedule_title"), detail, rows, p.cursor, footer, w, h)
 }

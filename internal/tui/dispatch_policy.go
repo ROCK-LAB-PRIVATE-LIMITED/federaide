@@ -18,6 +18,7 @@ type dispatchPolicyPanel struct {
 	peer, fingerprint string
 	tools             []string
 	allowed           []string
+	state             config.BackgroundStatePermissions
 	cursor            int
 	input             textinput.Model
 	password          string
@@ -30,7 +31,7 @@ type dispatchPolicyResult struct {
 	action      string
 	peers       []string
 	fingerprint string
-	allowed     []string
+	policy      config.IncomingDispatchPolicy
 	err         error
 }
 
@@ -52,7 +53,7 @@ func (m *Model) loadDispatchPolicy(p *dispatchPolicyPanel, password string, unlo
 			err = keys.Unlock(password)
 		}
 		if err == nil {
-			result.allowed, err = keys.IncomingDispatchTools(paths.TeamDir(), fingerprint)
+			result.policy, err = keys.IncomingDispatchPolicy(paths.TeamDir(), fingerprint)
 		}
 		result.err = err
 		if err == nil {
@@ -117,7 +118,7 @@ func (m *Model) finishDispatchPolicy(result dispatchPolicyResult) tea.Cmd {
 	case "peers":
 		p.peers = result.peers
 	case "load":
-		p.fingerprint, p.allowed = result.fingerprint, result.allowed
+		p.fingerprint, p.allowed, p.state = result.fingerprint, result.policy.Tools, result.policy.State
 		p.tools = m.dispatchToolNames(p.paths.TeamDir(), p.allowed)
 	case "save":
 		p.peer, p.fingerprint = "", ""
@@ -160,14 +161,14 @@ func (m *Model) dispatchPolicyKey(key tea.KeyMsg) tea.Cmd {
 			}
 			p.busy = true
 			keys, paths, peer, expected := m.orch.Keystore, p.paths, p.peer, p.fingerprint
-			allowed := slices.Clone(p.allowed)
+			policy := config.IncomingDispatchPolicy{Tools: slices.Clone(p.allowed), State: p.state}
 			return func() tea.Msg {
 				fingerprint, err := mesh.ScheduledDispatchFingerprint(paths, peer)
 				if err == nil && fingerprint != expected {
 					err = errors.New(uiText("dispatch_policy_peer_changed"))
 				}
 				if err == nil {
-					err = keys.SaveIncomingDispatchTools(paths.TeamDir(), expected, password, allowed)
+					err = keys.SaveIncomingDispatchPolicy(paths.TeamDir(), expected, password, policy)
 				}
 				return dispatchPolicyResult{panel: p, action: "save", err: err}
 			}
@@ -179,24 +180,32 @@ func (m *Model) dispatchPolicyKey(key tea.KeyMsg) tea.Cmd {
 	if key.Paste {
 		return nil
 	}
-	items := p.peers
+	count := len(p.peers)
 	if p.peer != "" {
-		items = p.tools
+		count = len(p.tools) + 2
 	}
-	if len(items) == 0 {
+	if count == 0 {
 		return nil
 	}
 	switch key.String() {
 	case "up", "k":
 		p.cursor = max(0, p.cursor-1)
 	case "down", "j":
-		p.cursor = min(len(items)-1, p.cursor+1)
+		p.cursor = min(count-1, p.cursor+1)
 	case "enter", " ":
-		selected := items[p.cursor]
 		if p.peer == "" {
-			p.peer, p.err, p.cursor = selected, "", 0
+			p.peer, p.err, p.cursor = p.peers[p.cursor], "", 0
 			return m.loadDispatchPolicy(p, "", false)
 		}
+		switch p.cursor {
+		case 0:
+			p.state.Memory = !p.state.Memory
+			return nil
+		case 1:
+			p.state.Affect = !p.state.Affect
+			return nil
+		}
+		selected := p.tools[p.cursor-2]
 		if i := slices.Index(p.allowed, selected); i >= 0 {
 			p.allowed = slices.Delete(p.allowed, i, i+1)
 		} else {
@@ -224,13 +233,16 @@ func (m *Model) renderDispatchPolicy(w, h int) string {
 		subtitle = uiText("dispatch_policy_loading")
 	} else if p.peer != "" {
 		subtitle, controls = cleanMCPText(p.peer), uiText("dispatch_policy_tools_keys")
-		rows = make([]string, 0, len(p.tools))
-		for _, name := range p.tools {
-			mark := "[ ]"
-			if slices.Contains(p.allowed, name) {
-				mark = "[x]"
+		rows = make([]string, 0, len(p.tools)+2)
+		check := func(set bool, name string) string {
+			if set {
+				return "[x] " + name
 			}
-			rows = append(rows, mark+" "+cleanMCPText(name))
+			return "[ ] " + name
+		}
+		rows = append(rows, check(p.state.Memory, uiText("background_memory_permission")), check(p.state.Affect, uiText("background_affect_permission")))
+		for _, name := range p.tools {
+			rows = append(rows, check(slices.Contains(p.allowed, name), cleanMCPText(name)))
 		}
 	}
 	if p.err != "" {

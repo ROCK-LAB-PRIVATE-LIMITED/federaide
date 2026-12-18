@@ -35,6 +35,7 @@ type backgroundChat struct {
 	send          func(string) bool
 	items         []ChatItem
 	activeAI      *AIMsgItem
+	subagents     map[uint64]react.SubagentProgress
 	queued        bool
 	expanded      bool
 	input         textarea.Model
@@ -165,6 +166,7 @@ func (c *backgroundChat) finishReply() {
 
 func (c *backgroundChat) finish() {
 	c.done, c.request = true, nil
+	c.subagents = nil
 	c.input, c.requestInput, c.secretInput = textarea.Model{}, textarea.Model{}, textinput.Model{}
 	c.finishReply()
 	for _, item := range c.items {
@@ -211,6 +213,15 @@ func (c *backgroundChat) receive(sty Styles, msg tea.Msg) {
 		c.finishTool(sty, event.agent, event.color, event.toolName, event.summary, toolResultStatus(event.toolName, event.summary))
 	case toolErrorMsg:
 		c.finishTool(sty, event.agent, event.color, event.toolName, event.errMsg, ToolStatusError)
+	case react.SubagentProgress:
+		if event.Phase == react.SubagentDone {
+			delete(c.subagents, event.ID)
+		} else {
+			if c.subagents == nil {
+				c.subagents = make(map[uint64]react.SubagentProgress)
+			}
+			c.subagents[event.ID] = event
+		}
 	case confirmReqMsg, clarifyReqMsg, dispatchReqMsg, termInputReqMsg:
 		c.request = event
 		c.clarifyCursor = 0
@@ -441,6 +452,11 @@ func (m *Model) renderBackgroundChat(chat *backgroundChat) string {
 	bottom := []string{TruncateANSI(uiText("background_chat_controls"), w, "…")}
 	if iphoneMode.Load() {
 		bottom = wrapPlainLine(uiText("background_chat_controls"), w)
+	}
+	if len(chat.subagents) > 0 {
+		line := m.renderBanner("background-subagents", m.sty.DialogTitle.Render(uiText("subagent_activity_title")),
+			formatSubagentProgress(chat.subagents), w, false)
+		bottom = append([]string{line}, bottom...)
 	}
 	switch req := chat.request.(type) {
 	case confirmReqMsg:

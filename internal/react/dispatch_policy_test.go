@@ -34,7 +34,7 @@ func TestIncomingDispatchRestrictsBothPublishedAndCallableTools(t *testing.T) {
 	if len(reg.llmDefs) != 0 || len(reg.entries) != 0 {
 		t.Fatal("a team without a policy could call tools")
 	}
-	if err := keys.SaveIncomingDispatchTools(paths.TeamDir(), peer, "password", []string{"read", "update_core_memory"}); err != nil {
+	if err := keys.SaveIncomingDispatchPolicy(paths.TeamDir(), peer, "password", config.IncomingDispatchPolicy{Tools: []string{"read", "update_core_memory"}}); err != nil {
 		t.Fatal(err)
 	}
 	reg = registry()
@@ -54,7 +54,7 @@ func TestIncomingDispatchRestrictsBothPublishedAndCallableTools(t *testing.T) {
 	if got := entry.Execute(t.Context(), nil); got != "ran" {
 		t.Fatalf("approved dispatch tool did not run: %s", got)
 	}
-	if err := keys.SaveIncomingDispatchTools(paths.TeamDir(), peer, "password", nil); err != nil {
+	if err := keys.SaveIncomingDispatchPolicy(paths.TeamDir(), peer, "password", config.IncomingDispatchPolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	if got := entry.Execute(t.Context(), nil); got == "ran" {

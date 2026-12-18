@@ -41,6 +41,17 @@ func TestScheduleSaveIdentifiesInvalidField(t *testing.T) {
 	}
 }
 
+func TestScheduleStatePermissionsArePartOfApprovedDefinition(t *testing.T) {
+	schedule := Schedule{Tools: []string{}}
+	for _, state := range []BackgroundStatePermissions{{Memory: true}, {Affect: true}, {Memory: true, Affect: true}} {
+		updated := schedule
+		updated.State = state
+		if updated.SameDefinition(schedule) {
+			t.Fatalf("state change %+v did not change the approved definition", state)
+		}
+	}
+}
+
 func TestOneTimeScheduleExpiresOnlyAfterConsumption(t *testing.T) {
 	dir := t.TempDir()
 	k := &Keystore{fallbackPath: filepath.Join(dir, "keystore.enc.json")}

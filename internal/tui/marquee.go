@@ -318,14 +318,18 @@ func (m *Model) appendActivity(lines []string, width, rows int) []string {
 }
 
 func (m *Model) renderSubagentProgress(width int) string {
-	ids := make([]uint64, 0, len(m.subagents))
-	for id := range m.subagents {
+	return m.renderBanner("subagents", m.sty.DialogTitle.Render(uiText("subagent_activity_title")), formatSubagentProgress(m.subagents), width, false)
+}
+
+func formatSubagentProgress(progress map[uint64]react.SubagentProgress) string {
+	ids := make([]uint64, 0, len(progress))
+	for id := range progress {
 		ids = append(ids, id)
 	}
 	slices.Sort(ids)
 	workers := make([]string, 0, len(ids))
 	for _, id := range ids {
-		event := m.subagents[id]
+		event := progress[id]
 		phase := uiText("subagent_activity_thinking")
 		switch event.Phase {
 		case react.SubagentQueued:
@@ -338,7 +342,7 @@ func (m *Model) renderSubagentProgress(width int) string {
 		worker := oneLine(safeChatText(event.Agent)) + "/" + event.WorkerID
 		workers = append(workers, fmt.Sprintf(uiText("subagent_activity_worker"), worker, event.RemainingPct, phase))
 	}
-	return m.renderBanner("subagents", m.sty.DialogTitle.Render(uiText("subagent_activity_title")), strings.Join(workers, " · "), width, false)
+	return strings.Join(workers, " · ")
 }
 
 func (m *Model) renderAgentStatus(width int) []string {

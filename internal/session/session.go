@@ -543,6 +543,10 @@ func (am *AgentManager) SaveTranslatedBackstories(cache map[string]BackstoryCach
 }
 
 func BuildFullSystemPrompt(paths *config.Paths, host config.AgentConfig, allAgents []config.AgentConfig, cache map[string]BackstoryCacheEntry, isNoMemory bool) string {
+	return buildSystemPrompt(paths, host, allAgents, cache, isNoMemory, isNoMemory)
+}
+
+func buildSystemPrompt(paths *config.Paths, host config.AgentConfig, allAgents []config.AgentConfig, cache map[string]BackstoryCacheEntry, noMemory, noAffect bool) string {
 	dateStr := time.Now().Format("Monday, January 02, 2006")
 	var teamInfo strings.Builder
 	for _, a := range allAgents {
@@ -594,8 +598,8 @@ func BuildFullSystemPrompt(paths *config.Paths, host config.AgentConfig, allAgen
 			host.Backstory, genderDesc, genderDesc, body)
 	}
 
-	prompt += memory.FormatPromptSections(paths, host.Name, isNoMemory)
-	prompt += affect.GetSystemPromptSection(paths, host, isNoMemory)
+	prompt += memory.FormatPromptSections(paths, host.Name, noMemory)
+	prompt += affect.GetSystemPromptSection(paths, host, noAffect)
 
 	wsRoot := paths.WorkspaceDir()
 	if entries, err := os.ReadDir(wsRoot); err == nil {
@@ -731,13 +735,14 @@ func nextSessionID(prefix string) string {
 }
 
 type sessionState struct {
-	active         atomic.Pointer[sessionActivation]
-	mu             sync.Mutex
-	paths          *config.Paths
-	db             *store.DB
-	agentMgr       *AgentManager
-	mem            *memory.Engine
-	activeSessions map[string][]HistoryMessage
+	active          atomic.Pointer[sessionActivation]
+	mu              sync.Mutex
+	paths           *config.Paths
+	db              *store.DB
+	agentMgr        *AgentManager
+	mem             *memory.Engine
+	activeSessions  map[string][]HistoryMessage
+	backgroundState *config.BackgroundStatePermissions
 }
 
 func NewSessionManager(paths *config.Paths, db *store.DB, am *AgentManager, mem *memory.Engine) *SessionManager {
@@ -759,6 +764,15 @@ func NewDetachedSession(paths *config.Paths, db *store.DB, am *AgentManager, mem
 		activeSessions: map[string][]HistoryMessage{},
 	}}
 	sm.active.Store(&sessionActivation{id: nextSessionID("sess")})
+	return sm
+}
+
+func NewBackgroundSession(paths *config.Paths, db *store.DB, am *AgentManager, mem *memory.Engine, state config.BackgroundStatePermissions) *SessionManager {
+	sm := NewDetachedSession(paths, db, am, mem)
+	sm.backgroundState = &state
+	if !state.Memory {
+		sm.ClearAllContexts(true)
+	}
 	return sm
 }
 
@@ -814,6 +828,20 @@ func (sm *SessionManager) IsNoMemory() bool {
 	return strings.HasPrefix(sm.CurrentSessionID(), "sess_nomem_")
 }
 
+func (sm *SessionManager) AffectDisabled() bool {
+	if sm.backgroundState != nil {
+		return !sm.backgroundState.Affect
+	}
+	return sm.IsNoMemory()
+}
+
+func (sm *SessionManager) AgentWithBackgroundState(agent config.AgentConfig) config.AgentConfig {
+	if sm.backgroundState != nil {
+		agent.EnableEmotions = sm.backgroundState.Affect
+	}
+	return agent
+}
+
 func (sm *SessionManager) ActiveAgentNames() []string {
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
@@ -867,6 +895,9 @@ func (sm *SessionManager) AppendTargetedUserMessage(agentName, text string) {
 	sm.activeSessions[agentName] = append(history, HistoryMessage{
 		Role: "human", Content: StampUserPrompt(text, time.Now()), Targeted: true, PromptID: rand.Text(),
 	})
+	if sm.backgroundState != nil && sm.backgroundState.Memory && sm.mem != nil {
+		go sm.mem.IndexMessage(agentName, sm.CurrentSessionID(), len(history), text, "", nil)
+	}
 	sm.saveSessionLocked(agentName)
 }
 
@@ -946,7 +977,7 @@ func (sm *SessionManager) InitAgentSession(agent config.AgentConfig, allAgents [
 		return
 	}
 	cache := sm.agentMgr.LoadTranslatedBackstories()
-	sysPrompt := BuildFullSystemPrompt(sm.paths, agent, allAgents, cache, strings.HasPrefix(sm.CurrentSessionID(), "sess_nomem_"))
+	sysPrompt := buildSystemPrompt(sm.paths, sm.AgentWithBackgroundState(agent), allAgents, cache, sm.IsNoMemory(), sm.AffectDisabled())
 	sm.activeSessions[agent.Name] = []HistoryMessage{
 		{Role: "system", Content: sysPrompt},
 	}
@@ -963,7 +994,7 @@ func (sm *SessionManager) JoinConversation(fromAgentName string, toAgent config.
 	if _, exists := sm.activeSessions[toAgent.Name]; !exists {
 		cache := sm.agentMgr.LoadTranslatedBackstories()
 		sm.activeSessions[toAgent.Name] = []HistoryMessage{
-			{Role: "system", Content: BuildFullSystemPrompt(sm.paths, toAgent, allAgents, cache, strings.HasPrefix(sm.CurrentSessionID(), "sess_nomem_"))},
+			{Role: "system", Content: buildSystemPrompt(sm.paths, sm.AgentWithBackgroundState(toAgent), allAgents, cache, sm.IsNoMemory(), sm.AffectDisabled())},
 		}
 	}
 	if fromAgentName == toAgent.Name {
@@ -988,7 +1019,7 @@ func (sm *SessionManager) JoinConversation(fromAgentName string, toAgent config.
 
 func (sm *SessionManager) syncHistoryDelta(srcName string, srcHist []HistoryMessage, dstAgent config.AgentConfig, dstHist []HistoryMessage) []HistoryMessage {
 	dstName := dstAgent.Name
-	isNoMem := strings.HasPrefix(sm.CurrentSessionID(), "sess_nomem_")
+	noAffect := sm.AffectDisabled()
 	existing := make(map[string]bool, len(dstHist))
 	existingSigs := map[string]bool{}
 	for _, m := range dstHist {
@@ -1027,7 +1058,7 @@ func (sm *SessionManager) syncHistoryDelta(srcName string, srcHist []HistoryMess
 			continue
 		}
 		if msg.Role == "ai" {
-			intercomContent := affect.FormatIntercomTag(srcName, dstAgent, msg.Content, msg.AffectSnapshot, isNoMem)
+			intercomContent := affect.FormatIntercomTag(srcName, sm.AgentWithBackgroundState(dstAgent), msg.Content, msg.AffectSnapshot, noAffect)
 			sigKey := srcName + "\x00" + strings.TrimSpace(msg.Content)
 			if !existing[intercomContent] && !existingSigs[sigKey] {
 				existingSigs[sigKey] = true
@@ -1087,9 +1118,9 @@ func (sm *SessionManager) BroadcastMessage(senderName, content string, isAI bool
 	}
 	defer func() {
 		sessID := sm.CurrentSessionID()
-		isNoMem := strings.HasPrefix(sessID, "sess_nomem_")
+		noAffect := sm.AffectDisabled()
 		sm.mu.Unlock()
-		if isAI && !isNoMem {
+		if isAI && !noAffect {
 			for _, peer := range notifyPeers {
 				affect.NotifyIntercomReceived(sm.paths, peer, affectSnapshot, senderName, false, sessID, allAgents)
 			}
@@ -1131,7 +1162,7 @@ func (sm *SessionManager) BroadcastMessage(senderName, content string, isAI bool
 		}
 	}
 
-	isNoMem := strings.HasPrefix(sm.CurrentSessionID(), "sess_nomem_")
+	isNoMem, noAffect := sm.IsNoMemory(), sm.AffectDisabled()
 	sessIDCopy := sm.CurrentSessionID()
 	for agentName, hist := range sm.activeSessions {
 		msgIdx := len(hist)
@@ -1152,9 +1183,10 @@ func (sm *SessionManager) BroadcastMessage(senderName, content string, isAI bool
 				if !ok {
 					peerAgent = config.DefaultAgentConfig(agentName)
 				}
-				intercomContent := affect.FormatIntercomTag(senderName, peerAgent, content, affectSnapshot, isNoMem)
+				peerAgent = sm.AgentWithBackgroundState(peerAgent)
+				intercomContent := affect.FormatIntercomTag(senderName, peerAgent, content, affectSnapshot, noAffect)
 				hist = append(hist, HistoryMessage{Role: "human", Content: intercomContent})
-				if !isNoMem {
+				if !noAffect {
 					notifyPeers = append(notifyPeers, peerAgent)
 				}
 				for _, out := range publicOutputs {

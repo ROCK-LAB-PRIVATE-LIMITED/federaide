@@ -32,6 +32,9 @@ func (c *backgroundChat) status() string {
 		}
 		return uiText("background_status_thinking")
 	}
+	if len(c.subagents) > 0 {
+		return fmt.Sprintf(uiText("background_status_subagents"), len(c.subagents))
+	}
 	for i := len(c.items) - 1; i >= 0; i-- {
 		if tool, ok := c.items[i].(*ToolCallItem); ok && tool.Status == ToolStatusRunning {
 			return fmt.Sprintf(uiText("background_status_tool"), tool.PrettyName)

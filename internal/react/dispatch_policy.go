@@ -16,11 +16,11 @@ func (r *Runner) ForIncomingDispatch(peer string) *Runner {
 }
 
 func (r *Runner) incomingDispatchToolNames() []string {
-	allowed, err := r.keystore.IncomingDispatchTools(r.paths.TeamDir(), r.dispatchPeer)
+	policy, err := r.keystore.IncomingDispatchPolicy(r.paths.TeamDir(), r.dispatchPeer)
 	if err != nil || r.dispatchPeer == "" {
 		return nil
 	}
-	return allowed
+	return policy.Tools
 }
 
 func incomingDispatchAgent(agent config.AgentConfig, allowed []string) config.AgentConfig {

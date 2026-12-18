@@ -25,7 +25,7 @@ import (
 )
 
 func ScheduledToolNames() []string {
-	return []string{"search_web", "read", "save_file", "edit_file", "renderpdf", "fetch_url", "get_user_clarification", "list_skills", "read_skill", commonSkillsTool, "send_team_dispatch"}
+	return []string{"search_web", "read", "save_file", "edit_file", "renderpdf", "fetch_url", "get_user_clarification", "list_skills", "read_skill", commonSkillsTool, "send_team_dispatch", subagentToolName}
 }
 
 const scheduledSkillPrefix = "scheduled_skill_"
@@ -197,10 +197,22 @@ func (r *Runner) scheduledRegistry() (*ToolRegistry, error) {
 	if err != nil {
 		return nil, err
 	}
-	reg := &ToolRegistry{entries: map[string]ToolEntry{}, keystore: r.keystore, team: r.paths.TeamDir()}
+	reg := &ToolRegistry{entries: map[string]ToolEntry{}, keystore: r.keystore, team: r.paths.TeamDir(), scheduled: true}
+	var workers subagentGroup
+	var toolSlot chan struct{}
+	if slices.Contains(r.scheduled.Tools, subagentToolName) {
+		toolSlot = make(chan struct{}, 1)
+	}
 	register := func(def llm.ToolDefinition, name string, exec func(context.Context, map[string]any) (string, error)) {
 		reg.llmDefs = append(reg.llmDefs, def)
 		reg.entries[def.Function.Name] = ToolEntry{Def: def, BoundToLLM: true, Execute: func(ctx context.Context, args map[string]any) string {
+			if toolSlot != nil && name != subagentToolName {
+				// Parallel workers share the job folder and its approval dialog.
+				if !takeSubagentSlot(ctx, toolSlot) {
+					return i18n.Tf("schedule_tool_failed", "Scheduled tool failed: %v", ctx.Err())
+				}
+				defer func() { <-toolSlot }()
+			}
 			if !r.permitsScheduledTool(ctx, name) {
 				return i18n.T("schedule_permission_changed", "The scheduled job or its permissions changed.")
 			}
@@ -218,6 +230,16 @@ func (r *Runner) scheduledRegistry() (*ToolRegistry, error) {
 		var def llm.ToolDefinition
 		var exec func(context.Context, map[string]any) (string, error)
 		switch name {
+		case subagentToolName:
+			def = subagentDefinition()
+			exec = func(ctx context.Context, args map[string]any) (string, error) {
+				log := func(message string) {
+					if r.hooks != nil {
+						r.hooks.OnLog(agent.Name, message)
+					}
+				}
+				return workers.dispatch(ctx, args, r.paths.WorkspaceDir(), agent, r.client, r.pacer, reg, r.hooks, log), nil
+			}
 		case "search_web":
 			def = scheduleToolDefinition(name, i18n.T("schedule_tool_search", "Search the web using the given query."), "query")
 			exec = func(ctx context.Context, args map[string]any) (string, error) {

@@ -26,6 +26,7 @@ type Schedule struct {
 	Automatic     bool                         `json:"automatic"`
 	Tools         []string                     `json:"tools"`
 	ExternalTools map[string]ScheduleToolGrant `json:"external_tools,omitempty"`
+	State         BackgroundStatePermissions   `json:"state,omitzero"`
 }
 
 // ScheduleToolGrant binds an external tool to its reviewed identity and exact
@@ -48,7 +49,7 @@ func (s Schedule) SameDefinition(other Schedule) bool {
 	return s.ID == other.ID && s.Agent == other.Agent && s.Prompt == other.Prompt &&
 		s.Workspace == other.Workspace && s.Date == other.Date && s.Time == other.Time &&
 		s.Repeat == other.Repeat && s.Active == other.Active && s.Automatic == other.Automatic &&
-		slices.Equal(s.Tools, other.Tools) && maps.Equal(s.ExternalTools, other.ExternalTools)
+		s.State == other.State && slices.Equal(s.Tools, other.Tools) && maps.Equal(s.ExternalTools, other.ExternalTools)
 }
 
 // ScheduleOccurrence is a due job and the time that identifies its run.
