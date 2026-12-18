@@ -202,11 +202,37 @@ func contractorApprovalDetails(req confirmReqMsg) string {
 	if !strings.HasPrefix(req.toolName, contractor.Prefix) {
 		return ""
 	}
-	prompt, _ := req.args["request"].(string)
-	if prompt == "" {
-		return ""
+	if prompt, _ := req.args["request"].(string); prompt != "" {
+		return fmt.Sprintf(uiText("contractor_approval_detail"), PrettyToolName(req.toolName), req.args["job_id"], prompt)
 	}
-	return fmt.Sprintf(uiText("contractor_approval_detail"), PrettyToolName(req.toolName), req.args["job_id"], prompt)
+	action, _ := req.args["action"].(string)
+	var lines []string
+	switch action {
+	case "start", "background":
+		label := "contractor_launch_wait"
+		if action == "background" {
+			label = "contractor_launch_background"
+		}
+		lines = append(lines, uiText(label))
+		if folder, _ := req.args["folder"].(string); folder != "" {
+			lines = append(lines, fmt.Sprintf(uiText("contractor_approval_folder"), folder))
+		}
+		if prompt, _ := req.args["prompt"].(string); prompt != "" {
+			lines = append(lines, uiText("contractor_launch_task")+" · "+prompt)
+		}
+	case "input", "stop":
+		label := "contractor_approval_send_input"
+		if action == "stop" {
+			label = "contractor_approval_stop_job"
+		}
+		lines = append(lines, fmt.Sprintf(uiText(label), req.args["job_id"]))
+		if action == "input" {
+			if input, _ := req.args["input"].(string); input != "" {
+				lines = append(lines, input)
+			}
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 func showContractorApprovalDetails(req confirmReqMsg) (confirmReqMsg, string) {
@@ -224,9 +250,13 @@ func renderConfirmCard(sty Styles, req confirmReqMsg, width int) string {
 		sty.ToolName.Render(req.agent+" → "+PrettyToolName(req.toolName))
 
 	var preview string
-	contractorRequest, _ := req.args["request"].(string)
-	if strings.HasPrefix(req.toolName, contractor.Prefix) && contractorRequest != "" {
-		lines := strings.SplitN(safeChatText(contractor.ApprovalPreview(contractorRequest)), "\n", 4)
+	contractorDetails := contractorApprovalDetails(req)
+	if contractorDetails != "" {
+		compact := contractorDetails
+		if prompt, _ := req.args["request"].(string); prompt != "" {
+			compact = contractor.ApprovalPreview(prompt)
+		}
+		lines := strings.SplitN(safeChatText(compact), "\n", 4)
 		for i := range lines {
 			lines[i] = TruncateANSI(strings.ReplaceAll(lines[i], "\n", " "), innerW, "…")
 		}
@@ -270,7 +300,7 @@ func renderConfirmCard(sty Styles, req confirmReqMsg, width int) string {
 
 	}
 	hint := sty.DialogHint.Render(uiText("type_y_to_allow_n"))
-	if strings.HasPrefix(req.toolName, contractor.Prefix) && contractorRequest != "" {
+	if contractorDetails != "" {
 		label := "contractor_expand_approval"
 		if req.detailsShown {
 			label = "contractor_review_full_request"

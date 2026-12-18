@@ -32,9 +32,9 @@ func CloseContractorWorker(owner tools.TerminalOwner) {
 }
 
 func contractorDefinition(name string, fixed bool) llm.ToolDefinition {
-	def := scheduleToolDefinition(name, i18n.T("contractor_tool_desc", "Start a named contractor with start or background. Use its job ID to wait, check status, send input, defer a request to the user with ask_user, or stop. A wait may return while the contractor is still running."), "action")
+	def := scheduleToolDefinition(name, i18n.T("contractor_tool_desc", "Start a named contractor with start or background. Use its job ID to wait, check status, send input, defer a request to the user with ask_user, or stop. A wait may return while the contractor is still running. Use output with a job ID and from=head or tail to read more. Continue in the same direction using page.next_offset."), "action")
 	props := def.Function.Parameters["properties"].(map[string]any)
-	props["action"] = map[string]any{"type": "string", "enum": []string{"start", "background", "wait", "status", "input", "ask_user", "stop"}}
+	props["action"] = map[string]any{"type": "string", "enum": []string{"start", "background", "wait", "status", "input", "ask_user", "stop", "output"}}
 	for _, name := range []string{"job_id", "request_id", "input"} {
 		props[name] = map[string]string{"type": "string"}
 	}
@@ -43,6 +43,9 @@ func contractorDefinition(name string, fixed bool) llm.ToolDefinition {
 			props[name] = map[string]string{"type": "string"}
 		}
 	}
+	props["offset"] = map[string]any{"type": "integer", "minimum": 0, "description": i18n.T("contractor_offset_desc", "Number of lines to skip from the selected end. Use page.next_offset to continue.")}
+	props["from"] = map[string]any{"type": "string", "enum": []string{"head", "tail"}}
+	props["stream"] = map[string]any{"type": "string", "enum": []string{"output", "diagnostic"}}
 	props["timeout_seconds"] = map[string]any{"type": "integer", "minimum": 1, "maximum": 300, "description": i18n.T("contractor_wait_desc", "Seconds to wait before returning the current job state.")}
 	return def
 }
@@ -54,7 +57,7 @@ func contractorArg(args map[string]any, name string) string {
 
 func contractorMutates(args map[string]any) bool {
 	action := contractorArg(args, "action")
-	return action != "wait" && action != "status" && action != "ask_user"
+	return action != "wait" && action != "status" && action != "ask_user" && action != "output"
 }
 
 func validateContractorArgs(args map[string]any) string {
@@ -69,7 +72,7 @@ func validateContractorArgs(args map[string]any) string {
 		if strings.TrimSpace(contractorArg(args, "prompt")) == "" {
 			return invalidContractorArgs()
 		}
-	case "wait", "status", "input", "ask_user", "stop":
+	case "wait", "status", "input", "ask_user", "stop", "output":
 		allowed["job_id"] = true
 		if contractorArg(args, "job_id") == "" {
 			return invalidContractorArgs()
@@ -86,6 +89,13 @@ func validateContractorArgs(args map[string]any) string {
 				return invalidContractorArgs()
 			}
 		}
+		if action == "output" {
+			allowed["offset"], allowed["stream"], allowed["from"] = true, true, true
+			stream := contractorArg(args, "stream")
+			if _, ok := outputOffset(args); !ok || !validOutputDirection(args) || (stream != "" && stream != "output" && stream != "diagnostic") {
+				return invalidContractorArgs()
+			}
+		}
 		if action == "wait" {
 			allowed["timeout_seconds"] = true
 		}
@@ -96,7 +106,7 @@ func validateContractorArgs(args map[string]any) string {
 		if !allowed[name] {
 			return invalidContractorArgs()
 		}
-		if name != "timeout_seconds" {
+		if name != "timeout_seconds" && name != "offset" {
 			if _, ok := value.(string); !ok {
 				return invalidContractorArgs()
 			}
@@ -167,6 +177,11 @@ func runContractor(ctx context.Context, profile contractor.Profile, owner tools.
 			j.Stop()
 		case "status":
 			return contractorResult(ks, owner.Team, j.Snapshot())
+		case "output":
+			offset, _ := outputOffset(args)
+			snapshot := j.Snapshot()
+			page := contractorOutputPage(authorizedContractorResult(ks, owner.Team, snapshot), contractorArg(args, "stream"), outputDirection(args), offset, outputLinesPerEnd())
+			return encodeContractorResult(page)
 		case "input", "ask_user":
 			request := j.Snapshot().Request
 			if request == nil || request.ID != contractorArg(args, "request_id") {
@@ -221,7 +236,7 @@ func runContractor(ctx context.Context, profile contractor.Profile, owner tools.
 	return contractorResult(ks, owner.Team, result)
 }
 
-func contractorResult(ks *config.Keystore, team string, result contractor.Snapshot) string {
+func authorizedContractorResult(ks *config.Keystore, team string, result contractor.Snapshot) contractor.Snapshot {
 	result.Output = ks.RedactManagedText(team, cleanContractorText(result.Output))
 	result.Diagnostic = ks.RedactManagedText(team, cleanContractorText(result.Diagnostic))
 	if result.Request != nil {
@@ -230,14 +245,57 @@ func contractorResult(ks *config.Keystore, team string, result contractor.Snapsh
 		if req.Kind == "approval" {
 			req.Prompt = contractor.ApprovalPreview(req.Prompt)
 		}
-		const previewBytes = 4096
-		if len(req.Prompt) > previewBytes {
-			req.Prompt = strings.ToValidUTF8(req.Prompt[:previewBytes], "") + "\n" + i18n.T("contractor_approval_preview", "Full request available in the user approval prompt.")
-		}
+
 		result.Request = &req
 	}
-	data, _ := json.Marshal(result)
-	return string(data)
+	return result
+}
+
+func contractorResult(ks *config.Keystore, team string, result contractor.Snapshot) string {
+	return encodeContractorResult(authorizedContractorResult(ks, team, result))
+}
+
+func contractorOutputPage(s contractor.Snapshot, stream, from string, offset, n int) contractor.Snapshot {
+	text := s.Output
+	if stream == "diagnostic" {
+		text = s.Diagnostic
+	} else {
+		stream = "output"
+	}
+	s.Output, s.Diagnostic, s.Request = "", "", nil
+	page, start, next := outputLinePage(text, from, offset, n)
+	s.Page = &contractor.OutputPage{Direction: from, Stream: stream, Offset: start, NextOffset: next}
+	if stream == "diagnostic" {
+		s.Diagnostic = page
+	} else {
+		s.Output = page
+	}
+	return s
+}
+
+func contractorModelResult(name, raw string) string {
+	if !strings.HasPrefix(name, contractor.Prefix) {
+		return raw
+	}
+	var result contractor.Snapshot
+	if json.Unmarshal([]byte(raw), &result) != nil || result.ID == "" || result.State == "" || result.Page != nil {
+		return raw
+	}
+	n := outputLinesPerEnd()
+	result.Output = excerptOutputLines(result.Output, n)
+	result.Diagnostic = excerptOutputLines(result.Diagnostic, n)
+	if result.Request != nil {
+		result.Request.Prompt = excerptOutputLines(result.Request.Prompt, n)
+	}
+	return encodeContractorResult(result)
+}
+
+func encodeContractorResult(result contractor.Snapshot) string {
+	var data strings.Builder
+	encoder := json.NewEncoder(&data)
+	encoder.SetEscapeHTML(false)
+	_ = encoder.Encode(result)
+	return strings.TrimSuffix(data.String(), "\n")
 }
 
 func cleanContractorText(text string) string {

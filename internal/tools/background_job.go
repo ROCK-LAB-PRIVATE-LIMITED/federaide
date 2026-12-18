@@ -9,8 +9,6 @@ import (
 	"github.com/rock-lab/fedlite/internal/i18n"
 )
 
-const backgroundLogLimit = 32 << 10
-
 type BackgroundJobEvent struct {
 	ID         string
 	NeedsInput bool
@@ -87,7 +85,7 @@ func (s *terminalSession) checkBackgroundPrompt() bool {
 	if isPasswordPromptText(out) && s.requiresSecretLocked() {
 		s.lastWasPassword = true
 	}
-	return backgroundPrompt(out) && s.inputOffset < s.bufferOffset+int64(s.rawBuf.Len())
+	return backgroundPrompt(out) && s.inputOffset < int64(s.rawBuf.Len())
 }
 
 func ownedBackgroundTerminal(ctx context.Context, id string) *terminalSession {

@@ -11,6 +11,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -116,24 +117,12 @@ func (c *Client) ResolveVoice(ctx context.Context, id, pronouns string) (string,
 	case "he/him", "he", "male":
 		gender = "male"
 	}
-	data, err := c.request(ctx, http.MethodGet, "/v2/voices?voice_type=default&page_size=100", "", nil, 2<<20)
+	voices, err := c.DefaultVoices(ctx)
 	if err != nil {
 		return "", err
 	}
-	var list struct {
-		Voices []struct {
-			ID     string            `json:"voice_id"`
-			Labels map[string]string `json:"labels"`
-		} `json:"voices"`
-	}
-	if err := json.Unmarshal(data, &list); err != nil {
-		return "", ErrResponse
-	}
 	first := ""
-	for _, voice := range list.Voices {
-		if !voiceID.MatchString(voice.ID) {
-			continue
-		}
+	for _, voice := range voices {
 		if first == "" {
 			first = voice.ID
 		}
@@ -145,6 +134,26 @@ func (c *Client) ResolveVoice(ctx context.Context, id, pronouns string) (string,
 		return "", ErrVoice
 	}
 	return first, nil
+}
+
+type Voice struct {
+	ID     string            `json:"voice_id"`
+	Name   string            `json:"name"`
+	Labels map[string]string `json:"labels"`
+}
+
+func (c *Client) DefaultVoices(ctx context.Context) ([]Voice, error) {
+	data, err := c.request(ctx, http.MethodGet, "/v2/voices?voice_type=default&page_size=100", "", nil, 2<<20)
+	if err != nil {
+		return nil, err
+	}
+	var list struct {
+		Voices []Voice `json:"voices"`
+	}
+	if err := json.Unmarshal(data, &list); err != nil {
+		return nil, ErrResponse
+	}
+	return slices.DeleteFunc(list.Voices, func(voice Voice) bool { return !ValidVoiceID(voice.ID) }), nil
 }
 
 func (c *Client) Synthesize(ctx context.Context, text, voice, model string, speed float64) ([]byte, error) {

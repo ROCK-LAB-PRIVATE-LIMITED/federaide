@@ -149,10 +149,25 @@ func BuildToolRegistry(
 	}
 	registerTerminal := func(def llm.ToolDefinition, validate func(map[string]any) string, mutates func(map[string]any) bool, execute func(context.Context, map[string]any) string) {
 		name := def.Function.Name
+		terminal := isTerminalOutputTool(name)
+		if terminal {
+			delete(def.Function.Parameters, "required")
+			props := def.Function.Parameters["properties"].(map[string]any)
+			props["output_id"] = map[string]any{"type": "string"}
+			props["offset"] = map[string]any{"type": "integer", "minimum": 0}
+			props["from"] = map[string]any{"type": "string", "enum": []string{"head", "tail"}}
+			def.Function.Description += " " + i18n.T("terminal_output_page_desc", "To read more of a previous result, pass only its output_id, from (head or tail), and the line offset.")
+		}
 		allowed, _ := terminalPolicy(agent, mode, name)
 		reg.entries[name] = ToolEntry{Def: def, BoundToLLM: allowed, Execute: func(ctx context.Context, args map[string]any) string {
 			if !allowed || ctx.Err() != nil {
 				return terminalPermissionError()
+			}
+			if _, paging := args["output_id"]; terminal && paging {
+				if live, _ := checkTerminal(name); !live {
+					return terminalPermissionError()
+				}
+				return readTerminalOutput(name, args, tools.TerminalOwnerFrom(terminalContext(ctx, owner)))
 			}
 			if reason := validate(args); reason != "" {
 				return reason
@@ -1599,7 +1614,18 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 					contextContent := rawOut
 					var compressedContent string
 					timedMedia := r.scheduled == nil && tName == "read" && tools.IsTimedMediaResult(rawOut)
-					if r.scheduled == nil && exists && !entry.IsInternal && !timedMedia {
+					if strings.HasPrefix(tName, contractor.Prefix) {
+						contextContent = contractorModelResult(tName, rawOut)
+						if contextContent != rawOut {
+							compressedContent = contextContent
+						}
+					} else if isTerminalOutputTool(tName) {
+						owner := tools.TerminalOwner{Team: r.paths.TeamDir(), Conversation: r.sm.CurrentSessionID(), Agent: agent.Name}
+						contextContent = terminalModelOutput(tName, rawOut, parsedArgs, owner)
+						if contextContent != rawOut {
+							compressedContent = contextContent
+						}
+					} else if r.scheduled == nil && exists && !entry.IsInternal && !timedMedia {
 						cRes, origRes := compress.ApplyMinicompressIfNeeded(
 							ctx, r.client, r.pacer, tName, parsedArgs, rawOut, agent,
 							func(m string) {
@@ -1970,6 +1996,11 @@ func hydrateMessages(history []session.HistoryMessage, isVisionCapable bool, hoo
 						toolContent := out.CompressedContent
 						if toolContent == "" {
 							toolContent = out.Content
+						}
+						if strings.HasPrefix(tc.Name, contractor.Prefix) && out.Content != "" {
+							toolContent = contractorModelResult(tc.Name, out.Content)
+						} else if isTerminalOutputTool(tc.Name) && out.CompressedContent == "" {
+							toolContent = excerptOutputLines(toolContent, outputLinesPerEnd())
 						}
 						toolContent = session.AppendToolRemarks(toolContent, out.UserRemarks)
 						msgs = append(msgs, llm.Message{

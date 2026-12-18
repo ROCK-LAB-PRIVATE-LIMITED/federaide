@@ -26,8 +26,7 @@ type rpcMessage struct {
 
 func (j *Job) codexServer(ctx context.Context, stdin io.Writer, stdout io.Reader, prompt string, notify func(Event)) error {
 	enc := json.NewEncoder(stdin)
-	scan := bufio.NewScanner(stdout)
-	scan.Buffer(make([]byte, 4096), 2<<20)
+	reader := bufio.NewReader(stdout)
 	send := func(method string, id int, params any) error {
 		message := map[string]any{"method": method}
 		if id != 0 {
@@ -43,9 +42,16 @@ func (j *Job) codexServer(ctx context.Context, stdin io.Writer, stdout io.Reader
 		return err
 	}
 	var threadID, turnID string
-	for scan.Scan() {
+	for {
+		line, readErr := reader.ReadBytes('\n')
+		if len(line) == 0 && readErr != nil {
+			if errors.Is(readErr, io.EOF) {
+				break
+			}
+			return readErr
+		}
 		var event rpcMessage
-		if err := json.Unmarshal(scan.Bytes(), &event); err != nil {
+		if err := json.Unmarshal(line, &event); err != nil {
 			return err
 		}
 		switch {
@@ -112,9 +118,6 @@ func (j *Job) codexServer(ctx context.Context, stdin io.Writer, stdout io.Reader
 				}
 			}
 		}
-	}
-	if err := scan.Err(); err != nil {
-		return err
 	}
 	return errors.New(i18n.T("contractor_error_codex_closed_the_stream_before_the_turn_completed", "Codex closed the stream before the turn completed"))
 }

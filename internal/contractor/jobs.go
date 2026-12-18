@@ -19,9 +19,6 @@ import (
 	"github.com/rock-lab/fedlite/internal/i18n"
 )
 
-const outputLimit = 32 << 10
-const maxRequestPrompt = 64 << 10
-
 //go:embed claude_sdk.mjs
 var claudeSDKBridge string
 
@@ -37,29 +34,25 @@ type Request struct {
 
 func (r Request) NeedsUserDecision() bool { return r.Kind == "approval" || r.UserOnly }
 
+type OutputPage struct {
+	Direction  string `json:"direction"`
+	Stream     string `json:"stream"`
+	Offset     int    `json:"offset"`
+	NextOffset int    `json:"next_offset,omitempty"`
+}
+
 type Snapshot struct {
-	ID         string   `json:"job_id"`
-	State      string   `json:"state"`
-	Output     string   `json:"output,omitempty"`
-	Diagnostic string   `json:"diagnostic,omitempty"`
-	Request    *Request `json:"request,omitempty"`
+	Page       *OutputPage `json:"page,omitempty"`
+	ID         string      `json:"job_id"`
+	State      string      `json:"state"`
+	Output     string      `json:"output,omitempty"`
+	Diagnostic string      `json:"diagnostic,omitempty"`
+	Request    *Request    `json:"request,omitempty"`
 }
 
 type Event struct {
 	ID    string
 	State string
-}
-
-type tail struct{ bytes.Buffer }
-
-func (t *tail) Write(p []byte) (int, error) {
-	if len(p) >= outputLimit {
-		t.Reset()
-		_, _ = t.Buffer.Write(p[len(p)-outputLimit:])
-		return len(p), nil
-	}
-	t.Next(max(0, t.Len()+len(p)-outputLimit))
-	return t.Buffer.Write(p)
 }
 
 type Job struct {
@@ -74,7 +67,7 @@ type Job struct {
 	signals            chan struct{}
 	mu                 sync.Mutex
 	state              string
-	output, diagnostic tail
+	output, diagnostic bytes.Buffer
 	request            *Request
 	seenRequests       map[string]bool
 	answer             chan reply
@@ -283,26 +276,28 @@ func (j *Job) read(r io.Reader, notify func(Event)) error {
 		return err
 	}
 	if j.profile.Format == "json" || j.profile.Format == "claude" {
-		data, err := io.ReadAll(io.LimitReader(r, 2<<20+1))
+		data, err := io.ReadAll(r)
 		if err != nil {
 			return err
 		}
-		if len(data) > 2<<20 {
-			return errors.New(i18n.T("contractor_error_structured_contractor_result_exceeds_the_output_limit", "structured contractor result exceeds the output limit"))
-		}
+
 		return j.accept(data, notify)
 	}
-	scan := bufio.NewScanner(r)
-	scan.Buffer(make([]byte, 4096), 2<<20)
-	for scan.Scan() {
-		if len(bytes.TrimSpace(scan.Bytes())) == 0 {
-			continue
+	reader := bufio.NewReader(r)
+	for {
+		line, err := reader.ReadBytes('\n')
+		if len(bytes.TrimSpace(line)) != 0 {
+			if parseErr := j.accept(line, notify); parseErr != nil {
+				return parseErr
+			}
 		}
-		if err := j.accept(scan.Bytes(), notify); err != nil {
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
 			return err
 		}
 	}
-	return scan.Err()
 }
 
 func (j *Job) accept(raw []byte, notify func(Event)) error {
@@ -402,9 +397,6 @@ func (j *Job) publishRequest(req Request, notify func(Event)) error {
 	if req.ID == "" || len(req.ID) > 128 || (req.Kind != "input" && req.Kind != "approval") {
 		return errors.New(i18n.T("contractor_error_invalid_contractor_request", "invalid contractor request"))
 	}
-	if req.Kind == "input" && len(req.Prompt) > maxRequestPrompt {
-		return fmt.Errorf("%w %s", errPermissionUnavailable, i18n.T("contractor_approval_too_large", "The request is too large to show in full. Ask the contractor to split the operation into smaller steps."))
-	}
 	if req.Kind == "approval" && strings.TrimSpace(req.Prompt) == "" {
 		return fmt.Errorf("%w %s", errPermissionUnavailable, i18n.T("contractor_approval_missing_details", "The contractor sent an approval request without details."))
 	}
@@ -472,7 +464,7 @@ func (j *Job) Snapshot() Snapshot {
 	if j.request != nil {
 		state = "waiting"
 	}
-	snapshot := Snapshot{j.ID, state, j.output.String(), j.diagnostic.String(), j.request}
+	snapshot := Snapshot{ID: j.ID, State: state, Output: j.output.String(), Diagnostic: j.diagnostic.String(), Request: j.request}
 	if j.request != nil {
 		req := *j.request
 		req.Prompt = j.redact(req.Prompt)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"runtime"
 	"strings"
 	"sync"
@@ -205,6 +206,22 @@ func (entry ToolEntry) confirm(ctx context.Context, hooks Hooks, label string, a
 	if hooks == nil {
 		return "Error: Tool execution requires user confirmation."
 	}
+	if profile, ok := config.Contractor(name); ok {
+		args = maps.Clone(args)
+		args["approval_view"] = profile.EffectiveApprovalView()
+		action := contractorArg(args, "action")
+		if action == "start" || action == "background" {
+			scope := profile.Folder
+			if scope == "" {
+				scope = workspace
+			}
+			folder, err := contractor.ResolveFolder(scope, contractorArg(args, "folder"))
+			if err != nil {
+				return i18n.Tf("contractor_failed", "Contractor failed: %s", err)
+			}
+			args["folder"] = folder
+		}
+	}
 	ok, comment := hooks.ConfirmToolExecution(ctx, label, name, args)
 	if ctx.Err() != nil {
 		return "Error: Tool execution aborted by user."
@@ -380,7 +397,11 @@ func runSubagent(ctx context.Context, worker *subagentWorker, id, workspace stri
 						output = secrets.Redact(entry.Execute(ctx, arguments))
 					}()
 					worker.toolCalls++
-					if !parent.scheduled && budget.textTokens(output) < remaining {
+					if strings.HasPrefix(name, contractor.Prefix) {
+						output = contractorModelResult(name, output)
+					} else if isTerminalOutputTool(name) {
+						output = terminalModelOutput(name, output, arguments, tools.TerminalOwnerFrom(ctx))
+					} else if !parent.scheduled && budget.textTokens(output) < remaining {
 						output, _ = compress.ApplyMinicompressIfNeeded(ctx, client, pacer, name, arguments, output, agent, log)
 					}
 				}

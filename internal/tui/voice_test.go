@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/muesli/termenv"
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/elevenlabs"
 	"github.com/rock-lab/fedlite/internal/fedvoice"
 	"github.com/rock-lab/fedlite/internal/orchestrator"
 	"github.com/rock-lab/fedlite/internal/session"
@@ -318,5 +320,39 @@ func TestSwitchSpeechProviderRestoresLegacyCredentialScope(t *testing.T) {
 	if agent.VoiceTTSEndpoint != "https://eleven.example" || agentSpeechKey(agent, settings, "team") != elevenKey ||
 		agent.ElevenLabsVoice != "another" {
 		t.Fatal("switching back lost ElevenLabs settings")
+	}
+}
+
+func TestElevenLabsTeamKeyWorksForDictationAndPlayback(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	keys := config.NewKeystore(nil, false)
+	if err := keys.Unlock("fixture-password"); err != nil {
+		t.Fatal(err)
+	}
+	team := "test-team"
+	name := elevenlabs.KeyName(team)
+	if err := keys.Set("stt_"+name, "legacy-key"); err != nil {
+		t.Fatal(err)
+	}
+	agent := config.AgentConfig{Name: "Rita", VoiceProvider: elevenlabs.Provider}
+	settings := config.GlobalSettings{}
+	if key, err := elevenLabsSpeechKey(keys, agent, settings, team); err != nil || key != "legacy-key" {
+		t.Fatal("playback did not recognize the existing ElevenLabs key")
+	}
+	if err := keys.Set(name, "team-key"); err != nil {
+		t.Fatal(err)
+	}
+	agent.VoiceTTSEndpoint = elevenlabs.DefaultEndpoint
+	if key, err := elevenLabsSpeechKey(keys, agent, settings, team); err != nil || key != "team-key" {
+		t.Fatal("the explicit ElevenLabs endpoint did not use the team key")
+	}
+	if key, err := teamElevenLabsKey(keys, team); err != nil || key != "team-key" {
+		t.Fatal("dictation did not use the updated team key")
+	}
+	agent.VoiceTTSEndpoint = "https://example.test"
+	if _, err := elevenLabsSpeechKey(keys, agent, settings, team); !errors.Is(err, config.ErrSecretNotFound) {
+		t.Fatal("the team key would be sent to a custom endpoint")
 	}
 }

@@ -63,7 +63,7 @@ func TestContractorProcess(t *testing.T) {
 	case "malformed":
 		_, _ = fmt.Fprintln(os.Stdout, "broken JSON")
 	case "unavailable":
-		reply(map[string]any{"type": "request", "kind": "input", "id": "required", "prompt": strings.Repeat("x", maxRequestPrompt+1)})
+		reply(map[string]any{"type": "request", "kind": "approval", "id": "required", "prompt": "  "})
 	case "needs-permission":
 		os.Exit(23)
 	case "hang":
@@ -82,7 +82,7 @@ func TestContractorProcess(t *testing.T) {
 		}
 		reply(map[string]any{"id": 3, "result": map[string]any{}})
 		reply(map[string]any{"method": "turn/started", "params": map[string]any{"threadId": "thread", "turn": map[string]any{"id": "turn"}}})
-		reply(map[string]any{"id": "approval", "method": "item/commandExecution/requestApproval", "params": map[string]any{"threadId": "thread", "turnId": "turn", "command": "echo report " + strings.Repeat("section ", 12000) + "END OF REPORT"}})
+		reply(map[string]any{"id": "approval", "method": "item/commandExecution/requestApproval", "params": map[string]any{"threadId": "thread", "turnId": "turn", "command": "echo report " + strings.Repeat("section ", 300000) + "END OF REPORT"}})
 		decision, response := "decline", "declined"
 		if os.Args[i+1] == "codex-write" {
 			decision, response = "accept", "written"
@@ -95,6 +95,12 @@ func TestContractorProcess(t *testing.T) {
 			if os.WriteFile("research.md", []byte("# Research\n"), 0600) != nil {
 				os.Exit(13)
 			}
+		}
+		if decision == "accept" {
+			reply(map[string]any{"method": "item/completed", "params": map[string]any{
+				"threadId": "thread", "turnId": "turn",
+				"item": map[string]any{"type": "imageGeneration", "result": strings.Repeat("a", 3<<20)},
+			}})
 		}
 		reply(map[string]any{"method": "item/completed", "params": map[string]any{"threadId": "thread", "turnId": "turn", "item": map[string]any{"type": "agentMessage", "text": response}}})
 		reply(map[string]any{"method": "turn/completed", "params": map[string]any{"threadId": "thread", "turn": map[string]any{"id": "turn", "status": "completed"}}})

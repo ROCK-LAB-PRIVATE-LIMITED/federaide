@@ -3,6 +3,7 @@ package tui
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -66,6 +67,13 @@ func agentVoiceNode() cmdNode {
 	)}
 }
 
+func speechProviderName(provider string) string {
+	if provider == elevenlabs.Provider {
+		return "ElevenLabs"
+	}
+	return "FedVoice"
+}
+
 func voiceProviderOptions() []cmdNode {
 	return []cmdNode{{Name: "fedvoice", Desc: uiText("voice_provider_fedvoice")},
 		{Name: elevenlabs.Provider, Desc: uiText("voice_provider_elevenlabs")}}
@@ -105,6 +113,8 @@ func (m *Model) agentVoiceAction(agent config.AgentConfig, args []string) tea.Cm
 		if agent.VoiceProvider == elevenlabs.Provider {
 			endpoint, _ = elevenlabs.SpeechEndpoint(agent.VoiceTTSEndpoint)
 		}
+		m.appendLog(uiText("voice"), fmt.Sprintf(uiText("voice_tts_current_provider"), agent.Name, speechProviderName(agent.VoiceProvider),
+			settingBoolText(agentVoiceEnabled(agent, settings))))
 		m.appendLog(uiText("voice"), fmt.Sprintf(uiText("agent_tts_current"), agent.Name, endpoint))
 		m.syncLayout()
 		return nil
@@ -131,7 +141,7 @@ func (m *Model) agentVoiceAction(agent config.AgentConfig, args []string) tea.Cm
 		}
 		return m.saveAgentVoiceRoute(agent)
 	case "account", "cert", "key":
-		if agent.VoiceTTSEndpoint == "" {
+		if agent.VoiceTTSEndpoint == "" && !(operation == "key" && agent.VoiceProvider == elevenlabs.Provider) {
 			return m.showToast(toastInfo, uiText("agent_tts_set_server_first"))
 		}
 		if operation == "key" && value == "" {
@@ -142,11 +152,14 @@ func (m *Model) agentVoiceAction(agent config.AgentConfig, args []string) tea.Cm
 				}
 				key = strings.TrimSpace(key)
 				if len(key) == 0 || len(key) > 256 || strings.ContainsFunc(key, func(r rune) bool { return r < 33 || r > 126 }) {
+					if agent.VoiceProvider == elevenlabs.Provider {
+						return voiceOutputMsg{err: fmt.Errorf("%s", uiText("elevenlabs_clipboard_invalid"))}
+					}
 					return voiceOutputMsg{err: fmt.Errorf("%s", uiText("voice_clipboard_invalid"))}
 				}
 				keyName := agentSpeechKey(agent, settings, team)
 				if agent.VoiceProvider == elevenlabs.Provider {
-					return voiceOutputMsg{text: uiText("voice_key_saved"), err: keys.Set(keyName, key)}
+					return voiceOutputMsg{text: uiText("elevenlabs_key_saved"), err: keys.Set(keyName, key)}
 				}
 				message, err := verifyAndSaveVoiceKeyAs(ctx, agentFedVoiceEndpoint(agent, settings), keys, key, keyName)
 				return voiceOutputMsg{text: message, err: err}
@@ -219,6 +232,36 @@ func (m *Model) agentVoiceAction(agent config.AgentConfig, args []string) tea.Cm
 			return m.saveAgentVoice(agent)
 		}
 	case "list":
+		if agent.VoiceProvider == elevenlabs.Provider {
+			return m.voiceCommand(func(ctx context.Context) voiceOutputMsg {
+				key, err := elevenLabsSpeechKey(keys, agent, settings, team)
+				if err != nil {
+					if errors.Is(err, config.ErrSecretNotFound) {
+						err = errors.New(uiText("elevenlabs_key_needed"))
+						if agent.VoiceTTSEndpoint != "" && agent.VoiceTTSEndpoint != elevenlabs.DefaultEndpoint {
+							err = fmt.Errorf(uiText("agent_tts_key_needed"), agent.Name, agent.VoiceTTSEndpoint)
+						}
+					}
+					return voiceOutputMsg{err: err}
+				}
+				client, err := elevenlabs.NewClientAt(key, agent.VoiceTTSEndpoint)
+				if err != nil {
+					return voiceOutputMsg{err: err}
+				}
+				voices, err := client.DefaultVoices(ctx)
+				if err != nil {
+					return voiceOutputMsg{err: err}
+				}
+				if len(voices) == 0 {
+					return voiceOutputMsg{err: elevenlabs.ErrVoice}
+				}
+				lines := make([]string, 0, len(voices))
+				for _, voice := range voices {
+					lines = append(lines, fmt.Sprintf("%q  %s", voice.Name, voice.ID))
+				}
+				return voiceOutputMsg{text: strings.Join(lines, "\n")}
+			})
+		}
 		return m.listVoiceOptionsWith(open, true)
 	case "preview":
 		if agent.VoiceProvider == elevenlabs.Provider {
@@ -262,6 +305,9 @@ func (m *Model) agentVoiceAction(agent config.AgentConfig, args []string) tea.Cm
 			})
 		}
 	case "reference", "design":
+		if agent.VoiceProvider == elevenlabs.Provider {
+			return m.showToast(toastInfo, uiText("voice_elevenlabs_reference"))
+		}
 		id, content, found := strings.Cut(value, " ")
 		if !found || !voiceID.MatchString(id) || strings.Contains(id, "/") {
 			break

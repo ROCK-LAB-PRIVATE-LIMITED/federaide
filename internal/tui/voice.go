@@ -244,7 +244,7 @@ func (m *Model) nextVoicePlayback() tea.Cmd {
 				voiceSession.CurrentSessionID(), "", agents.AllAgents())
 		}
 		if agent.VoiceProvider == elevenlabs.Provider {
-			key, err := keys.Get(agentSpeechKey(agent, settings, team))
+			key, err := elevenLabsSpeechKey(keys, agent, settings, team)
 			if err == nil {
 				err = playElevenLabs(ctx, key, agent, item, guidance, func(waiting bool) {
 					hooks.send(voicePlaybackProgress{generation, waiting})
@@ -252,7 +252,7 @@ func (m *Model) nextVoicePlayback() tea.Cmd {
 			}
 			if errors.Is(err, config.ErrSecretNotFound) || errors.Is(err, elevenlabs.ErrKey) {
 				err = errors.New(uiText("elevenlabs_key_needed"))
-				if agent.VoiceTTSEndpoint != "" {
+				if agent.VoiceTTSEndpoint != "" && agent.VoiceTTSEndpoint != elevenlabs.DefaultEndpoint {
 					err = fmt.Errorf(uiText("agent_tts_key_needed"), agent.Name, agent.VoiceTTSEndpoint)
 				}
 			}
@@ -382,6 +382,25 @@ func openSTTClient(ctx context.Context, gs config.GlobalSettings, keys *config.K
 	return client, err
 }
 
+func teamElevenLabsKey(keys *config.Keystore, team string) (string, error) {
+	keyName := elevenlabs.KeyName(team)
+	key, err := keys.Get(keyName)
+	if errors.Is(err, config.ErrSecretNotFound) {
+		return keys.Get("stt_" + keyName)
+	}
+	return key, err
+}
+
+func elevenLabsSpeechKey(keys *config.Keystore, agent config.AgentConfig, settings config.GlobalSettings, team string) (string, error) {
+	if agent.VoiceTTSEndpoint != "" {
+		key, err := keys.Get(agentSpeechKey(agent, settings, team))
+		if !errors.Is(err, config.ErrSecretNotFound) || agent.VoiceTTSEndpoint != elevenlabs.DefaultEndpoint {
+			return key, err
+		}
+	}
+	return teamElevenLabsKey(keys, team)
+}
+
 func agentSpeechKey(agent config.AgentConfig, settings config.GlobalSettings, team string) string {
 	if agent.VoiceTTSEndpoint != "" {
 		scope := strings.Join([]string{team, agent.Name, agent.VoiceProvider, agent.VoiceTTSEndpoint, agent.VoiceTTSAccount}, "\x00")
@@ -486,15 +505,19 @@ func (m *Model) handleVoiceCommand(args []string) tea.Cmd {
 	saved := config.LoadGlobalSettings()
 	gs := sttSettings(saved)
 	if len(args) == 0 {
-		m.appendLog(uiText("voice"), fmt.Sprintf(uiText("voice_setup_summary"), voiceServer(gs),
-			settingBoolText(gs.FedVoiceSTTEnabled), settingBoolText(gs.FedVoiceHotword), microphoneModel(gs)))
-		provider := gs.VoiceSTTProvider
-		if provider == "" {
-			provider = "fedvoice"
+		if gs.VoiceSTTProvider == elevenlabs.Provider {
+			m.appendLog(uiText("voice"), fmt.Sprintf(uiText("voice_setup_elevenlabs"), settingBoolText(gs.FedVoiceSTTEnabled), microphoneModel(gs)))
+		} else {
+			m.appendLog(uiText("voice"), fmt.Sprintf(uiText("voice_setup_summary"), voiceServer(gs),
+				settingBoolText(gs.FedVoiceSTTEnabled), settingBoolText(gs.FedVoiceHotword), microphoneModel(gs)))
+			if gs.FedVoiceAccount != "" {
+				m.appendLog(uiText("voice"), fmt.Sprintf(uiText("voice_account_current"), gs.FedVoiceAccount))
+			}
 		}
-		m.appendLog(uiText("voice"), fmt.Sprintf(uiText("voice_stt_current_provider"), provider))
-		if gs.FedVoiceAccount != "" {
-			m.appendLog(uiText("voice"), fmt.Sprintf(uiText("voice_account_current"), gs.FedVoiceAccount))
+		agent := m.orch.ActiveAgent()
+		if agent.Name != "" {
+			m.appendLog(uiText("voice"), fmt.Sprintf(uiText("voice_tts_current_provider"), agent.Name, speechProviderName(agent.VoiceProvider),
+				settingBoolText(agentVoiceEnabled(agent, saved))))
 		}
 		m.appendLog(uiText("voice"), uiText("voice_setup_usage"))
 		m.syncLayout()
@@ -519,6 +542,9 @@ func (m *Model) handleVoiceCommand(args []string) tea.Cmd {
 			case "stt":
 				gs.FedVoiceSTTEnabled = value
 			case "hotword":
+				if value && gs.VoiceSTTProvider == elevenlabs.Provider {
+					return m.showToast(toastInfo, uiText("voice_elevenlabs_hold_only"))
+				}
 				gs.FedVoiceHotword = value
 			case "send":
 				gs.FedVoiceSend = value
@@ -557,7 +583,7 @@ func (m *Model) handleVoiceCommand(args []string) tea.Cmd {
 	case "key", "elevenlabs-key":
 		if len(args) == 1 || operation == "key" && len(args) == 2 {
 			keys := m.orch.Keystore
-			keyName := "stt_" + elevenlabs.KeyName(m.orch.Paths.TeamDir())
+			keyName := elevenlabs.KeyName(m.orch.Paths.TeamDir())
 			return m.voiceCommand(func(ctx context.Context) voiceOutputMsg {
 				key := strings.Join(args[1:], " ")
 				if key == "" {
@@ -569,10 +595,13 @@ func (m *Model) handleVoiceCommand(args []string) tea.Cmd {
 				}
 				key = strings.TrimSpace(key)
 				if len(key) == 0 || len(key) > 256 || strings.ContainsFunc(key, func(r rune) bool { return r < 33 || r > 126 }) {
+					if operation == "elevenlabs-key" {
+						return voiceOutputMsg{err: errors.New(uiText("elevenlabs_clipboard_invalid"))}
+					}
 					return voiceOutputMsg{err: errors.New(uiText("voice_clipboard_invalid"))}
 				}
 				if operation == "elevenlabs-key" {
-					return voiceOutputMsg{text: uiText("voice_key_saved"), err: keys.Set(keyName, key)}
+					return voiceOutputMsg{text: uiText("elevenlabs_key_saved"), err: keys.Set(keyName, key)}
 				}
 				message, err := verifyAndSaveVoiceKeyAs(ctx, gs, keys, key, "stt_"+fedvoice.TokenKey(voiceServer(gs)))
 				return voiceOutputMsg{text: message, newAccount: err == nil, err: err}
@@ -609,6 +638,9 @@ func (m *Model) handleVoiceCommand(args []string) tea.Cmd {
 			return save()
 		}
 	case "models":
+		if gs.VoiceSTTProvider == elevenlabs.Provider {
+			return m.showToast(toastInfo, fmt.Sprintf(uiText("voice_elevenlabs_model"), microphoneModel(gs)))
+		}
 		return m.listVoiceOptions(gs, false)
 	case "transcribe":
 		if arg != "" {

@@ -28,7 +28,7 @@ func contractorResultLines(sty Styles, result contractor.Snapshot, width int, ex
 		header += " · " + fmt.Sprintf(uiText("contractor_result_request"), result.Request.ID)
 	}
 	lines := []chatLine{{text: safeChatText(header), style: sty.DialogHint, width: width}}
-	if result.Diagnostic != "" && (expanded || result.State != "completed") {
+	if result.Diagnostic != "" && (expanded || result.State != "completed" || result.Page != nil) {
 		lines = appendContractorPreview(lines, sty, result.Diagnostic, width, 2, expanded)
 	}
 	if result.Output != "" {

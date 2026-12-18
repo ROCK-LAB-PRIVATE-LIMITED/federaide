@@ -76,7 +76,6 @@ type terminalSession struct {
 	cmd             *gopty.Cmd
 	mu              sync.Mutex
 	rawBuf          bytes.Buffer
-	bufferOffset    int64
 	readOffset      int64
 	inputOffset     int64
 	lastOutputAt    time.Time
@@ -116,7 +115,7 @@ func TerminalOwnerFrom(ctx context.Context) TerminalOwner {
 }
 
 // HasActiveTerminalSessions excludes completed background jobs whose log
-// tails are retained. Foreground sessions still count until collected or stopped.
+// output is retained. Foreground sessions still count until collected or stopped.
 func HasActiveTerminalSessions() bool {
 	termMgr.mu.Lock()
 	defer termMgr.mu.Unlock()
@@ -292,9 +291,6 @@ func (s *terminalSession) readLoop() {
 			s.mu.Lock()
 			s.rawBuf.Write(buf[:n])
 			s.outputVersion++
-			if s.background && s.rawBuf.Len() > backgroundLogLimit {
-				s.trimBackgroundOutput()
-			}
 			s.lastOutputAt = time.Now()
 			s.mu.Unlock()
 			s.signalOutput()
@@ -333,22 +329,6 @@ func (s *terminalSession) waitLoop() {
 	s.signalOutput()
 }
 
-// Keep absolute cursors valid as old background output falls out of the buffer.
-// Drop any complete echoed secret that straddles the new boundary.
-func (s *terminalSession) trimBackgroundOutput() {
-	drop := s.rawBuf.Len() - backgroundLogLimit
-	raw := s.rawBuf.Bytes()
-	for _, secret := range s.secrets {
-		from := max(0, drop-len(secret)+1)
-		to := min(len(raw), drop+len(secret)-1)
-		if at := bytes.LastIndex(raw[from:to], []byte(secret)); at >= 0 && from+at < drop {
-			drop = max(drop, from+at+len(secret))
-		}
-	}
-	s.rawBuf.Next(drop)
-	s.bufferOffset += int64(drop)
-}
-
 func (s *terminalSession) scrubSecrets(text string) string {
 	s.mu.Lock()
 	secrets := append([]string(nil), s.secrets...)
@@ -365,9 +345,9 @@ func (s *terminalSession) scrubSecrets(text string) string {
 func (s *terminalSession) unreadCleaned() (cleaned string, snapshotLen int64, lastOut time.Time, exited bool, exitErr error) {
 	s.mu.Lock()
 	rawAll := s.rawBuf.Bytes()
-	start := max(0, s.readOffset-s.bufferOffset)
+	start := s.readOffset
 	slice := bytes.Clone(rawAll[start:])
-	snapshotLen = s.bufferOffset + int64(len(rawAll))
+	snapshotLen = int64(len(rawAll))
 	lastOut = s.lastOutputAt
 	exited = s.exited
 	exitErr = s.exitErr
@@ -391,7 +371,7 @@ func (s *terminalSession) requiresSecretLocked() bool {
 	if s.lastWasPassword {
 		return true
 	}
-	start := max(0, s.inputOffset-s.bufferOffset)
+	start := s.inputOffset
 	raw := s.rawBuf.Bytes()[start:]
 	if n := len(raw); n > 4096 {
 		raw = raw[n-4096:]
@@ -413,7 +393,7 @@ func (s *terminalSession) writeInput(data []byte, secret string, unmasked bool) 
 		s.secrets = append(s.secrets, secret)
 	}
 	s.lastWasPassword = secret != "" && len(data) > 0 && data[len(data)-1] != '\n' && data[len(data)-1] != '\r'
-	s.inputOffset = s.bufferOffset + int64(s.rawBuf.Len())
+	s.inputOffset = int64(s.rawBuf.Len())
 	s.lastOutputAt = time.Now()
 	s.mu.Unlock()
 	_, err := s.pty.Write(data)
@@ -485,8 +465,7 @@ func (s *terminalSession) runUntilPausedOrExit(ctx context.Context, logFn func(s
 		}
 		s.mu.Lock()
 		rawAll := s.rawBuf.Bytes()
-		lastLoggedOffset = max(lastLoggedOffset, s.bufferOffset)
-		delta := bytes.Clone(rawAll[lastLoggedOffset-s.bufferOffset:])
+		delta := bytes.Clone(rawAll[lastLoggedOffset:])
 		s.mu.Unlock()
 
 		if len(delta) == 0 {
@@ -549,7 +528,7 @@ func (s *terminalSession) runUntilPausedOrExit(ctx context.Context, logFn func(s
 			s.mu.Lock()
 			s.lastWasPassword = s.lastWasPassword || isSecret
 			isSecret = s.requiresSecretLocked()
-			if s.background && snapLen == s.bufferOffset+int64(s.rawBuf.Len()) {
+			if s.background && snapLen == int64(s.rawBuf.Len()) {
 				s.promptVersion = s.outputVersion
 			}
 			s.mu.Unlock()

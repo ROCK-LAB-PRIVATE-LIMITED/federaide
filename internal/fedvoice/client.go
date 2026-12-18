@@ -405,7 +405,7 @@ func play(ctx context.Context, audio io.Reader, format string) error {
 	} else if path, err := exec.LookPath("mpv"); err == nil {
 		command = exec.CommandContext(ctx, path, "--no-config", "--no-video", "--no-terminal", "--demuxer-lavf-format="+format, "-")
 	} else {
-		return errors.New(i18n.T("voice_player_needed", "Install ffplay or mpv to play FedVoice audio."))
+		return playSystemAudio(ctx, audio, format)
 	}
 	command.Stdin = io.LimitReader(audio, 32<<20)
 	return command.Run()

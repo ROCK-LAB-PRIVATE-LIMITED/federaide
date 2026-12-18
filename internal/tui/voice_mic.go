@@ -253,10 +253,7 @@ func transcribeMic(ctx context.Context, gs config.GlobalSettings, keys *config.K
 }
 
 func transcribeElevenLabs(ctx context.Context, gs config.GlobalSettings, keys *config.Keystore, team string, wav []byte) (string, error) {
-	key, err := keys.Get("stt_" + elevenlabs.KeyName(team))
-	if errors.Is(err, config.ErrSecretNotFound) {
-		key, err = keys.Get(elevenlabs.KeyName(team))
-	}
+	key, err := teamElevenLabsKey(keys, team)
 	if errors.Is(err, config.ErrSecretNotFound) {
 		return "", errors.New(uiText("elevenlabs_key_needed"))
 	}
@@ -284,6 +281,11 @@ func (m *Model) handleMicTest(args []string) tea.Cmd {
 	m.stopMic()
 	m.micTest, m.mic.paused = true, false
 	gs := sttSettings(config.LoadGlobalSettings())
+	if gs.VoiceSTTProvider == elevenlabs.Provider {
+		m.appendLog(uiText("voice_mictest_title"), uiText("voice_elevenlabs_mictest"))
+		m.syncLayout()
+		return m.maybeWakeword()
+	}
 	m.appendLog(uiText("voice_mictest_title"), fmt.Sprintf(uiText("voice_mictest_info"), microphoneModel(gs),
 		micTrigger(gs, "start"), micTrigger(gs, "stop"), micTrigger(gs, "send"), micTrigger(gs, "delete"),
 		micTrigger(gs, "agent"), gs.FedVoiceMicDevice, micVAD(gs, "energy"), micVAD(gs, "silence"),
@@ -299,7 +301,8 @@ func (m *Model) maybeWakeword() tea.Cmd {
 	}
 	global := config.LoadGlobalSettings()
 	gs := sttSettings(global)
-	if gs.VoiceSTTProvider == elevenlabs.Provider || !m.micTest && !(gs.FedVoiceSTTEnabled && gs.FedVoiceHotword) {
+	eleven := gs.VoiceSTTProvider == elevenlabs.Provider
+	if !m.micTest && (eleven || !gs.FedVoiceSTTEnabled || !gs.FedVoiceHotword) {
 		return nil
 	}
 	ctx := m.beginMic("connecting")
@@ -318,6 +321,18 @@ func (m *Model) maybeWakeword() tea.Cmd {
 		}
 		report := func(action, text string, err error) {
 			hooks.send(sessionHookMsg{session: scope, msg: micEvent{gen, action, text, err}})
+		}
+		if eleven {
+			ready := false
+			err := fedvoice.Record(ctx, gs.FedVoiceMicDevice, func(frame []byte) error {
+				if !ready {
+					report("ready", "", nil)
+					ready = true
+				}
+				updateMicLevel(level, voiceEnergy(frame))
+				return nil
+			})
+			return sessionHookMsg{session: scope, msg: micEvent{gen, "ended", "", err}}
 		}
 		err := streamWakewords(ctx, gs, keys, targets, testing, level, report)
 		return sessionHookMsg{session: scope, msg: micEvent{gen, "ended", "", err}}

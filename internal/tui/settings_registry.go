@@ -395,6 +395,18 @@ var globalSettingSpecs = []globalSettingSpec{
 			return v, ""
 		},
 	),
+	globalField("tool_output_context_lines", func(gs *config.GlobalSettings) *int { return &gs.ToolOutputContextLines },
+		func(current int) cmdNode {
+			return cmdNode{Desc: uiText("tool_output_context_lines_desc"), NeedsArg: true, Children: settingValueHint("<lines>", strconv.Itoa(max(1, current)))}
+		},
+		"%d", func(v string) (int, string) {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 1 {
+				return 0, uiText("tool_output_context_lines_invalid")
+			}
+			return n, ""
+		},
+	),
 	globalField("keep_verbatim_count", func(gs *config.GlobalSettings) *int { return &gs.KeepVerbatimCount },
 		func(current int) cmdNode {
 			return cmdNode{Desc: fmt.Sprintf(uiText("recent_turns_kept_verbatim_cur"), current), NeedsArg: true, Children: settingValueHint("<int>=1", fmt.Sprintf("%d", current))}

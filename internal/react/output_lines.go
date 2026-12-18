@@ -1,0 +1,145 @@
+package react
+
+import (
+	"fmt"
+	"strings"
+	"sync"
+
+	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/i18n"
+	"github.com/rock-lab/fedlite/internal/tools"
+)
+
+func outputLinesPerEnd() int { return config.LoadGlobalSettings().ToolOutputContextLines }
+
+func splitOutputLines(value string) []string {
+	if value == "" {
+		return nil
+	}
+	return strings.Split(strings.TrimSuffix(value, "\n"), "\n")
+}
+
+func excerptOutputLines(value string, n int) string {
+	lines := splitOutputLines(value)
+	if len(lines) <= n || len(lines)-n <= n {
+		return value
+	}
+	omitted := i18n.Tf("tool_output_lines_omitted", "… %d lines omitted. Retrieve more from either end.", len(lines)-n-n)
+	return strings.Join(lines[:n], "\n") + "\n" + omitted + "\n" + strings.Join(lines[len(lines)-n:], "\n")
+}
+
+func outputLinePage(value, from string, offset, n int) (string, int, int) {
+	lines := splitOutputLines(value)
+	offset = min(offset, len(lines))
+	size := min(n, len(lines)-offset)
+	next := offset + size
+	start, end := offset, next
+	if from == "tail" {
+		start, end = len(lines)-next, len(lines)-offset
+	}
+	if next == len(lines) {
+		next = 0
+	}
+	return strings.Join(lines[start:end], "\n"), offset, next
+}
+
+func outputOffset(args map[string]any) (int, bool) {
+	value, exists := args["offset"]
+	if !exists {
+		return 0, true
+	}
+	switch n := value.(type) {
+	case float64:
+		if n >= 0 && n < float64(int(^uint(0)>>1)) && n == float64(int(n)) {
+			return int(n), true
+		}
+	case int:
+		if n >= 0 {
+			return n, true
+		}
+	}
+	return 0, false
+}
+
+func validOutputDirection(args map[string]any) bool {
+	value, exists := args["from"]
+	direction, ok := value.(string)
+	return !exists || (ok && (direction == "head" || direction == "tail"))
+}
+
+func outputDirection(args map[string]any) string {
+	if args["from"] == "tail" {
+		return "tail"
+	}
+	return "head"
+}
+
+type retainedTerminalOutput struct {
+	owner      tools.TerminalOwner
+	tool, text string
+}
+
+var terminalOutputs struct {
+	sync.Mutex
+	next  uint64
+	items map[string]retainedTerminalOutput
+	order []string
+}
+
+func isTerminalOutputTool(tool string) bool {
+	switch tool {
+	case "run_terminal_command", foregroundResumeTool, backgroundJobTool, backgroundResumeTool:
+		return true
+	}
+	return false
+}
+
+func terminalModelOutput(tool, raw string, args map[string]any, owner tools.TerminalOwner) string {
+	if _, paging := args["output_id"]; paging {
+		return raw
+	}
+	n := outputLinesPerEnd()
+	preview := excerptOutputLines(raw, n)
+	if preview == raw {
+		return raw
+	}
+	terminalOutputs.Lock()
+	defer terminalOutputs.Unlock()
+	if terminalOutputs.items == nil {
+		terminalOutputs.items = make(map[string]retainedTerminalOutput)
+	}
+	if len(terminalOutputs.order) == 64 {
+		delete(terminalOutputs.items, terminalOutputs.order[0])
+		terminalOutputs.order = terminalOutputs.order[1:]
+	}
+	terminalOutputs.next++
+	id := fmt.Sprintf("terminal-output-%d", terminalOutputs.next)
+	terminalOutputs.items[id] = retainedTerminalOutput{owner: owner, tool: tool, text: raw}
+	terminalOutputs.order = append(terminalOutputs.order, id)
+	return preview + "\n\n" + i18n.Tf("terminal_output_more", "Read more via %s with output_id=%q, from=head or tail, and offset=%d lines.", tool, id, n)
+}
+
+func readTerminalOutput(tool string, args map[string]any, owner tools.TerminalOwner) string {
+	id, _ := args["output_id"].(string)
+	offset, ok := outputOffset(args)
+	for key := range args {
+		if key != "output_id" && key != "from" && key != "offset" {
+			return i18n.T("terminal_output_invalid", "Provide a terminal output ID, head or tail, and a nonnegative line offset.")
+		}
+	}
+	if id == "" || !ok || !validOutputDirection(args) {
+		return i18n.T("terminal_output_invalid", "Provide a terminal output ID, head or tail, and a nonnegative line offset.")
+	}
+	terminalOutputs.Lock()
+	result, ok := terminalOutputs.items[id]
+	terminalOutputs.Unlock()
+	if !ok || result.owner != owner || result.tool != tool {
+		return i18n.T("terminal_output_missing", "Terminal output is unavailable in this conversation.")
+	}
+	from := outputDirection(args)
+	page, _, next := outputLinePage(result.text, from, offset, outputLinesPerEnd())
+	if next > 0 {
+		page += "\n\n" + i18n.Tf("terminal_output_next", "Continue via %s with output_id=%q, from=%s, and offset=%d lines.", tool, id, from, next)
+	}
+	return page
+}

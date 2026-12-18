@@ -23,3 +23,19 @@ func TestContractorResultUsesCompactStatusAndExpandableOutput(t *testing.T) {
 		t.Fatalf("unexpected expanded output %q", expanded)
 	}
 }
+
+func TestInitialContractorApprovalShowsActionFolderAndTaskPreview(t *testing.T) {
+	req := confirmReqMsg{agent: "Rita", toolName: "contractor_codex", args: map[string]any{
+		"action": "background", "folder": "/work/docs", "prompt": "Write a Markdown report\n" + strings.Repeat("body\n", 20),
+	}}
+	card := renderConfirmCard(LoadTheme("kitt"), req, 80)
+	if strings.Contains(card, "\"prompt\"") || strings.Contains(card, "body\nbody\nbody\nbody") ||
+		!strings.Contains(card, "Start contractor in the background") || !strings.Contains(card, "/work/docs") ||
+		!strings.Contains(card, "Ctrl+E") {
+		t.Fatalf("wrong contractor launch card: %q", card)
+	}
+	detail := contractorApprovalDetails(req)
+	if !strings.Contains(detail, strings.Repeat("body\n", 20)) {
+		t.Fatal("full task missing from expanded details")
+	}
+}

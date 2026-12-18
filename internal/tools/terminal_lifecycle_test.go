@@ -305,10 +305,10 @@ func TestBackgroundNaturalFailureStillNotifies(t *testing.T) {
 	}
 }
 
-func TestBackgroundResumeCursorSurvivesLogRollover(t *testing.T) {
+func TestBackgroundResumeCursorAndLogsKeepFullOutput(t *testing.T) {
 	t.Cleanup(CloseAllTerminalSessions)
 	dir := t.TempDir()
-	id, err := StartBackgroundJob(t.Context(), dir, dir, `printf 'old-output\nEnter value: '; read value; printf '%040000d\nfinal-output\n' 0`, nil)
+	id, err := StartBackgroundJob(t.Context(), dir, dir, `printf 'old-output\nEnter value: '; read value; printf '%0100000d\nfinal-output\n' 0`, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,10 +318,10 @@ func TestBackgroundResumeCursorSurvivesLogRollover(t *testing.T) {
 	}
 	got = ResumeBackgroundTerminal(t.Context(), id, TerminalResumeOptions{Input: "answer", AppendNewline: true, Timeout: time.Second}, nil, nil)
 	if strings.Contains(got, "old-output") || !strings.Contains(got, "final-output") {
-		t.Fatalf("resume cursor lost new output after rollover: %.100s (length %d)", got, len(got))
+		t.Fatalf("resume cursor lost new output from the latest cursor: %.100s (length %d)", got, len(got))
 	}
-	tail := ControlBackgroundJob(t.Context(), id, "logs", "", nil)
-	if strings.Contains(tail, "old-output") || !strings.Contains(tail, "final-output") || len(tail) > backgroundLogLimit+100 {
-		t.Fatalf("unexpected retained log tail: %.100s (length %d)", tail, len(tail))
+	logs := ControlBackgroundJob(t.Context(), id, "logs", "", nil)
+	if !strings.Contains(logs, "old-output") || !strings.Contains(logs, "final-output") || !strings.Contains(logs, strings.Repeat("0", 100000)) {
+		t.Fatalf("incomplete retained logs: %.100s (length %d)", logs, len(logs))
 	}
 }
