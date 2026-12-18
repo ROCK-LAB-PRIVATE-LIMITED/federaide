@@ -27,6 +27,7 @@ type startBackgroundChatMsg struct{ session *session.SessionManager }
 type closeBackgroundChatMsg struct{ session *session.SessionManager }
 
 type backgroundChat struct {
+	nativeChatScrollback
 	session       *session.SessionManager
 	title         string
 	prompt        string
@@ -144,6 +145,10 @@ func backgroundText(text string) string {
 
 func (c *backgroundChat) add(item ChatItem) {
 	if len(c.items) == 32 {
+		if c.scrollbackHold == c.items[0] {
+			c.scrollbackHold = nil
+		}
+		c.flushedCount = max(0, c.flushedCount-1)
 		copy(c.items, c.items[1:])
 		c.items = c.items[:31]
 	}
@@ -242,12 +247,17 @@ func (v iphoneBackgroundView) visible() bool {
 
 func (m *Model) iphoneBackgroundClearCmd(previous iphoneBackgroundView) tea.Cmd {
 	next := m.iphoneBackgroundView()
-	if !m.inAltScreen || m.altScreenPending || m.altScreenExiting || m.backgroundClearPending ||
+	if m.inAltScreen || m.altScreenPending || m.altScreenExiting || m.backgroundClearPending ||
 		previous == next || (!previous.visible() && !next.visible()) {
 		return nil
 	}
 	m.backgroundClearPending = true
-	return tea.Sequence(tea.ClearScreen, func() tea.Msg { return backgroundScreenClearedMsg{} })
+	return tea.Sequence(clearNativeScrollback, tea.ClearScreen, func() tea.Msg { return backgroundScreenClearedMsg{} })
+}
+
+func (m *Model) flushBackgroundUpdate(chat *backgroundChat) tea.Cmd {
+	flush := m.flushFinalizedCmd()
+	return tea.Batch(flush, m.ensureRollTick(chat.scrollbackHold != nil))
 }
 
 func (m *Model) backgroundKey(key tea.KeyMsg) (tea.Cmd, bool) {
@@ -281,9 +291,15 @@ func (m *Model) backgroundKey(key tea.KeyMsg) (tea.Cmd, bool) {
 			m.backgroundChatIndex = 0
 			return nil, true
 		case "pgup":
+			if iphoneMode.Load() {
+				return nil, true
+			}
 			chat.scroll += max(1, m.height/2)
 			return nil, true
 		case "pgdown":
+			if iphoneMode.Load() {
+				return nil, true
+			}
 			chat.scroll = max(0, chat.scroll-max(1, m.height/2))
 			return nil, true
 		case "up", "down":
@@ -310,6 +326,10 @@ func (m *Model) backgroundKey(key tea.KeyMsg) (tea.Cmd, bool) {
 			return nil, true
 		case "ctrl+e":
 			chat.expanded = !chat.expanded
+			if iphoneMode.Load() && chat.flushedCount > 0 {
+				chat.flushedCount = 0
+				chat.pendingClearBeforeFlush = true
+			}
 			return nil, true
 		case "enter":
 			if chat.inputVisible && !chat.done {
@@ -419,6 +439,9 @@ func (m *Model) renderBackgroundChat(chat *backgroundChat) string {
 	w, h := max(1, m.width), max(1, m.height-1)
 	header := m.sty.ToolName.Render(TruncateANSI(fmt.Sprintf("%s · %s", chat.status(), chat.title), w, "…"))
 	bottom := []string{TruncateANSI(uiText("background_chat_controls"), w, "…")}
+	if iphoneMode.Load() {
+		bottom = wrapPlainLine(uiText("background_chat_controls"), w)
+	}
 	switch req := chat.request.(type) {
 	case confirmReqMsg:
 		bottom = append(fitLines(renderConfirmCard(m.sty, req, w), w), bottom...)
@@ -444,6 +467,9 @@ func (m *Model) renderBackgroundChat(chat *backgroundChat) string {
 	}
 	if len(bottom) >= h {
 		return strings.Join(bottom[len(bottom)-h:], "\n")
+	}
+	if iphoneMode.Load() {
+		return m.renderInlineChat(chat.items, chat.expanded, &chat.nativeChatScrollback, append([]string{header}, bottom...), w)
 	}
 	room := max(0, h-1-len(bottom))
 	var lines []string

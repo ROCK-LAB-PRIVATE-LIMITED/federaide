@@ -96,10 +96,17 @@ type initialPromptMsg struct {
 }
 
 type altScreenEnteredMsg struct{}
-type altScreenExitedMsg struct{ preserveChat, restorePrimary bool }
+type altScreenExitedMsg struct{ preserveChat bool }
 type clearScrollbackMsg struct{}
 type ideScreenClearedMsg struct{}
 type backgroundScreenClearedMsg struct{}
+
+type nativeChatScrollback struct {
+	flushedCount            int
+	scrollbackHold          ChatItem
+	scrollbackReady         bool
+	pendingClearBeforeFlush bool
+}
 
 // --- Inline State Machine ---
 
@@ -172,18 +179,14 @@ type Model struct {
 	lastVoiceText      string
 	sty                Styles
 
-	sizeReady               bool
-	flushedCount            int
-	scrollbackHold          ChatItem
-	scrollbackReady         bool
+	sizeReady bool
+	nativeChatScrollback
 	inAltScreen             bool
 	altScreenPending        bool
 	altScreenExiting        bool
 	ideAltScreen            bool
 	ideClearPending         bool
-	backgroundAltScreen     bool
 	backgroundClearPending  bool
-	pendingClearBeforeFlush bool
 	mouseOn                 bool
 	ideMouseCapture         bool
 	chatViewport            *chatViewport
@@ -720,30 +723,21 @@ func (m *Model) syncAltScreenCmd() tea.Cmd {
 	if m.chatViewport != nil {
 		return nil
 	}
-	if m.backgroundClearPending || (m.backgroundAltScreen && (m.altScreenPending || m.altScreenExiting)) {
+	if m.backgroundClearPending {
 		return nil
 	}
-	backgroundVisible := m.iphoneBackgroundView().visible()
-	needsAltScreen := m.overlay != overlayNone || backgroundVisible
+	needsAltScreen := m.overlay != overlayNone && !m.iphoneBackgroundView().manager
 	if needsAltScreen && !m.inAltScreen {
 		m.inAltScreen = true
 		m.altScreenPending = true
 		m.altScreenExiting = false
 		m.ideAltScreen = m.overlay == overlayIDE
-		m.backgroundAltScreen = backgroundVisible
-		if m.backgroundAltScreen {
-			// Clear the alternate screen, leaving native foreground scrollback intact.
-			return tea.Sequence(tea.EnterAltScreen, tea.ClearScreen, func() tea.Msg { return altScreenEnteredMsg{} })
-		}
 		return tea.Sequence(tea.ClearScreen, tea.EnterAltScreen, func() tea.Msg { return altScreenEnteredMsg{} })
 	}
 	if !needsAltScreen && m.inAltScreen {
 		m.inAltScreen = false
 		m.altScreenPending = false
 		m.altScreenExiting = true
-		if m.backgroundAltScreen {
-			return tea.Sequence(tea.ClearScreen, tea.ExitAltScreen, func() tea.Msg { return altScreenExitedMsg{restorePrimary: true} })
-		}
 		if m.ideAltScreen {
 			m.ideAltScreen = false
 			return tea.Sequence(tea.ExitAltScreen, func() tea.Msg { return altScreenExitedMsg{preserveChat: true} })
@@ -753,40 +747,50 @@ func (m *Model) syncAltScreenCmd() tea.Cmd {
 	return nil
 }
 
+func (m *Model) nativeChat() ([]ChatItem, bool, *nativeChatScrollback) {
+	if chat := m.iphoneBackgroundView().chat; chat != nil {
+		return chat.items, chat.expanded, &chat.nativeChatScrollback
+	}
+	return m.items, m.expanded, &m.nativeChatScrollback
+}
+
+func clearNativeScrollback() tea.Msg {
+	_, _ = os.Stdout.WriteString("\x1b[3J")
+	return clearScrollbackMsg{}
+}
+
 func (m *Model) flushFinalizedCmd() tea.Cmd {
-	if m.chatViewport != nil || !m.sizeReady || m.overlay != overlayNone || m.inAltScreen || m.altScreenPending || m.altScreenExiting {
-		m.scrollbackHold = nil
+	items, expanded, state := m.nativeChat()
+	if m.chatViewport != nil || !m.sizeReady || m.overlay != overlayNone || m.inAltScreen || m.altScreenPending || m.altScreenExiting || m.backgroundClearPending {
+		state.scrollbackHold = nil
 		return nil
 	}
 	var cmds []tea.Cmd
-	replaying := m.pendingClearBeforeFlush
+	replaying := state.pendingClearBeforeFlush
 	if replaying {
-		m.scrollbackHold = nil
-		m.pendingClearBeforeFlush = false
-		cmds = append(cmds, func() tea.Msg {
-			_, _ = os.Stdout.WriteString("\x1b[3J")
-			return clearScrollbackMsg{}
-		}, tea.ClearScreen)
+		state.scrollbackHold = nil
+		state.pendingClearBeforeFlush = false
+		cmds = append(cmds, clearNativeScrollback, tea.ClearScreen)
 	}
-	if m.flushedCount < len(m.items) {
+	if state.flushedCount < len(items) {
 		var chunks []string
-		for m.flushedCount < len(m.items) {
-			it := m.items[m.flushedCount]
+		for state.flushedCount < len(items) {
+			it := items[state.flushedCount]
 			if !isChatItemFinalized(it) {
 				break
 			}
-			rendered := it.Render(m.sty, m.width, m.expanded)
+			rendered := it.Render(m.sty, m.width, expanded)
 			if strings.TrimSpace(rendered) != "" {
 				if item, ok := it.(chatOverflowItem); ok {
 					rows := item.overflowRows()
 					if !replaying && len(rows) > 0 {
 						// Once printed, native scrollback is static. Give visible
 						// clipped rows a pass in the live view before archiving.
-						if m.scrollbackHold != it {
-							m.scrollbackHold = it
-							m.scrollbackReady = false
+						if state.scrollbackHold != it {
+							state.scrollbackHold = it
+							state.scrollbackReady = false
 						}
-						if !m.scrollbackReady {
+						if !state.scrollbackReady {
 							break
 						}
 					}
@@ -794,10 +798,10 @@ func (m *Model) flushFinalizedCmd() tea.Cmd {
 				}
 				chunks = append(chunks, strings.Join(fitLines(rendered, max(1, m.width)), "\n"))
 			}
-			if m.scrollbackHold == it {
-				m.scrollbackHold = nil
+			if state.scrollbackHold == it {
+				state.scrollbackHold = nil
 			}
-			m.flushedCount++
+			state.flushedCount++
 		}
 		if len(chunks) > 0 {
 			cmds = append(cmds, tea.Println(strings.Join(chunks, "\n\n")+"\n"))
@@ -832,6 +836,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case closeBackgroundChatMsg:
 		if chat := m.backgroundChatFor(event.session); chat != nil {
 			chat.finish()
+			if m.iphoneBackgroundView().chat == chat {
+				return m, m.flushBackgroundUpdate(chat)
+			}
 		}
 		return m, nil
 	}
@@ -861,6 +868,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if event.background {
 			if chat := m.backgroundChatFor(event.session); chat != nil && !chat.done {
 				chat.receive(m.sty, event.msg)
+				if m.iphoneBackgroundView().chat == chat {
+					return m, m.flushBackgroundUpdate(chat)
+				}
 			}
 			return m, nil
 		}
@@ -873,10 +883,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		var flushCmd tea.Cmd
-		if m.scrollbackHold != nil {
+		_, _, native := m.nativeChat()
+		if native.scrollbackHold != nil {
 			flushCmd = m.flushFinalizedCmd()
 		}
-		return m, tea.Batch(flushCmd, m.ensureRollTick(m.scrollbackHold != nil))
+		return m, tea.Batch(flushCmd, m.ensureRollTick(native.scrollbackHold != nil))
 	}
 	colorPicker := m.mode == modeOnboarding && m.onb != nil && m.onb.step == onbStepColor
 	inIDE := m.overlay == overlayIDE && m.ide != nil
@@ -927,6 +938,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 	}
 	altCmd := m.syncAltScreenCmd()
+	backgroundCmd := m.iphoneBackgroundClearCmd(previousBackgroundView)
 	flushCmd := m.flushFinalizedCmd()
 	animCmd := m.ensureAnimTick()
 	probe := false
@@ -937,7 +949,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		confirmReqMsg, clarifyReqMsg, toolResultMsg, toolErrorMsg, reindexDoneMsg, aiEndMsg, turnEndMsg, react.SubagentProgress:
 		probe = true
 	}
-	rollCmd := m.ensureRollTick(probe || m.scrollbackHold != nil)
+	_, _, native := m.nativeChat()
+	rollCmd := m.ensureRollTick(probe || native.scrollbackHold != nil)
 
 	var seq []tea.Cmd
 	if altCmd != nil {
@@ -947,7 +960,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.ideClearPending = true
 		seq = append(seq, tea.Sequence(tea.ClearScreen, func() tea.Msg { return ideScreenClearedMsg{} }))
 	}
-	if backgroundCmd := m.iphoneBackgroundClearCmd(previousBackgroundView); backgroundCmd != nil {
+	if backgroundCmd != nil {
 		seq = append(seq, backgroundCmd)
 	}
 	if flushCmd != nil {
@@ -1335,13 +1348,16 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case backgroundScreenClearedMsg:
 		m.backgroundClearPending = false
+		if m.overlay == overlayNone {
+			_, _, state := m.nativeChat()
+			*state = nativeChatScrollback{}
+		}
 		return m, nil
 
 	case altScreenExitedMsg:
 		m.altScreenExiting = false
-		if msg.restorePrimary {
-			m.backgroundAltScreen = false
-			m.syncLayout()
+		if chat := m.iphoneBackgroundView().chat; chat != nil {
+			chat.nativeChatScrollback = nativeChatScrollback{pendingClearBeforeFlush: true}
 			return m, nil
 		}
 		if msg.preserveChat {
@@ -3448,11 +3464,8 @@ func (m *Model) View() string {
 	if m.quitting || !m.sizeReady {
 		return ""
 	}
-	if m.backgroundClearPending || (m.backgroundAltScreen && (m.altScreenPending || m.altScreenExiting)) {
+	if m.backgroundClearPending || (m.altScreenExiting && m.iphoneBackgroundView().visible()) {
 		return ""
-	}
-	if chat := m.activeBackgroundChat(); chat != nil && m.backgroundNavigationAllowed() && m.overlay == overlayNone {
-		return m.renderBackgroundChat(chat)
 	}
 	m.rollFrame++
 	for slot, track := range m.rollingLines {
@@ -3462,6 +3475,9 @@ func (m *Model) View() string {
 	}
 	m.rollNow = time.Now()
 	m.rollVisible = false
+	if chat := m.activeBackgroundChat(); chat != nil && m.backgroundNavigationAllowed() && m.overlay == overlayNone {
+		return m.renderBackgroundChat(chat)
+	}
 	if m.chatViewport != nil {
 		return m.renderChatViewport()
 	}
@@ -3483,17 +3499,20 @@ func (m *Model) View() string {
 		return m.renderOverlayWithActivity(w, h)
 	}
 
-	if m.scrollbackHold != nil {
-		// A card outside the visible rows can be printed on the next tick.
-		m.scrollbackReady = true
-		m.rollVisible = true
-	}
 	bot := m.renderBottomArea()
 	w := m.width
 	if w < 16 {
 		w = 16
 	}
-	botLines := strings.Split(bot, "\n")
+	return m.renderInlineChat(m.items, m.expanded, &m.nativeChatScrollback, strings.Split(bot, "\n"), w)
+}
+
+func (m *Model) renderInlineChat(items []ChatItem, expanded bool, state *nativeChatScrollback, botLines []string, w int) string {
+	if state.scrollbackHold != nil {
+		// A card outside the visible rows can be printed on the next tick.
+		state.scrollbackReady = true
+		m.rollVisible = true
+	}
 	for i, l := range botLines {
 		if lipgloss.Width(l) > w {
 			botLines[i] = TruncateANSI(l, w, "…")
@@ -3510,9 +3529,9 @@ func (m *Model) View() string {
 	var liveLines []string
 	holdFirst, holdEnd := -1, -1
 	overflow := make(map[int]chatOverflowRow)
-	for i := m.flushedCount; i < len(m.items); i++ {
-		it := m.items[i]
-		rendered := it.Render(m.sty, w, m.expanded)
+	for i := state.flushedCount; i < len(items); i++ {
+		it := items[i]
+		rendered := it.Render(m.sty, w, expanded)
 		if strings.TrimSpace(rendered) == "" {
 			continue
 		}
@@ -3525,7 +3544,7 @@ func (m *Model) View() string {
 			}
 		}
 		itemLines := fitLines(rendered, w)
-		if it == m.scrollbackHold {
+		if it == state.scrollbackHold {
 			holdFirst, holdEnd = len(liveLines), len(liveLines)+len(itemLines)
 		}
 		liveLines = append(liveLines, itemLines...)
@@ -3550,7 +3569,7 @@ func (m *Model) View() string {
 			if hold {
 				tail := m.rollingLines[row.id].tailShown
 				if tail.IsZero() || m.rollNow.Sub(tail) < m.rollRedrawInterval() {
-					m.scrollbackReady = false
+					state.scrollbackReady = false
 				}
 			}
 		}

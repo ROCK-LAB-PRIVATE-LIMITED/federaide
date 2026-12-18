@@ -111,33 +111,37 @@ func TestBackgroundManagerShowsQueueAndOpensRequestedSession(t *testing.T) {
 	}
 }
 
-func TestIPhoneBackgroundSwitchClearsBeforePaintingAndRestoresMain(t *testing.T) {
+func TestIPhoneBackgroundUsesMainScreenAndIndependentScrollback(t *testing.T) {
 	previousPhoneMode := iphoneMode.Swap(true)
 	t.Cleanup(func() { iphoneMode.Store(previousPhoneMode) })
-	m := &Model{sizeReady: true, mode: modeChat, input: textarea.New(), flushedCount: 3,
-		backgroundChats: []*backgroundChat{{title: "First"}, {title: "Second"}}}
+	first := &backgroundChat{title: "First", items: []ChatItem{&UserMsgItem{Author: "First", Text: "First archived prompt"}}}
+	second := &backgroundChat{title: "Second", items: []ChatItem{&UserMsgItem{Author: "Second", Text: "Second archived prompt"}}}
+	m := &Model{sizeReady: true, mode: modeChat, width: 40, height: 14, sty: LoadTheme("kitt"), input: textarea.New(),
+		backgroundChats: []*backgroundChat{first, second}, items: []ChatItem{&UserMsgItem{Author: "You", Text: "Main prompt"}},
+		nativeChatScrollback: nativeChatScrollback{flushedCount: 1}}
 	m.input.SetValue("foreground draft")
 
-	m.backgroundKey(tea.KeyMsg{Type: tea.KeyCtrlN})
-	if cmd := m.syncAltScreenCmd(); cmd == nil || !m.backgroundAltScreen || !m.altScreenPending || m.View() != "" {
-		t.Fatal("the first background frame could paint before clearing the alternate screen")
-	}
-	m.updateInner(altScreenEnteredMsg{})
 	previous := m.iphoneBackgroundView()
+	m.backgroundKey(tea.KeyMsg{Type: tea.KeyCtrlN})
+	if m.syncAltScreenCmd() != nil || m.iphoneBackgroundClearCmd(previous) == nil || m.View() != "" || m.flushFinalizedCmd() != nil {
+		t.Fatal("a background switch entered the alternate screen or wrote before clearing the primary screen")
+	}
+	m.updateInner(backgroundScreenClearedMsg{})
+	if cmd := m.flushFinalizedCmd(); cmd == nil || first.flushedCount != 1 || second.flushedCount != 0 || m.flushedCount != 1 {
+		t.Fatal("the primary scrollback did not archive the selected background transcript independently")
+	}
+	if view := m.View(); !strings.Contains(view, "Ctrl+N/P Switch") || strings.Contains(view, "First archived prompt") {
+		t.Fatalf("the live view lost the cycle shortcut or duplicated an archived prompt: %s", view)
+	}
+	previous = m.iphoneBackgroundView()
 	m.backgroundKey(tea.KeyMsg{Type: tea.KeyCtrlN})
 	if cmd := m.iphoneBackgroundClearCmd(previous); cmd == nil || !m.backgroundClearPending || m.View() != "" {
 		t.Fatal("switching between background chats did not wait for a clear")
 	}
 	m.backgroundKey(tea.KeyMsg{Type: tea.KeyEsc})
-	if cmd := m.syncAltScreenCmd(); cmd != nil {
-		t.Fatal("an outstanding background clear could run after returning to the foreground")
-	}
 	m.updateInner(backgroundScreenClearedMsg{})
-	if cmd := m.syncAltScreenCmd(); cmd == nil || !m.altScreenExiting || m.View() != "" {
-		t.Fatal("the foreground could paint before the alternate screen was restored")
-	}
-	m.updateInner(altScreenExitedMsg{restorePrimary: true})
-	if m.backgroundAltScreen || m.altScreenExiting || m.flushedCount != 3 || m.pendingClearBeforeFlush || m.input.Value() != "foreground draft" {
-		t.Fatal("restoring the primary screen altered the foreground draft or transcript state")
+	if m.syncAltScreenCmd() != nil || m.flushedCount != 0 || m.flushFinalizedCmd() == nil || m.flushedCount != 1 ||
+		m.input.Value() != "foreground draft" || second.flushedCount != 0 {
+		t.Fatal("returning to the main chat did not replay its transcript while keeping its draft")
 	}
 }
