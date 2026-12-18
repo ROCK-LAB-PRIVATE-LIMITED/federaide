@@ -209,51 +209,73 @@ func contractorApprovalDetails(req confirmReqMsg) string {
 	return fmt.Sprintf(uiText("contractor_approval_detail"), PrettyToolName(req.toolName), req.args["job_id"], prompt)
 }
 
+func showContractorApprovalDetails(req confirmReqMsg) (confirmReqMsg, string) {
+	if req.args["approval_view"] != contractor.ApprovalFull {
+		return req, ""
+	}
+	detail := contractorApprovalDetails(req)
+	req.detailsShown = detail != ""
+	return req, detail
+}
+
 func renderConfirmCard(sty Styles, req confirmReqMsg, width int) string {
 	box, innerW := fullWidthDialog(sty.DialogBox, width)
 	hdr := sty.ToastWarn.Render(uiText("approval_required")) + " " +
 		sty.ToolName.Render(req.agent+" → "+PrettyToolName(req.toolName))
 
 	var preview string
-	switch req.toolName {
-	case "edit_file":
-		fp, _ := req.args["filepath"].(string)
-		s, _ := req.args["search"].(string)
-		r, _ := req.args["replace"].(string)
-		preview = sty.DialogHint.Render(uiText("file")+fp) + "\n" + RenderDiff(sty, s, r, innerW, false)
-	case "save_file":
-		fp, _ := req.args["filepath"].(string)
-		c, _ := req.args["content"].(string)
-		preview = sty.DialogHint.Render(uiText("file")+fp) + "\n" + RenderCodePreview(sty, fp, c, innerW, 8, false)
-	case "read":
-		p, _ := req.args["path"].(string)
-		if p == "" {
-			p = "."
+	contractorRequest, _ := req.args["request"].(string)
+	if strings.HasPrefix(req.toolName, contractor.Prefix) && contractorRequest != "" {
+		lines := strings.SplitN(safeChatText(contractor.ApprovalPreview(contractorRequest)), "\n", 4)
+		for i := range lines {
+			lines[i] = TruncateANSI(strings.ReplaceAll(lines[i], "\n", " "), innerW, "…")
 		}
-		preview = sty.DialogHint.Render(uiText("path") + p)
-	case "renderpdf":
-		outP, _ := req.args["output_path"].(string)
-		mdP, _ := req.args["markdown_path"].(string)
-		mdTxt, _ := req.args["markdown"].(string)
-		if outP == "" {
-			outP = uiText("default_in_workspace")
+		preview = sty.DialogHint.Render(strings.Join(lines, "\n"))
+	} else {
+		switch req.toolName {
+		case "edit_file":
+			fp, _ := req.args["filepath"].(string)
+			s, _ := req.args["search"].(string)
+			r, _ := req.args["replace"].(string)
+			preview = sty.DialogHint.Render(uiText("file")+fp) + "\n" + RenderDiff(sty, s, r, innerW, false)
+		case "save_file":
+			fp, _ := req.args["filepath"].(string)
+			c, _ := req.args["content"].(string)
+			preview = sty.DialogHint.Render(uiText("file")+fp) + "\n" + RenderCodePreview(sty, fp, c, innerW, 8, false)
+		case "read":
+			p, _ := req.args["path"].(string)
+			if p == "" {
+				p = "."
+			}
+			preview = sty.DialogHint.Render(uiText("path") + p)
+		case "renderpdf":
+			outP, _ := req.args["output_path"].(string)
+			mdP, _ := req.args["markdown_path"].(string)
+			mdTxt, _ := req.args["markdown"].(string)
+			if outP == "" {
+				outP = uiText("default_in_workspace")
+			}
+			if mdP != "" {
+				preview = sty.DialogHint.Render(uiText("output") + outP + uiText("dialog_source") + mdP)
+			} else {
+				preview = sty.DialogHint.Render(uiText("output")+outP) + "\n" + RenderCodePreview(sty, "doc.md", mdTxt, innerW, 8, false)
+			}
+		case "run_terminal_command":
+			cmd, _ := req.args["command"].(string)
+			preview = RenderCodePreview(sty, "cmd.sh", cmd, innerW, 6, false)
+		default:
+			b, _ := json.MarshalIndent(req.args, "", "  ")
+			preview = RenderCodePreview(sty, "args.json", string(b), innerW, 8, false)
 		}
-		if mdP != "" {
-			preview = sty.DialogHint.Render(uiText("output") + outP + uiText("dialog_source") + mdP)
-		} else {
-			preview = sty.DialogHint.Render(uiText("output")+outP) + "\n" + RenderCodePreview(sty, "doc.md", mdTxt, innerW, 8, false)
-		}
-	case "run_terminal_command":
-		cmd, _ := req.args["command"].(string)
-		preview = RenderCodePreview(sty, "cmd.sh", cmd, innerW, 6, false)
-	default:
-		b, _ := json.MarshalIndent(req.args, "", "  ")
-		preview = RenderCodePreview(sty, "args.json", string(b), innerW, 8, false)
-	}
 
+	}
 	hint := sty.DialogHint.Render(uiText("type_y_to_allow_n"))
-	if contractorApprovalDetails(req) != "" {
-		hint = sty.DialogHint.Render(uiText("contractor_review_full_request")) + "\n" + hint
+	if strings.HasPrefix(req.toolName, contractor.Prefix) && contractorRequest != "" {
+		label := "contractor_expand_approval"
+		if req.detailsShown {
+			label = "contractor_review_full_request"
+		}
+		hint = sty.DialogHint.Width(innerW).Render(uiText(label)) + "\n" + hint
 	}
 	return box.
 		BorderForeground(lipgloss.Color(sty.Palette.Warning)).

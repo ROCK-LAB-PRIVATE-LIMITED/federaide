@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -147,6 +148,7 @@ type altScreenKeyboardOutput struct {
 	*os.File
 	inline          bool
 	clearScrollback bool
+	keyboardFlags   int
 }
 
 func (out altScreenKeyboardOutput) WriteString(s string) (int, error) {
@@ -159,11 +161,11 @@ func (out altScreenKeyboardOutput) WriteString(s string) (int, error) {
 		}
 		n, err := out.File.WriteString(s)
 		if err == nil {
-			_, err = out.File.WriteString(ansi.ResetModeAutoWrap + ansi.PushKittyKeyboard(terminalKeyboardFlags()))
+			_, err = out.File.WriteString(terminalScreenEnter(out.keyboardFlags))
 		}
 		return n, err
 	case ansi.ResetAltScreenSaveCursorMode:
-		_, _ = out.File.WriteString(ansi.PopKittyKeyboard(1) + ansi.SetModeAutoWrap)
+		_, _ = out.File.WriteString(terminalScreenLeave(out.keyboardFlags))
 		n, err := out.File.WriteString(s)
 		if err == nil && out.inline {
 			_, err = out.File.WriteString(ansi.ResetModeAutoWrap)
@@ -173,8 +175,27 @@ func (out altScreenKeyboardOutput) WriteString(s string) (int, error) {
 	return out.File.WriteString(s)
 }
 
-func terminalKeyboardFlags() int {
-	if iphoneMode.Load() {
+func terminalScreenEnter(flags int) string {
+	if flags == 0 {
+		return ansi.ResetModeAutoWrap
+	}
+	return ansi.ResetModeAutoWrap + ansi.PushKittyKeyboard(flags)
+}
+
+func terminalScreenLeave(flags int) string {
+	if flags == 0 {
+		return ansi.SetModeAutoWrap
+	}
+	return ansi.PopKittyKeyboard(1) + ansi.SetModeAutoWrap
+}
+
+func terminalKeyboardFlags(platform string, iphone bool) int {
+	// Bubble Tea v1's Windows console reader receives individual key records.
+	// Kitty reports can arrive as literal characters instead of ANSI messages.
+	if platform == "windows" {
+		return 0
+	}
+	if iphone {
 		return ansi.KittyDisambiguateEscapeCodes
 	}
 	return ansi.KittyDisambiguateEscapeCodes | ansi.KittyReportEventTypes
@@ -287,8 +308,9 @@ func RunCLI(opts CLIOptions) {
 		progOpts = append(progOpts, tea.WithAltScreen())
 	}
 	inline := interactiveOutput && !useAltScreen
+	keyboardFlags := terminalKeyboardFlags(runtime.GOOS, iphoneMode.Load())
 	if interactiveOutput {
-		progOpts = append(progOpts, tea.WithOutput(altScreenKeyboardOutput{File: os.Stdout, inline: inline, clearScrollback: iphoneMode.Load()}))
+		progOpts = append(progOpts, tea.WithOutput(altScreenKeyboardOutput{File: os.Stdout, inline: inline, clearScrollback: iphoneMode.Load(), keyboardFlags: keyboardFlags}))
 		if model.chatViewport != nil && model.mouseOn {
 			progOpts = append(progOpts, tea.WithMouseCellMotion())
 		}
@@ -299,9 +321,8 @@ func RunCLI(opts CLIOptions) {
 	debuglog.SetPhase("tui_running")
 	// Keep the main screen's keyboard mode on its own stack so modal
 	// alternate screens and the shell retain their original modes.
-	extendedKeys := inline
-	if extendedKeys {
-		_, _ = os.Stdout.WriteString(ansi.ResetModeAutoWrap + ansi.PushKittyKeyboard(terminalKeyboardFlags()))
+	if inline {
+		_, _ = os.Stdout.WriteString(terminalScreenEnter(keyboardFlags))
 	}
 	_, err = p.Run()
 	model.stopVoice()
@@ -315,8 +336,8 @@ func RunCLI(opts CLIOptions) {
 			fmt.Fprintln(os.Stderr, uiText("could_not_save_ide_preferences"), saveErr)
 		}
 	}
-	if extendedKeys {
-		_, _ = os.Stdout.WriteString(ansi.PopKittyKeyboard(1) + ansi.SetModeAutoWrap)
+	if inline {
+		_, _ = os.Stdout.WriteString(terminalScreenLeave(keyboardFlags))
 	}
 	if interactiveOutput {
 		clearTerminal()

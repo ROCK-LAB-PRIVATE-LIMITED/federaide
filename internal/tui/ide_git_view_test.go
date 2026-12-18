@@ -76,3 +76,36 @@ func TestGitSelectedFilenameScrolls(t *testing.T) {
 		t.Fatalf("expected the selected diff filename to scroll within its row, got %q then %q", first[1], second[1])
 	}
 }
+
+func TestWindowsUsesNativeKeyboardOnBothScreens(t *testing.T) {
+	flags := terminalKeyboardFlags("windows", false)
+	if flags != 0 || terminalScreenEnter(flags) != ansi.ResetModeAutoWrap || terminalScreenLeave(flags) != ansi.SetModeAutoWrap {
+		t.Fatal("Windows main screen must avoid Kitty keyboard protocol")
+	}
+	path := filepath.Join(t.TempDir(), "terminal-output")
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	out := altScreenKeyboardOutput{File: file, inline: true, keyboardFlags: flags}
+	for _, seq := range []string{ansi.SetAltScreenSaveCursorMode, ansi.ResetAltScreenSaveCursorMode} {
+		if _, err := out.WriteString(seq); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := ansi.SetAltScreenSaveCursorMode + ansi.ResetModeAutoWrap + ansi.SetModeAutoWrap + ansi.ResetAltScreenSaveCursorMode + ansi.ResetModeAutoWrap
+	if string(raw) != want {
+		t.Fatalf("wrong Windows screen transitions: %q", raw)
+	}
+	if got := terminalKeyboardFlags("darwin", false); got != ansi.KittyDisambiguateEscapeCodes|ansi.KittyReportEventTypes {
+		t.Fatalf("desktop keyboard flags changed: %d", got)
+	}
+	if got := terminalKeyboardFlags("linux", true); got != ansi.KittyDisambiguateEscapeCodes {
+		t.Fatalf("iPhone keyboard flags changed: %d", got)
+	}
+}

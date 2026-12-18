@@ -52,10 +52,18 @@ func TestContractorProcess(t *testing.T) {
 			os.Exit(8)
 		}
 		reply(map[string]any{"type": "result", "text": "done " + input["input"].(string)})
+	case "hermes", "hermes-failed":
+		reply(map[string]any{"type": "system", "subtype": "init", "session_id": "session"})
+		reply(map[string]any{"type": "text", "text": "partial"})
+		if os.Args[i+1] == "hermes-failed" {
+			reply(map[string]any{"type": "result", "text": "partial", "exit_code": 1, "error": "turn incomplete"})
+			os.Exit(1)
+		}
+		reply(map[string]any{"type": "result", "text": "complete structured answer", "exit_code": 0})
 	case "malformed":
 		_, _ = fmt.Fprintln(os.Stdout, "broken JSON")
 	case "unavailable":
-		reply(map[string]any{"type": "request", "kind": "approval", "id": "required", "prompt": strings.Repeat("x", maxRequestPrompt+1)})
+		reply(map[string]any{"type": "request", "kind": "input", "id": "required", "prompt": strings.Repeat("x", maxRequestPrompt+1)})
 	case "needs-permission":
 		os.Exit(23)
 	case "hang":
@@ -74,7 +82,7 @@ func TestContractorProcess(t *testing.T) {
 		}
 		reply(map[string]any{"id": 3, "result": map[string]any{}})
 		reply(map[string]any{"method": "turn/started", "params": map[string]any{"threadId": "thread", "turn": map[string]any{"id": "turn"}}})
-		reply(map[string]any{"id": "approval", "method": "item/commandExecution/requestApproval", "params": map[string]any{"threadId": "thread", "turnId": "turn", "command": "echo report " + strings.Repeat("section ", 1200) + "END OF REPORT"}})
+		reply(map[string]any{"id": "approval", "method": "item/commandExecution/requestApproval", "params": map[string]any{"threadId": "thread", "turnId": "turn", "command": "echo report " + strings.Repeat("section ", 12000) + "END OF REPORT"}})
 		decision, response := "decline", "declined"
 		if os.Args[i+1] == "codex-write" {
 			decision, response = "accept", "written"
@@ -290,5 +298,44 @@ func TestCodexLongApprovalCanCompleteFileTask(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join(folder, "research.md"))
 	if err != nil || string(content) != "# Research\n" {
 		t.Fatalf("%q %v", content, err)
+	}
+}
+
+func TestHermesUsesTerminalJSONLEvent(t *testing.T) {
+	for _, tc := range []struct{ mode, state, output string }{
+		{"hermes", "completed", "complete structured answer"},
+		{"hermes-failed", "failed", "partial"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			var m Manager
+			p := helperProfile(t, tc.mode, "hermes")
+			j, err := m.Start(t.Context(), p, Owner{}, t.TempDir(), "task", false, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer j.Stop()
+			if got := j.Wait(t.Context(), 5*time.Second); got.State != tc.state || got.Output != tc.output {
+				t.Fatalf("%+v", got)
+			}
+		})
+	}
+}
+
+func TestStopApprovalPolicyNeverSendsApproval(t *testing.T) {
+	var manager Manager
+	profile := helperProfile(t, "codex-write", "codex-app-server")
+	profile.ApprovalMode = ApprovalStop
+	folder := t.TempDir()
+	job, err := manager.Start(t.Context(), profile, Owner{}, folder, "write", false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer job.Stop()
+	result := job.Wait(t.Context(), 5*time.Second)
+	if result.State != "permission_unavailable" || result.Request != nil || !strings.Contains(result.Diagnostic, "profile stops") {
+		t.Fatalf("%+v", result)
+	}
+	if _, err := os.Stat(filepath.Join(folder, "research.md")); !os.IsNotExist(err) {
+		t.Fatal("contractor wrote a file under the stop policy")
 	}
 }

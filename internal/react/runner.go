@@ -35,6 +35,7 @@ import (
 	"github.com/rock-lab/fedlite/internal/affect"
 	"github.com/rock-lab/fedlite/internal/compress"
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/contractor"
 	"github.com/rock-lab/fedlite/internal/debuglog"
 	"github.com/rock-lab/fedlite/internal/i18n"
 	"github.com/rock-lab/fedlite/internal/llm"
@@ -1653,7 +1654,7 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 
 					if r.hooks != nil {
 						switch {
-						case timedMedia:
+						case timedMedia || strings.HasPrefix(tName, contractor.Prefix):
 							r.hooks.OnToolResult(agent.Name, agent.Color, tName, scrubSummaryText(rawOut))
 						case tName != "search_web":
 							r.hooks.OnToolResult(agent.Name, agent.Color, tName, scrubSummary(contextContent))

@@ -35,6 +35,8 @@ type Request struct {
 	Secret   bool   `json:"secret,omitempty"`
 }
 
+func (r Request) NeedsUserDecision() bool { return r.Kind == "approval" || r.UserOnly }
+
 type Snapshot struct {
 	ID         string   `json:"job_id"`
 	State      string   `json:"state"`
@@ -228,7 +230,7 @@ func (m *Manager) launch(startContext, ctx context.Context, j *Job, prompt strin
 		case exitErr != nil && !server:
 			j.state = "failed"
 			_, _ = j.diagnostic.Write([]byte("\n" + exitErr.Error()))
-		case (p.Format == "protocol" || p.Format == "claude-sdk" || server || p.Format == "claude" || p.Format == "codex" || p.Format == "json") && j.state != "result":
+		case (p.Format == "protocol" || p.Format == "claude-sdk" || server || p.Format == "claude" || p.Format == "codex" || p.Format == "json" || p.Format == "hermes") && j.state != "result":
 			j.state = "failed"
 			_, _ = j.diagnostic.Write([]byte("\nNo complete structured result."))
 		default:
@@ -305,6 +307,8 @@ func (j *Job) read(r io.Reader, notify func(Event)) error {
 
 func (j *Job) accept(raw []byte, notify func(Event)) error {
 	var msg struct {
+		ExitCode          *int                        `json:"exit_code"`
+		Error             json.RawMessage             `json:"error"`
 		Type              string                      `json:"type"`
 		Subtype           string                      `json:"subtype"`
 		Text              string                      `json:"text"`
@@ -354,6 +358,24 @@ func (j *Job) accept(raw []byte, notify func(Event)) error {
 			_ = json.Unmarshal(body, &text)
 			j.setResult(text, "result")
 		}
+	case "hermes":
+		if msg.Type == "result" {
+			if msg.ExitCode == nil {
+				return errors.New(i18n.T("contractor_hermes_result_invalid", "Hermes returned a result without an exit status."))
+			}
+			if *msg.ExitCode != 0 {
+				j.setResult(msg.Text, "failed")
+				j.mu.Lock()
+				if len(msg.Error) > 0 && string(msg.Error) != "null" {
+					diagnostic := string(msg.Error)
+					_ = json.Unmarshal(msg.Error, &diagnostic)
+					_, _ = j.diagnostic.Write([]byte(diagnostic))
+				}
+				j.mu.Unlock()
+			} else {
+				j.setResult(msg.Text, "result")
+			}
+		}
 	case "protocol", "claude-sdk":
 		switch msg.Type {
 		case "progress":
@@ -374,10 +396,13 @@ func (j *Job) accept(raw []byte, notify func(Event)) error {
 }
 
 func (j *Job) publishRequest(req Request, notify func(Event)) error {
+	if j.profile.EffectiveApprovalMode() == ApprovalStop && req.NeedsUserDecision() {
+		return fmt.Errorf("%w %s", errPermissionUnavailable, i18n.T("contractor_approval_stopped", "This contractor profile stops the job when it requests permission or user input."))
+	}
 	if req.ID == "" || len(req.ID) > 128 || (req.Kind != "input" && req.Kind != "approval") {
 		return errors.New(i18n.T("contractor_error_invalid_contractor_request", "invalid contractor request"))
 	}
-	if len(req.Prompt) > maxRequestPrompt {
+	if req.Kind == "input" && len(req.Prompt) > maxRequestPrompt {
 		return fmt.Errorf("%w %s", errPermissionUnavailable, i18n.T("contractor_approval_too_large", "The request is too large to show in full. Ask the contractor to split the operation into smaller steps."))
 	}
 	if req.Kind == "approval" && strings.TrimSpace(req.Prompt) == "" {

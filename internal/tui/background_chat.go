@@ -177,14 +177,17 @@ func (c *backgroundChat) finish() {
 }
 
 func (c *backgroundChat) finishTool(sty Styles, agent, color, name, summary string, status ToolStatus) {
+	if _, ok := decodeContractorResult(name, summary); !ok {
+		summary = backgroundText(summary)
+	}
 	for _, item := range c.items {
 		if tool, ok := item.(*ToolCallItem); ok && tool.AgentName == agent && tool.ToolName == name && tool.Status == ToolStatusRunning {
-			tool.Summary, tool.Status, tool.FinishedAt = backgroundText(summary), status, time.Now()
+			tool.Summary, tool.Status, tool.FinishedAt = summary, status, time.Now()
 			return
 		}
 	}
 	tool := NewToolCallItem(sty, agent, color, name, nil, false)
-	tool.Summary, tool.Status, tool.FinishedAt = backgroundText(summary), status, time.Now()
+	tool.Summary, tool.Status, tool.FinishedAt = summary, status, time.Now()
 	c.add(tool)
 }
 
@@ -224,9 +227,11 @@ func (c *backgroundChat) receive(sty Styles, msg tea.Msg) {
 		}
 	case confirmReqMsg, clarifyReqMsg, dispatchReqMsg, termInputReqMsg:
 		if req, ok := event.(confirmReqMsg); ok {
-			if detail := contractorApprovalDetails(req); detail != "" {
-				c.add(&SystemLogItem{Source: req.agent, Text: backgroundText(detail)})
+			req, detail := showContractorApprovalDetails(req)
+			if detail != "" {
+				c.add(&SystemLogItem{Source: req.agent, Text: detail})
 			}
+			event = req
 		}
 		c.request = event
 		c.clarifyCursor = 0
@@ -341,6 +346,14 @@ func (m *Model) backgroundKey(key tea.KeyMsg) (tea.Cmd, bool) {
 			}
 			return nil, true
 		case "ctrl+e":
+			if req, ok := chat.request.(confirmReqMsg); ok && !req.detailsShown {
+				if detail := contractorApprovalDetails(req); detail != "" {
+					req.detailsShown = true
+					chat.request = req
+					chat.add(&SystemLogItem{Source: req.agent, Text: detail})
+					return nil, true
+				}
+			}
 			chat.expanded = !chat.expanded
 			if iphoneMode.Load() && chat.flushedCount > 0 {
 				chat.flushedCount = 0

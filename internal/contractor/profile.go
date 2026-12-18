@@ -18,6 +18,8 @@ const Prefix = "contractor_"
 var validName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
 
 type Profile struct {
+	ApprovalMode       string   `json:"approval_mode,omitempty"`
+	ApprovalView       string   `json:"approval_view,omitempty"`
 	PermissionExitCode int      `json:"permission_exit_code,omitempty"`
 	Name               string   `json:"name"`
 	Executable         string   `json:"executable"`
@@ -29,14 +31,46 @@ type Profile struct {
 
 func (p Profile) ToolName() string { return Prefix + p.Name }
 
+const (
+	ApprovalAsk     = "ask"
+	ApprovalDefer   = "defer"
+	ApprovalStop    = "stop"
+	ApprovalCompact = "compact"
+	ApprovalFull    = "full"
+)
+
+func (p Profile) EffectiveApprovalMode() string {
+	if p.ApprovalMode == "" {
+		return ApprovalAsk
+	}
+	return p.ApprovalMode
+}
+
+func (p Profile) EffectiveApprovalView() string {
+	if p.ApprovalView == "" {
+		return ApprovalCompact
+	}
+	return p.ApprovalView
+}
+
 func (p Profile) Validate() error {
 	if !validName.MatchString(p.Name) || strings.TrimSpace(p.Executable) == "" || strings.ContainsRune(p.Executable, 0) {
 		return errors.New(i18n.T("contractor_error_expected_a_lowercase_name_and_an_executable", "expected a lowercase name and an executable"))
 	}
 	switch p.Format {
-	case "text", "json", "codex", "claude", "protocol", "codex-app-server", "claude-sdk":
+	case "text", "json", "codex", "claude", "protocol", "codex-app-server", "claude-sdk", "hermes":
 	default:
-		return errors.New(i18n.T("contractor_error_expected_text_json_codex_claude_codex_app_server_claude_sdk_or_protocol_format", "expected text, json, codex, claude, codex-app-server, claude-sdk, or protocol format"))
+		return errors.New(i18n.T("contractor_error_expected_text_json_codex_claude_codex_app_server_claude_sdk_or_protocol_format", "expected text, json, codex, claude, codex-app-server, claude-sdk, hermes, or protocol format"))
+	}
+	switch p.EffectiveApprovalMode() {
+	case ApprovalAsk, ApprovalDefer, ApprovalStop:
+	default:
+		return errors.New(i18n.T("contractor_approval_mode_invalid", "Choose ask, defer, or stop for permission requests."))
+	}
+	switch p.EffectiveApprovalView() {
+	case ApprovalCompact, ApprovalFull:
+	default:
+		return errors.New(i18n.T("contractor_approval_view_invalid", "Choose compact or full for approval details."))
 	}
 	if p.PermissionExitCode < 0 || p.PermissionExitCode > 255 {
 		return errors.New(i18n.T("contractor_error_invalid_permission_exit_code", "invalid permission exit code"))
@@ -96,6 +130,12 @@ func ResolveFolder(scope, folder string) (string, error) {
 }
 
 func (p Profile) Fingerprint(folder string) string {
+	if p.ApprovalMode == ApprovalAsk {
+		p.ApprovalMode = ""
+	}
+	if p.ApprovalView == ApprovalCompact {
+		p.ApprovalView = ""
+	}
 	raw, _ := json.Marshal(struct {
 		Profile Profile
 		Folder  string

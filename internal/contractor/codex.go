@@ -224,18 +224,51 @@ func (j *Job) codexRequest(ctx context.Context, enc *json.Encoder, event rpcMess
 			for _, opt := range q.Options {
 				fmt.Fprintf(&body, "\n%s — %s", opt.Label, opt.Description)
 			}
-			// Option prompts can carry approval decisions.
+			allow, deny := codexApprovalLabels(q.Options)
 			request := Request{ID: requestID + "." + strconv.Itoa(n), Kind: "input", Prompt: body.String(), Secret: q.IsSecret, UserOnly: len(q.Options) > 0}
+			if allow != "" && deny != "" && !q.IsSecret {
+				request.Kind = "approval"
+			}
 			response, err := j.requestAnswer(ctx, request, notify)
 			if err != nil {
 				return err
 			}
-			answers[q.ID] = map[string][]string{"answers": {response.Input}}
+			answer := response.Input
+			if request.Kind == "approval" {
+				answer = deny
+				if response.Approve {
+					answer = allow
+				}
+			}
+			answers[q.ID] = map[string][]string{"answers": {answer}}
 		}
 		return send(map[string]any{"answers": answers})
 	default:
 		return fmt.Errorf("%w %s", errPermissionUnavailable, i18n.Tf("contractor_codex_request_unsupported", "Fedlite cannot handle Codex request %s.", event.Method))
 	}
+}
+
+// Match only one-shot decisions. Session-wide grants and unfamiliar
+// choices stay in the user input dialog with their original labels.
+func codexApprovalLabels(options []struct{ Label, Description string }) (allow, deny string) {
+	for _, option := range options {
+		switch strings.ToLower(strings.TrimSpace(option.Label)) {
+		case "accept", "allow", "approve", "accept once", "allow once", "approve once":
+			if allow != "" {
+				return "", ""
+			}
+			allow = option.Label
+		case "decline", "deny", "reject":
+			if deny != "" {
+				return "", ""
+			}
+			deny = option.Label
+		case "cancel":
+		default:
+			return "", ""
+		}
+	}
+	return allow, deny
 }
 
 func (j *Job) requestAnswer(ctx context.Context, request Request, notify func(Event)) (reply, error) {

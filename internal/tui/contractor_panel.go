@@ -25,6 +25,8 @@ const (
 	contractorFolder
 	contractorTimeout
 	contractorExitCode
+	contractorApprovalMode
+	contractorApprovalView
 	contractorReview
 )
 
@@ -38,6 +40,7 @@ var contractorPresets = []contractorPreset{
 	{"claude", "claude", "contractor_preset_claude", []string{"-p", "--output-format", "json", "--permission-mode", "dontAsk"}},
 	{"claude-sdk", "node", "contractor_preset_claude_sdk", nil},
 	{"codex", "codex", "contractor_preset_codex_exec", []string{"exec", "--json", "-"}},
+	{"hermes", "hermes", "contractor_preset_hermes", []string{"chat", "--oneshot", "--format", "stream-json", "-q", "{prompt}"}},
 	{"text", "", "contractor_preset_text", nil},
 	{"json", "", "contractor_preset_json", nil},
 	{"protocol", "", "contractor_preset_protocol", nil},
@@ -45,8 +48,12 @@ var contractorPresets = []contractorPreset{
 
 var contractorLabels = [...]string{
 	"contractor_field_format", "contractor_field_name", "contractor_field_executable", "contractor_field_arguments",
-	"contractor_field_folder", "contractor_field_timeout", "contractor_field_exit_code", "contractor_field_review",
+	"contractor_field_folder", "contractor_field_timeout", "contractor_field_exit_code",
+	"contractor_field_approval_mode", "contractor_field_approval_view", "contractor_field_review",
 }
+
+var contractorApprovalModes = []string{contractor.ApprovalAsk, contractor.ApprovalDefer, contractor.ApprovalStop}
+var contractorApprovalViews = []string{contractor.ApprovalCompact, contractor.ApprovalFull}
 
 type contractorPanel struct {
 	profiles           []contractor.Profile
@@ -110,6 +117,12 @@ func (p *contractorPanel) move(step contractorStep) tea.Cmd {
 				break
 			}
 		}
+	}
+	if step == contractorApprovalMode {
+		p.cursor = max(0, slices.Index(contractorApprovalModes, p.draft.EffectiveApprovalMode()))
+	}
+	if step == contractorApprovalView {
+		p.cursor = max(0, slices.Index(contractorApprovalViews, p.draft.EffectiveApprovalView()))
 	}
 	if step == contractorName && p.original != "" {
 		return nil
@@ -199,10 +212,15 @@ func (m *Model) contractorKey(key tea.KeyMsg) tea.Cmd {
 		}
 	}
 	if !p.editingArg && !key.Paste {
-		if p.step == contractorFormat || p.step == contractorArguments {
+		if p.step == contractorFormat || p.step == contractorArguments || p.step == contractorApprovalMode || p.step == contractorApprovalView {
 			limit := len(contractorPresets) - 1
-			if p.step == contractorArguments {
+			switch p.step {
+			case contractorArguments:
 				limit = len(p.draft.Arguments) + 1
+			case contractorApprovalMode:
+				limit = len(contractorApprovalModes) - 1
+			case contractorApprovalView:
+				limit = len(contractorApprovalViews) - 1
 			}
 			switch key.String() {
 			case "up", "k":
@@ -235,7 +253,7 @@ func (m *Model) advanceContractor(p *contractorPanel) tea.Cmd {
 		if p.draft.Format == "" {
 			p.draft.Executable, p.draft.Arguments = preset.executable, slices.Clone(preset.args)
 			switch preset.executable {
-			case "codex", "claude":
+			case "codex", "claude", "hermes":
 				p.draft.Name = preset.executable
 			}
 		}
@@ -303,6 +321,10 @@ func (m *Model) advanceContractor(p *contractorPanel) tea.Cmd {
 		} else {
 			p.draft.PermissionExitCode = number
 		}
+	case contractorApprovalMode:
+		p.draft.ApprovalMode = contractorApprovalModes[p.cursor]
+	case contractorApprovalView:
+		p.draft.ApprovalView = contractorApprovalViews[p.cursor]
 	case contractorReview:
 		if err := p.draft.Validate(); err != nil {
 			p.err = err.Error()
@@ -400,7 +422,8 @@ func (p *contractorPanel) reviewRows() []string {
 	if folder == "" {
 		folder = p.home
 	}
-	return append(rows, uiText("contractor_field_folder")+" · "+folder, fmt.Sprintf(uiText("contractor_review_limits"), p.draft.TimeoutSeconds, p.draft.PermissionExitCode))
+	return append(rows, uiText("contractor_field_folder")+" · "+folder, fmt.Sprintf(uiText("contractor_review_limits"), p.draft.TimeoutSeconds, p.draft.PermissionExitCode),
+		uiText("contractor_approval_mode_"+p.draft.EffectiveApprovalMode()), uiText("contractor_approval_view_"+p.draft.EffectiveApprovalView()))
 }
 
 func (m *Model) renderContractors(w, h int) string {
@@ -430,6 +453,16 @@ func (m *Model) renderContractors(w, h int) string {
 	case p.step == contractorFormat:
 		for _, preset := range contractorPresets {
 			rows = append(rows, uiText(preset.label))
+		}
+		cursor = p.cursor
+		footer = uiText("contractor_format_controls")
+	case p.step == contractorApprovalMode || p.step == contractorApprovalView:
+		options, prefix := contractorApprovalModes, "contractor_approval_mode_"
+		if p.step == contractorApprovalView {
+			options, prefix = contractorApprovalViews, "contractor_approval_view_"
+		}
+		for _, option := range options {
+			rows = append(rows, uiText(prefix+option))
 		}
 		cursor = p.cursor
 		footer = uiText("contractor_format_controls")

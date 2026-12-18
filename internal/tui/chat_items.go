@@ -29,6 +29,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/rock-lab/fedlite"
+	"github.com/rock-lab/fedlite/internal/contractor"
 )
 
 type ToolStatus int
@@ -532,6 +533,14 @@ type ToolCallItem struct {
 }
 
 func toolResultStatus(name, summary string) ToolStatus {
+	if result, ok := decodeContractorResult(name, summary); ok {
+		switch result.State {
+		case "failed", "timed_out", "permission_unavailable":
+			return ToolStatusError
+		case "cancelled":
+			return ToolStatusCanceled
+		}
+	}
 	if strings.HasPrefix(summary, "Error:") || strings.HasPrefix(summary, "MCP Error:") ||
 		strings.HasPrefix(summary, "MCP Tool Execution Failed:") ||
 		(isTerminalStreamTool(name) && strings.Contains(summary, "\nEXIT_ERROR: ")) {
@@ -611,6 +620,17 @@ func (t *ToolCallItem) Restyle(sty Styles) {
 }
 
 func (t *ToolCallItem) formatParams() string {
+	if strings.HasPrefix(t.ToolName, contractor.Prefix) {
+		action, _ := t.Args["action"].(string)
+		id, _ := t.Args["job_id"].(string)
+		if id != "" {
+			return oneLine(safeChatText(action + " · " + id))
+		}
+		prompt, _ := t.Args["prompt"].(string)
+		if prompt != "" {
+			return oneLine(safeChatText(action + " · " + prompt))
+		}
+	}
 	if len(t.Args) == 0 {
 		return ""
 	}
@@ -722,7 +742,10 @@ func (t *ToolCallItem) Render(sty Styles, width int, expanded bool) string {
 	}
 	bodyW := max(16, cw-4)
 	var body []chatLine
+	result, structured := decodeContractorResult(t.ToolName, summary)
 	switch {
+	case structured && finalized:
+		body = contractorResultLines(sty, result, bodyW, expanded)
 	case search && finalized:
 		text := uiText("search_results_sent_to_agent")
 		if t.Status != ToolStatusSuccess {

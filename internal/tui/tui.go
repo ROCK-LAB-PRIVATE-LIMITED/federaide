@@ -1722,7 +1722,8 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case confirmReqMsg:
-		if detail := contractorApprovalDetails(msg); detail != "" {
+		msg, detail := showContractorApprovalDetails(msg)
+		if detail != "" {
 			m.appendLog(msg.agent, detail)
 		}
 		if tc := m.activeToolForAgent(msg.agent, msg.toolName); tc != nil {
@@ -2107,6 +2108,15 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 
 		case "ctrl+e":
+			if req, ok := m.activeReq.(confirmReqMsg); ok && !req.detailsShown {
+				if detail := contractorApprovalDetails(req); detail != "" {
+					req.detailsShown = true
+					m.activeReq = req
+					m.appendLog(req.agent, detail)
+					m.syncLayout()
+					return m, nil
+				}
+			}
 			return m, m.toggleExpanded()
 
 		case "ctrl+c", "ctrl+y":

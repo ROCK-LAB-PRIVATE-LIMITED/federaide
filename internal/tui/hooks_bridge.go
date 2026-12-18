@@ -97,10 +97,11 @@ type confirmReply struct {
 }
 
 type confirmReqMsg struct {
-	agent    string
-	toolName string
-	args     map[string]any
-	replyCh  chan confirmReply
+	detailsShown bool
+	agent        string
+	toolName     string
+	args         map[string]any
+	replyCh      chan confirmReply
 }
 
 type clarifyReqMsg struct {

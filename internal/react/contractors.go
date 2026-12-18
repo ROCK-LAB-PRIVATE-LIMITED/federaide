@@ -189,7 +189,7 @@ func runContractor(ctx context.Context, profile contractor.Profile, owner tools.
 					}
 				}()
 				if request.Kind == "approval" {
-					approve, _ = hooks.ConfirmToolExecution(uiCtx, owner.Agent, profile.ToolName(), map[string]any{"job_id": j.ID, "request": prompt})
+					approve, _ = hooks.ConfirmToolExecution(uiCtx, owner.Agent, profile.ToolName(), map[string]any{"job_id": j.ID, "request": prompt, "approval_view": profile.EffectiveApprovalView()})
 				} else {
 					var decision string
 					decision, input = hooks.RequestTerminalInput(uiCtx, owner.Agent, profile.Name, j.ID, prompt, request.Secret)
@@ -214,7 +214,7 @@ func runContractor(ctx context.Context, profile contractor.Profile, owner tools.
 		}
 	}
 	result := j.Wait(ctx, wait)
-	if (action == "start" || action == "wait") && result.Request != nil && result.Request.Kind == "approval" && hooks != nil && permit(ctx) {
+	if (action == "start" || action == "wait") && result.Request != nil && result.Request.NeedsUserDecision() && profile.EffectiveApprovalMode() == contractor.ApprovalAsk && hooks != nil && permit(ctx) {
 		args := map[string]any{"action": "ask_user", "job_id": j.ID, "request_id": result.Request.ID}
 		return runContractor(ctx, profile, owner, workspace, ks, hooks, args, permit, callback)
 	}
@@ -227,6 +227,9 @@ func contractorResult(ks *config.Keystore, team string, result contractor.Snapsh
 	if result.Request != nil {
 		req := *result.Request
 		req.Prompt = ks.RedactManagedText(team, cleanContractorText(req.Prompt))
+		if req.Kind == "approval" {
+			req.Prompt = contractor.ApprovalPreview(req.Prompt)
+		}
 		const previewBytes = 4096
 		if len(req.Prompt) > previewBytes {
 			req.Prompt = strings.ToValidUTF8(req.Prompt[:previewBytes], "") + "\n" + i18n.T("contractor_approval_preview", "Full request available in the user approval prompt.")
