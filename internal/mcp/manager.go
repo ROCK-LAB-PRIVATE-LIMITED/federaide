@@ -37,7 +37,6 @@ import (
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/rock-lab/fedlite/internal/config"
-	"github.com/rock-lab/fedlite/internal/llm"
 )
 
 type ServerConfig struct {
@@ -54,12 +53,13 @@ type ServersFile struct {
 }
 
 type BoundTool struct {
-	ServerName  string
-	Name        string
-	RemoteName  string
-	Description string
-	Parameters  map[string]any
-	Session     *sdkmcp.ClientSession
+	ServerName     string
+	Name           string
+	RemoteName     string
+	Description    string
+	Parameters     map[string]any
+	Session        *sdkmcp.ClientSession
+	scheduleServer string
 }
 
 type Manager struct {
@@ -235,6 +235,23 @@ func (m *Manager) discoverServer(ctx context.Context, client *sdkmcp.Client, nam
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	sess := sessions[name]
+	serverHash := scheduleServerFingerprint(cfg)
+	if sess != nil {
+		m.mu.RLock()
+		matched := false
+		for _, tool := range m.tools {
+			if tool.ServerName == name && tool.Session == sess && tool.scheduleServer == serverHash {
+				matched = true
+				break
+			}
+		}
+		m.mu.RUnlock()
+		if !matched {
+			_ = sess.Close()
+			sess = nil
+			delete(sessions, name)
+		}
+	}
 	if sess == nil {
 		transport, err := m.buildTransport(cfg)
 		if err != nil {
@@ -246,6 +263,10 @@ func (m *Manager) discoverServer(ctx context.Context, client *sdkmcp.Client, nam
 		}
 		sessions[name] = sess
 	}
+	return listServerTools(ctx, sess, name, serverHash)
+}
+
+func listServerTools(ctx context.Context, sess *sdkmcp.ClientSession, name, serverHash string) ([]BoundTool, error) {
 	var tools []BoundTool
 	var cursor string
 	seen := make(map[string]bool)
@@ -266,7 +287,7 @@ func (m *Manager) discoverServer(ctx context.Context, client *sdkmcp.Client, nam
 			tools = append(tools, BoundTool{
 				ServerName: name, Name: scopedToolName(name, tool.Name), RemoteName: tool.Name,
 				Description: formatToolDescription(name, desc, schema),
-				Parameters:  schema, Session: sess,
+				Parameters:  schema, Session: sess, scheduleServer: serverHash,
 			})
 		}
 		cursor = res.NextCursor
@@ -417,17 +438,6 @@ func (m *Manager) ServerNames() []string {
 		return nil
 	}
 	return slices.Clone(m.servers)
-}
-
-func (bt BoundTool) ToLLMDefinition() llm.ToolDefinition {
-	return llm.ToolDefinition{
-		Type: "function",
-		Function: llm.FunctionDefinition{
-			Name:        bt.Name,
-			Description: bt.Description,
-			Parameters:  bt.Parameters,
-		},
-	}
 }
 
 func (m *Manager) CallTool(ctx context.Context, name string, args map[string]any) string {

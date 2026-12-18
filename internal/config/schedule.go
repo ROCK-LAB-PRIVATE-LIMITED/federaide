@@ -1,0 +1,324 @@
+package config
+
+import (
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+)
+
+// Schedule is the user-approved definition. Due times use the runner's local timezone.
+type Schedule struct {
+	ID            string                       `json:"id"`
+	Agent         string                       `json:"agent_name"`
+	Prompt        string                       `json:"prompt"`
+	Workspace     string                       `json:"workspace"`
+	Date          string                       `json:"date_str"`
+	Time          string                       `json:"time_str"`
+	Repeat        string                       `json:"repeat"`
+	Active        bool                         `json:"is_active"`
+	Automatic     bool                         `json:"automatic"`
+	Tools         []string                     `json:"tools"`
+	ExternalTools map[string]ScheduleToolGrant `json:"external_tools,omitempty"`
+}
+
+// ScheduleToolGrant binds an external tool to its reviewed identity and exact
+// JSON arguments. The model supplies neither at execution time.
+type ScheduleToolGrant struct {
+	Fingerprint string `json:"fingerprint"`
+	Arguments   string `json:"arguments"`
+}
+
+func (s Schedule) SameDefinition(other Schedule) bool {
+	return s.ID == other.ID && s.Agent == other.Agent && s.Prompt == other.Prompt &&
+		s.Workspace == other.Workspace && s.Date == other.Date && s.Time == other.Time &&
+		s.Repeat == other.Repeat && s.Active == other.Active && s.Automatic == other.Automatic &&
+		slices.Equal(s.Tools, other.Tools) && maps.Equal(s.ExternalTools, other.ExternalTools)
+}
+
+// ScheduleOccurrence is a due job and the time that identifies its run.
+type ScheduleOccurrence struct {
+	Schedule Schedule
+	DueAt    time.Time
+}
+
+type scheduleProgress struct {
+	HandledAt time.Time `json:"handled_at,omitempty"`
+	SnoozedTo time.Time `json:"snoozed_to,omitempty"`
+}
+
+// LastOccurrence returns the most recent scheduled wall-clock time. Monthly
+// and annual recurrences clamp to the last day of a short month and recover
+// the original day when the calendar permits it again.
+func (s Schedule) LastOccurrence(now time.Time) (time.Time, bool) {
+	anchor, err := time.ParseInLocation("2006-01-02 15:04", s.Date+" "+s.Time, now.Location())
+	if err != nil || anchor.After(now) {
+		return time.Time{}, false
+	}
+	var candidate time.Time
+	switch s.Repeat {
+	case "daily", "weekly":
+		step := 1
+		if s.Repeat == "weekly" {
+			step = 7
+		}
+		startDay := time.Date(anchor.Year(), anchor.Month(), anchor.Day(), 0, 0, 0, 0, time.UTC)
+		today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+		days := (today.Unix() - startDay.Unix()) / 86400
+		offset := int(days) / step * step
+		candidate = anchor.AddDate(0, 0, offset)
+		if candidate.After(now) {
+			candidate = anchor.AddDate(0, 0, offset-step)
+		}
+	case "monthly":
+		candidate = s.occurrenceInMonth(anchor, now.Year(), now.Month())
+		if candidate.After(now) {
+			candidate = s.occurrenceInMonth(anchor, now.Year(), now.Month()-1)
+		}
+	case "annually":
+		candidate = s.occurrenceInMonth(anchor, now.Year(), anchor.Month())
+		if candidate.After(now) {
+			candidate = s.occurrenceInMonth(anchor, now.Year()-1, anchor.Month())
+		}
+	default:
+		return time.Time{}, false
+	}
+	return candidate, !candidate.Before(anchor)
+}
+
+func (s Schedule) occurrenceInMonth(anchor time.Time, year int, month time.Month) time.Time {
+	lastDay := time.Date(year, month+1, 0, 0, 0, 0, 0, anchor.Location()).Day()
+	return time.Date(year, month, min(anchor.Day(), lastDay), anchor.Hour(), anchor.Minute(), 0, 0, anchor.Location())
+}
+
+func (s Schedule) validate() error {
+	if s.ID == "" || strings.TrimSpace(s.Agent) == "" || strings.TrimSpace(s.Prompt) == "" || !filepath.IsAbs(s.Workspace) {
+		return errors.New("invalid schedule identity, agent, prompt, or workspace")
+	}
+	if _, err := time.Parse("2006-01-02 15:04", s.Date+" "+s.Time); err != nil {
+		return errors.New("invalid schedule date or time")
+	}
+	switch s.Repeat {
+	case "daily", "weekly", "monthly", "annually":
+	default:
+		return errors.New("invalid schedule recurrence")
+	}
+	if s.Tools == nil {
+		return errors.New("schedule requires an explicit tool selection")
+	}
+	seen := make(map[string]bool, len(s.Tools))
+	for _, tool := range s.Tools {
+		if tool == "" || seen[tool] {
+			return errors.New("invalid or duplicate scheduled tool")
+		}
+		seen[tool] = true
+	}
+	for name, grant := range s.ExternalTools {
+		var object map[string]json.RawMessage
+		if !seen[name] || len(grant.Fingerprint) != 64 || len(grant.Arguments) > 8192 ||
+			json.Unmarshal([]byte(grant.Arguments), &object) != nil || object == nil {
+			return errors.New("invalid scheduled external tool grant")
+		}
+	}
+	return nil
+}
+
+func scheduleKey(teamDir string) string {
+	return "schedules:" + filepath.Clean(ExpandPath(teamDir))
+}
+
+func scheduleProgressKey(teamDir string) string {
+	return "schedule_progress:" + filepath.Clean(ExpandPath(teamDir))
+}
+
+func decodeScheduleProgress(entries map[string]json.RawMessage, key string) (map[string]scheduleProgress, error) {
+	progress := make(map[string]scheduleProgress)
+	if raw, ok := entries[key]; ok {
+		if err := json.Unmarshal(raw, &progress); err != nil || progress == nil {
+			return nil, errors.New("invalid keyring schedule progress")
+		}
+	}
+	return progress, nil
+}
+
+// DueSchedules finds pending occurrences without advancing scheduler state.
+func (k *Keystore) DueSchedules(teamDir string, now time.Time) ([]ScheduleOccurrence, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	entries, err := k.scheduleEntriesLocked()
+	if err != nil {
+		return nil, err
+	}
+	defer wipeSecretValues(entries)
+	schedules, err := decodeSchedules(entries, scheduleKey(teamDir))
+	if err != nil {
+		return nil, err
+	}
+	progress, err := decodeScheduleProgress(entries, scheduleProgressKey(teamDir))
+	if err != nil {
+		return nil, err
+	}
+	var due []ScheduleOccurrence
+	for id, schedule := range schedules {
+		last, valid := schedule.LastOccurrence(now)
+		if schedule.Active && valid && last.After(progress[id].HandledAt) && !progress[id].SnoozedTo.After(now) {
+			due = append(due, ScheduleOccurrence{Schedule: schedule, DueAt: last})
+		}
+	}
+	slices.SortFunc(due, func(a, b ScheduleOccurrence) int {
+		if order := a.DueAt.Compare(b.DueAt); order != 0 {
+			return order
+		}
+		return strings.Compare(a.Schedule.ID, b.Schedule.ID)
+	})
+	return due, nil
+}
+
+// HandleScheduleOccurrence records Run now, Skip, or Snooze. Only a pending
+// occurrence of the current definition can be handled. This method updates
+// runtime bookkeeping without changing user-approved tools or job settings.
+func (k *Keystore) HandleScheduleOccurrence(teamDir string, occurrence ScheduleOccurrence, now time.Time, snooze bool) (bool, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	entries, err := k.scheduleEntriesLocked()
+	if err != nil {
+		return false, err
+	}
+	defer wipeSecretValues(entries)
+	schedules, err := decodeSchedules(entries, scheduleKey(teamDir))
+	if err != nil {
+		return false, err
+	}
+	id := occurrence.Schedule.ID
+	current, exists := schedules[id]
+	snapshot := occurrence.Schedule
+	dueAt, valid := current.LastOccurrence(now)
+	if !exists || !current.Active || !valid || !dueAt.Equal(occurrence.DueAt) || !current.SameDefinition(snapshot) {
+		return false, nil
+	}
+	key := scheduleProgressKey(teamDir)
+	progress, err := decodeScheduleProgress(entries, key)
+	if err != nil {
+		return false, err
+	}
+	previous := progress[id]
+	if !dueAt.After(previous.HandledAt) || previous.SnoozedTo.After(now) {
+		return false, nil
+	}
+	if snooze {
+		previous.SnoozedTo = now.Add(15 * time.Minute)
+	} else {
+		previous = scheduleProgress{HandledAt: dueAt}
+	}
+	progress[id] = previous
+	encoded, err := json.Marshal(progress)
+	if err != nil {
+		return false, err
+	}
+	clear(entries[key])
+	entries[key] = encoded
+	if err := k.writeFallbackMapLocked(entries, k.masterPass); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func decodeSchedules(entries map[string]json.RawMessage, key string) (map[string]Schedule, error) {
+	schedules := make(map[string]Schedule)
+	if raw, ok := entries[key]; ok {
+		if err := json.Unmarshal(raw, &schedules); err != nil || schedules == nil {
+			return nil, errors.New("invalid keyring schedules")
+		}
+		for id, schedule := range schedules {
+			if schedule.ID != id || schedule.validate() != nil {
+				return nil, errors.New("invalid keyring schedule")
+			}
+		}
+	}
+	return schedules, nil
+}
+
+func (k *Keystore) scheduleEntriesLocked() (map[string]json.RawMessage, error) {
+	if !k.unlocked {
+		return nil, ErrKeystoreLocked
+	}
+	raw, err := os.ReadFile(k.fallbackPath)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	k.fallbackCache, k.fallbackLoaded = raw, true
+	return k.readFallbackMapLocked()
+}
+
+func (k *Keystore) Schedules(teamDir string) (map[string]Schedule, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	entries, err := k.scheduleEntriesLocked()
+	if err != nil {
+		return nil, err
+	}
+	defer wipeSecretValues(entries)
+	return decodeSchedules(entries, scheduleKey(teamDir))
+}
+
+func (k *Keystore) SaveSchedule(teamDir, password string, schedule Schedule) error {
+	if err := schedule.validate(); err != nil {
+		return err
+	}
+	workspace, err := filepath.EvalSymlinks(schedule.Workspace)
+	if err != nil {
+		return err
+	}
+	info, err := os.Stat(workspace)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return errors.New("schedule workspace is not a directory")
+	}
+	schedule.Workspace = workspace
+	return k.changeSchedules(teamDir, password, func(schedules map[string]Schedule) {
+		schedules[schedule.ID] = schedule
+	})
+}
+
+func (k *Keystore) DeleteSchedule(teamDir, password, id string) error {
+	return k.changeSchedules(teamDir, password, func(schedules map[string]Schedule) {
+		delete(schedules, id)
+	})
+}
+
+func (k *Keystore) changeSchedules(teamDir, password string, change func(map[string]Schedule)) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if !k.unlocked {
+		return ErrKeystoreLocked
+	}
+	if password == "" || subtle.ConstantTimeCompare([]byte(password), []byte(k.masterPass)) != 1 {
+		return errors.New("invalid master password")
+	}
+	entries, err := k.scheduleEntriesLocked()
+	if err != nil {
+		return err
+	}
+	defer wipeSecretValues(entries)
+	key := scheduleKey(teamDir)
+	schedules, err := decodeSchedules(entries, key)
+	if err != nil {
+		return err
+	}
+	change(schedules)
+	encoded, err := json.Marshal(schedules)
+	if err != nil {
+		return fmt.Errorf("encode schedules: %w", err)
+	}
+	clear(entries[key])
+	entries[key] = encoded
+	return k.writeFallbackMapLocked(entries, k.masterPass)
+}

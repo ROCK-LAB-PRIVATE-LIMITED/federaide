@@ -67,25 +67,30 @@ type Orchestrator struct {
 
 	// chatLock serializes prompt setup with chat switches. Workers use their
 	// captured session and never hold chatLock while doing background work.
-	chatLock       sync.Mutex
-	turnLock       sync.Mutex
-	activeAgent    config.AgentConfig
-	mode           react.OperatingMode
-	currentBatchID int64
-	batchCancel    context.CancelFunc
-	runningAgents  map[string]bool
-	turnInputs     map[string]*turnInput
-	jobFollowUps   []jobFollowUp
-	jobEventEpoch  uint64
-	turnQueue      []config.AgentConfig
-	pausedQueue    []config.AgentConfig
-	isCompressing  bool
-	videoDictation func(team, agent string) video.Transcriber
-	backstoryLock  sync.Mutex
-	stopPollerCh   chan struct{}
-	teamGitContext context.Context
-	cancelTeamGit  context.CancelFunc
-	teamGitWorkers sync.WaitGroup
+	chatLock          sync.Mutex
+	turnLock          sync.Mutex
+	activeAgent       config.AgentConfig
+	mode              react.OperatingMode
+	currentBatchID    int64
+	batchCancel       context.CancelFunc
+	runningAgents     map[string]bool
+	turnInputs        map[string]*turnInput
+	jobFollowUps      []jobFollowUp
+	jobEventEpoch     uint64
+	turnQueue         []config.AgentConfig
+	pausedQueue       []config.AgentConfig
+	isCompressing     bool
+	videoDictation    func(team, agent string) video.Transcriber
+	backstoryLock     sync.Mutex
+	stopPollerCh      chan struct{}
+	teamGitContext    context.Context
+	cancelTeamGit     context.CancelFunc
+	teamGitWorkers    sync.WaitGroup
+	backgroundContext context.Context
+	cancelBackground  context.CancelFunc
+	backgroundWorkers sync.WaitGroup
+	pendingSchedules  sync.Map
+	closed            bool
 }
 
 func New(workspaceDir string, hooks react.Hooks) (*Orchestrator, error) {
@@ -145,6 +150,9 @@ func New(workspaceDir string, hooks react.Hooks) (*Orchestrator, error) {
 		})
 	}()
 	go o.meshPollLoop(o.stopPollerCh)
+	if _, ok := hooks.(backgroundChatObserver); ok {
+		go o.scheduleLoop(o.stopPollerCh)
+	}
 	return o, nil
 }
 
@@ -156,6 +164,8 @@ func (o *Orchestrator) InitMCP(ctx context.Context, force bool) error {
 func (o *Orchestrator) Close() error {
 	o.chatLock.Lock()
 	defer o.chatLock.Unlock()
+	o.closed = true
+	o.stopBackgroundChats()
 	if o.stopPollerCh != nil {
 		close(o.stopPollerCh)
 		o.stopPollerCh = nil
@@ -1376,10 +1386,12 @@ func (o *Orchestrator) meshPollLoop(stop <-chan struct{}) {
 }
 
 func (o *Orchestrator) CheckMeshInbox() {
-	if o.IsBusy() {
+	_, supportsBackground := o.Hooks.(backgroundChatObserver)
+	if !supportsBackground && o.IsBusy() {
 		return
 	}
-	disp, err := mesh.PollInbox(o.Paths, o.Keystore, "", o.alertFn())
+	inbox := o.Paths.Snapshot()
+	disp, err := mesh.PollInbox(inbox, o.Keystore, "", o.alertFn())
 	if err != nil {
 		debuglog.Log("mesh.PollInbox failed: %s", debuglog.CompactErr(err))
 		o.log(i18n.T("mesh", "Mesh"), i18n.Tf("log_relay_verify_failed", "Relay verification failed: %v", err))
@@ -1392,28 +1404,34 @@ func (o *Orchestrator) CheckMeshInbox() {
 	if waitSec < 10 {
 		waitSec = 300
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(waitSec)*time.Second)
-	defer cancel()
-
-	accepted := true
-	if o.Hooks != nil {
-		accepted = o.Hooks.ConfirmTeamDispatch(ctx, disp.SenderTeam, disp.Instruction, disp.Attachments)
-	}
-	if !accepted {
-		o.log(i18n.T("mesh", "Mesh"), i18n.Tf("log_dismissed_dispatch", "Dismissed dispatch from Team '%s'. Staged files preserved in .inbox_artifacts/%s", disp.SenderTeam, disp.MsgID))
-		return
-	}
 	prompt := fmt.Sprintf("[Dispatch from Team %s]: %s\n\nNote: To send a response back to Team %s, use send_team_dispatch(target_team='%s', instruction='...').\nNote: You are responding on behalf of your team.",
 		disp.SenderTeam, disp.Instruction, disp.SenderTeam, disp.SenderTeam)
 	if len(disp.Attachments) > 0 {
 		prompt += "\n\nAttached Files (Pre-staged locally):\n" + strings.Join(disp.Attachments, "\n")
 	}
-	_ = o.SubmitPrompt(prompt)
+	approve := func(ctx context.Context, hooks react.Hooks) bool {
+		ctx, cancel := context.WithTimeout(ctx, time.Duration(waitSec)*time.Second)
+		defer cancel()
+		accepted := hooks == nil || hooks.ConfirmTeamDispatch(ctx, disp.SenderTeam, disp.Instruction, disp.Attachments)
+		if !accepted || (supportsBackground && ctx.Err() != nil) {
+			logTo(hooks, i18n.T("mesh", "Mesh"), i18n.Tf("log_dismissed_dispatch", "Dismissed dispatch from Team '%s'. Staged files preserved in .inbox_artifacts/%s", disp.SenderTeam, disp.MsgID))
+			return false
+		}
+		return true
+	}
+	title := i18n.Tf("background_chat_dispatch", "Dispatch from %s", disp.SenderTeam)
+	if o.startBackgroundChat(inbox.TeamDir(), title, prompt, approve) {
+		return
+	}
+	if approve(context.Background(), o.Hooks) && o.Paths.TeamDir() == inbox.TeamDir() {
+		_ = o.SubmitPrompt(prompt)
+	}
 }
 
 func (o *Orchestrator) SwitchTeam(teamDir, displayName string) error {
 	o.chatLock.Lock()
 	defer o.chatLock.Unlock()
+	o.stopBackgroundChats()
 	o.abort(true, true)
 	o.stopTeamGit()
 	o.startTeamGit()

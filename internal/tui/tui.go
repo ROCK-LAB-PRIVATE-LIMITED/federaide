@@ -184,6 +184,9 @@ type Model struct {
 	mouseOn                 bool
 	ideMouseCapture         bool
 	chatViewport            *chatViewport
+	backgroundChats         []*backgroundChat
+	backgroundChatIndex     int
+	schedulePanel           *schedulePanel
 
 	input      textarea.Model
 	passInput  textinput.Model
@@ -793,6 +796,27 @@ func (m *Model) flushFinalizedCmd() tea.Cmd {
 }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch event := msg.(type) {
+	case scheduleProposalMsg:
+		if event.ctx.Err() != nil || m.orch.Mode() == react.ModeFullAuto || m.overlay != overlayNone || m.mode != modeChat {
+			event.reply <- false
+			return m, nil
+		}
+		return m, m.openScheduleProposal(event)
+	case openBackgroundChatMsg:
+		m.openBackgroundChat(event)
+		return m, nil
+	case closeBackgroundChatMsg:
+		if chat := m.backgroundChatFor(event.session); chat != nil {
+			chat.done = true
+			chat.request = nil
+			chat.secretInput.Reset()
+			chat.requestInput.Reset()
+			chat.add(chat.stream)
+			chat.stream = ""
+		}
+		return m, nil
+	}
 	if m.voiceDraftScope != nil && !m.voiceDraftScope.IsCurrent() {
 		m.voiceDraftScope = nil
 		m.voiceDraft = agentVoiceDraft{}
@@ -816,6 +840,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !event.session.IsCurrent() {
 			return m, nil
 		}
+		if event.background {
+			if chat := m.backgroundChatFor(event.session); chat != nil && !chat.done {
+				chat.receive(event.msg)
+			}
+			return m, nil
+		}
 		msg = event.msg
 	}
 	_, m.rollOnlyRedraw = msg.(rollTickMsg)
@@ -832,7 +862,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	colorPicker := m.mode == modeOnboarding && m.onb != nil && m.onb.step == onbStepColor
 	inIDE := m.overlay == overlayIDE && m.ide != nil
-	canOpenIDE := m.mode == modeChat && m.overlay == overlayNone && m.ideRunSetup == nil
+	canOpenIDE := m.mode == modeChat && m.overlay == overlayNone && m.ideRunSetup == nil && m.activeBackgroundChat() == nil
 	msg = normalizeTerminalKey(msg, m.overlay == overlayIDE || m.overlay == overlayHighlight || colorPicker)
 	if msg == nil {
 		return m, nil
@@ -929,6 +959,16 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmds []tea.Cmd
 
 	switch msg := msg.(type) {
+	case schedulesLoadedMsg:
+		return m, m.finishSchedulesLoad(msg)
+	case scheduleSavedMsg:
+		return m, m.finishScheduleSave(msg)
+	case scheduleOptionsMsg:
+		m.finishScheduleOptions(msg)
+		return m, nil
+	case scheduleGrantMsg:
+		m.finishScheduleGrant(msg)
+		return m, nil
 	case react.SubagentProgress:
 		if msg.Phase == react.SubagentDone {
 			delete(m.subagents, msg.ID)
@@ -1843,6 +1883,12 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyMsg:
+		if m.overlay == overlaySchedules {
+			return m, m.scheduleKey(msg)
+		}
+		if cmd, handled := m.backgroundKey(msg); handled {
+			return m, cmd
+		}
 		if m.overlay == overlaySecrets {
 			return m, m.handleSecretsKey(msg)
 		}
@@ -3110,6 +3156,9 @@ func (m *Model) renderBottomArea() string {
 	var status []string
 	if m.mode == modeChat {
 		status = m.renderAgentStatus(max(1, m.width))
+		if indicator := m.backgroundIndicator(w); indicator != "" {
+			parts = append(parts, indicator)
+		}
 		if m.voice.waiting && m.voice.response == nil {
 			parts = append(parts, m.ttsWaitHeading(m.voice.agent, m.voice.color, w))
 		}
@@ -3267,6 +3316,8 @@ func (m *Model) renderChatCompletions(width int, bottom []string, statusRows int
 
 func (m *Model) renderActiveOverlay(w, h int) string {
 	switch m.overlay {
+	case overlaySchedules:
+		return m.renderSchedulePanel(w, h)
 	case overlaySecrets:
 		return m.renderSecrets(w, h)
 	case overlayMCP:
@@ -3358,6 +3409,9 @@ func (m *Model) renderActiveOverlay(w, h int) string {
 func (m *Model) View() string {
 	if m.quitting || !m.sizeReady {
 		return ""
+	}
+	if chat := m.activeBackgroundChat(); chat != nil && m.mode == modeChat && m.overlay == overlayNone {
+		return m.renderBackgroundChat(chat)
 	}
 	m.rollFrame++
 	for slot, track := range m.rollingLines {

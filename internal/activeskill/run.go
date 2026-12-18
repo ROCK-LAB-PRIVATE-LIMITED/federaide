@@ -166,7 +166,7 @@ func cleanEnvironment() []string {
 	return clean
 }
 
-func (l Library) run(ctx context.Context, path string, m Manifest, input map[string]any, install bool, filter config.SecretFilter) (string, error) {
+func (l Library) run(ctx context.Context, path string, m Manifest, input map[string]any, install bool, filter config.SecretFilter, pin ...scheduledApproval) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	scratch, err := os.MkdirTemp("", "fedlite-active-skill-")
@@ -187,6 +187,19 @@ func (l Library) run(ctx context.Context, path string, m Manifest, input map[str
 	remaining := int64(treeLimit)
 	if err := l.copyTree(ctx, root, ".", scratch, filter, &remaining); err != nil {
 		return "", err
+	}
+	if len(pin) != 0 {
+		fingerprint, err := scheduledFingerprint(ctx, scratch, m)
+		if err != nil || fingerprint != pin[0].fingerprint {
+			return "", invalid()
+		}
+		// Inspect the same snapshot that will execute for secret references.
+		snapshot, err := os.OpenRoot(scratch)
+		if err != nil {
+			return "", err
+		}
+		defer snapshot.Close()
+		root = snapshot
 	}
 
 	// Resolve explicit environment references from this package. Keep the source
@@ -216,6 +229,14 @@ func (l Library) run(ctx context.Context, path string, m Manifest, input map[str
 		return "", err
 	}
 	env := cleanEnvironment()
+	if len(pin) != 0 {
+		env = []string{"HOME=" + scratch, "USERPROFILE=" + scratch, "FEDLITE_WORKSPACE=" + l.Workspace}
+		for _, name := range []string{"PATH", "SystemRoot", "WINDIR", "COMSPEC", "PATHEXT", "TMPDIR", "TEMP", "TMP", "LANG", "LC_ALL", "PREFIX", "LD_LIBRARY_PATH"} {
+			if value, ok := os.LookupEnv(name); ok {
+				env = append(env, name+"="+value)
+			}
+		}
+	}
 	for entry := range secretEnv {
 		env = append(env, entry)
 	}
@@ -233,6 +254,9 @@ func (l Library) run(ctx context.Context, path string, m Manifest, input map[str
 
 	var output []string
 	launch := func(name string, args ...string) error {
+		if len(pin) != 0 && !pin[0].authorized() {
+			return invalid()
+		}
 		raw, err := runCommand(ctx, scratch, env, name, args...)
 		if raw != "" {
 			output = append(output, filter.Redact(raw))

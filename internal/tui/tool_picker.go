@@ -11,6 +11,7 @@ import (
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/mcp"
 	"github.com/rock-lab/fedlite/internal/mesh"
+	"github.com/rock-lab/fedlite/internal/react"
 )
 
 type manageableTool struct {
@@ -20,6 +21,7 @@ type manageableTool struct {
 	group      []manageableTool
 	open       bool
 	child      bool
+	schedule   *react.ScheduledToolOption
 }
 
 var externalBuiltinTools = []manageableTool{
@@ -90,6 +92,7 @@ type toolPicker struct {
 	saving     bool
 	cursor     int
 	offset     int
+	job        *scheduleToolPicker
 }
 
 type toolPickerSavedMsg struct {
@@ -110,11 +113,20 @@ func (m *Model) openToolPicker() {
 func (m *Model) handleToolPickerKey(msg tea.KeyMsg) tea.Cmd {
 	p := m.toolPicker
 	if p.saving {
+		if p.job != nil && !msg.Paste && msg.Type == tea.KeyEsc {
+			return m.closeScheduleTools(false)
+		}
 		return nil
+	}
+	if p.job != nil && p.job.editing != nil {
+		return m.editScheduledArguments(p, msg)
 	}
 	rows := max(1, m.height-7)
 	switch msg.String() {
 	case "esc":
+		if p.job != nil {
+			return m.closeScheduleTools(false)
+		}
 		m.toolPicker, m.overlay = nil, overlayNone
 		m.syncLayout()
 		return nil
@@ -127,9 +139,15 @@ func (m *Model) handleToolPickerKey(msg tea.KeyMsg) tea.Cmd {
 	case "pgdown":
 		p.cursor = min(len(p.items)-1, p.cursor+rows)
 	case "a":
+		if p.job != nil {
+			break
+		}
 		p.draft.DisableAllTools = !p.draft.DisableAllTools
 		p.allChanged = !p.allChanged
-	case "enter", "right", "left", " ", "d":
+	case "enter", "right", "left", " ", "d", "e":
+		if p.cursor < 0 || p.cursor >= len(p.items) {
+			break
+		}
 		item := &p.items[p.cursor]
 		switch {
 		case item.heading:
@@ -146,6 +164,9 @@ func (m *Model) handleToolPickerKey(msg tea.KeyMsg) tea.Cmd {
 					}
 				}
 			case " ", "d":
+				if p.job != nil {
+					break
+				}
 				next := config.ToolDisabled
 				if p.disabledCount(item.group, false) == len(item.group) {
 					next = config.ToolDefault
@@ -155,6 +176,12 @@ func (m *Model) handleToolPickerKey(msg tea.KeyMsg) tea.Cmd {
 				}
 			}
 		case msg.String() != "right" && msg.String() != "left":
+			if p.job != nil {
+				return m.selectScheduledTool(p, *item, msg.String() == "e")
+			}
+			if msg.String() == "e" {
+				break
+			}
 			current := p.draft.ConfiguredToolPermission(item.id)
 			next := config.ToolDefault
 			if msg.String() == "d" || item.alwaysSafe {
@@ -168,6 +195,9 @@ func (m *Model) handleToolPickerKey(msg tea.KeyMsg) tea.Cmd {
 		}
 
 	case "ctrl+s":
+		if p.job != nil {
+			return m.closeScheduleTools(true)
+		}
 		return m.saveToolPicker()
 	}
 	if p.cursor < p.offset {
@@ -186,6 +216,12 @@ func (p *toolPicker) setPermission(id string, value config.ToolPermission) {
 func (p *toolPicker) disabledCount(group []manageableTool, effective bool) int {
 	count := 0
 	for _, tool := range group {
+		if p.job != nil {
+			if !slices.Contains(p.job.tools, tool.id) || p.draft.ToolPermission(tool.schedule.Permission) == config.ToolDisabled {
+				count++
+			}
+			continue
+		}
 		if p.draft.ConfiguredToolPermission(tool.id) == config.ToolDisabled || effective && p.draft.DisableAllTools {
 			count++
 		}
@@ -232,6 +268,9 @@ func (m *Model) finishToolPickerSave(msg toolPickerSavedMsg) tea.Cmd {
 
 func (m *Model) renderToolPicker(w, h int) string {
 	p := m.toolPicker
+	if p.job != nil && p.job.editing != nil {
+		return m.renderScheduledArguments(p, w, h)
+	}
 	global := uiText("disable_all_tools_a_off")
 	if p.draft.DisableAllTools {
 		global = m.sty.ToolError.Render(uiText("disable_all_tools_a_on"))
@@ -242,6 +281,9 @@ func (m *Model) renderToolPicker(w, h int) string {
 		start = p.cursor - rows + 1
 	}
 	lines := []string{uiText("tool_picker_title") + cleanMCPText(p.agent), global, ""}
+	if p.job != nil {
+		lines = []string{uiText("schedule_tools") + " · " + cleanMCPText(p.agent), p.job.status, ""}
+	}
 	for index, item := range p.items[start:min(len(p.items), start+rows)] {
 		pointer := "  "
 		if index+start == p.cursor {
@@ -277,6 +319,18 @@ func (m *Model) renderToolPicker(w, h int) string {
 		}
 		prefix := pointer + mark + " "
 		label := item.label
+		if p.job != nil && item.schedule != nil {
+			switch {
+			case p.draft.ToolPermission(item.schedule.Permission) == config.ToolDisabled:
+				mark = m.sty.ToolError.Render("✗")
+				label += " · " + uiText("schedule_tool_agent_denied")
+			case slices.Contains(p.job.tools, item.id):
+				mark = m.sty.ToolSuccess.Render("✓")
+			default:
+				mark = m.sty.DialogHint.Render("·")
+			}
+			prefix = pointer + mark + " "
+		}
 		if index+start == p.cursor {
 			label = m.rollLine("tools.selected", label, w-lipgloss.Width(prefix), false)
 		}
@@ -288,6 +342,10 @@ func (m *Model) renderToolPicker(w, h int) string {
 	}
 	lines = append(lines, "", uiText("tool_picker_legend"),
 		m.rollLine("tools.shortcuts", uiText("tool_picker_group_keys"), w, false), saveHint)
+	if p.job != nil {
+		lines = lines[:len(lines)-3]
+		lines = append(lines, m.rollLine("tools.shortcuts", uiText("schedule_picker_keys"), w, false))
+	}
 	for i, line := range lines {
 		lines[i] = TruncateANSI(line, w, "…")
 	}

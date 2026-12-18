@@ -702,6 +702,14 @@ func SearchWeb(ctx context.Context, query string, logFn func(string)) string {
 // --- fetch_url ---
 
 func FetchURL(ctx context.Context, rawURL string, logFn func(string)) string {
+	return fetchURL(ctx, rawURL, logFn, true)
+}
+
+func FetchScheduledURL(ctx context.Context, rawURL string) string {
+	return fetchURL(ctx, rawURL, nil, false)
+}
+
+func fetchURL(ctx context.Context, rawURL string, logFn func(string), followRedirects bool) string {
 	if ctx.Err() != nil {
 		return "Error fetching URL: aborted"
 	}
@@ -736,7 +744,11 @@ func FetchURL(ctx context.Context, rawURL string, logFn func(string)) string {
 	req.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
 
-	resp, err := (&http.Client{Timeout: timeout}).Do(req)
+	client := &http.Client{Timeout: timeout}
+	if !followRedirects {
+		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Sprintf("Error fetching URL: %v", err)
 	}
@@ -745,7 +757,7 @@ func FetchURL(ctx context.Context, rawURL string, logFn func(string)) string {
 		return "Error fetching URL: " + i18n.T("fetch_browser_challenge",
 			"The site returned a Cloudflare browser challenge. Open the page in a browser or provide an accessible copy.")
 	}
-	if resp.StatusCode >= 400 {
+	if resp.StatusCode >= 400 || !followRedirects && resp.StatusCode >= 300 {
 		return fmt.Sprintf("Error fetching URL: HTTP %d", resp.StatusCode)
 	}
 

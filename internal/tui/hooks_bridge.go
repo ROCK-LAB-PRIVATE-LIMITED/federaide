@@ -136,12 +136,14 @@ type embeddingDownloadMsg memory.EmbeddingDownload
 // Hooks implements react.Hooks by forwarding events to Bubble Tea via a non-blocking FIFO queue.
 type Hooks struct {
 	*hookQueue
-	session *session.SessionManager
+	session    *session.SessionManager
+	background bool
 }
 
 type sessionHookMsg struct {
-	session *session.SessionManager
-	msg     tea.Msg
+	session    *session.SessionManager
+	msg        tea.Msg
+	background bool
 }
 
 type hookQueue struct {
@@ -159,14 +161,14 @@ func NewHooks() *Hooks {
 }
 
 func (h *Hooks) ForSession(sm *session.SessionManager) react.Hooks {
-	return &Hooks{hookQueue: h.hookQueue, session: sm}
+	return &Hooks{hookQueue: h.hookQueue, session: sm, background: h.background}
 }
 
 func (h *Hooks) wrap(msg tea.Msg) tea.Msg {
 	if h.session == nil {
 		return msg
 	}
-	return sessionHookMsg{session: h.session, msg: msg}
+	return sessionHookMsg{session: h.session, msg: msg, background: h.background}
 }
 
 func (h *Hooks) SetProgram(p *tea.Program) {

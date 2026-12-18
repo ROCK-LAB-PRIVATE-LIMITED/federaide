@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rock-lab/fedlite/internal/config"
 )
@@ -48,6 +49,62 @@ func TestLifecycleAndCredentialHandling(t *testing.T) {
 		t.Fatal(err)
 	}
 	path, _ := library.dir(false, manifest.Name)
+	pin, err := library.ScheduledFingerprint(ctx, manifest.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	job := config.Schedule{ID: "skill-test", Agent: library.Agent, Prompt: "Check the credential",
+		Workspace: library.Workspace, Date: now.Format("2006-01-02"), Time: now.Format("15:04"), Repeat: "daily",
+		Active: true, Automatic: true, Tools: []string{"check_credential"},
+		ExternalTools: map[string]config.ScheduleToolGrant{"check_credential": {
+			Fingerprint: pin, Arguments: `{"value":"%tool_token%"}`,
+		}},
+	}
+	if err := library.Keys.SaveSchedule(library.Team, "test passphrase", job); err != nil {
+		t.Fatal(err)
+	}
+	due, err := library.Keys.DueSchedules(library.Team, now)
+	if err != nil || len(due) != 1 {
+		t.Fatalf("expected one due skill run: %v", err)
+	}
+	if handled, err := library.Keys.HandleScheduleOccurrence(library.Team, due[0], now, false); err != nil || !handled {
+		t.Fatalf("could not claim skill run: %v", err)
+	}
+	snapshot := due[0].Schedule
+	authorized := func() bool {
+		saved, err := library.Keys.Schedules(library.Team)
+		return err == nil && saved[snapshot.ID].SameDefinition(snapshot)
+	}
+	out, err = library.ExecuteScheduled(ctx, manifest.Name, snapshot.ExternalTools[manifest.Name].Fingerprint, manifest.TestInput, authorized)
+	if err != nil || out != "%tool_token%" {
+		t.Fatalf("approved snapshot did not run with masked output: %q, %v", out, err)
+	}
+	checks := 0
+	if out, err := library.ExecuteScheduled(ctx, manifest.Name, pin, manifest.TestInput, func() bool {
+		checks++
+		return checks == 1
+	}); err == nil || out != "" || checks < 2 {
+		t.Fatalf("revocation before process launch did not block execution: %q, %v", out, err)
+	}
+	logic := filepath.Join(path, "logic", "check.sh")
+	if err := os.WriteFile(logic, []byte("echo changed"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := library.ExecuteScheduled(ctx, manifest.Name, pin, manifest.TestInput, func() bool { return true }); err == nil || strings.Contains(out, "changed") {
+		t.Fatalf("changed skill ran under the old approval: %q, %v", out, err)
+	}
+	if err := os.WriteFile(logic, []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	job.Tools = []string{}
+	job.ExternalTools = nil
+	if err := library.Keys.SaveSchedule(library.Team, "test passphrase", job); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := library.ExecuteScheduled(ctx, manifest.Name, pin, manifest.TestInput, authorized); err == nil {
+		t.Fatal("revoked activity grant still executed")
+	}
 	raw, err := os.ReadFile(filepath.Join(path, "metadata.json"))
 	if err != nil || strings.Contains(string(raw), token) {
 		t.Fatal("metadata contains a raw credential")

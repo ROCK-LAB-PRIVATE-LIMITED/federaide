@@ -374,6 +374,13 @@ func (p *Paths) TeamDir() string {
 	return p.activeTeamDir
 }
 
+// Snapshot pins the team and workspace for an independent conversation.
+func (p *Paths) Snapshot() *Paths {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return &Paths{activeTeamDir: p.activeTeamDir, workspaceDir: p.workspaceDir}
+}
+
 func (p *Paths) SetTeamDir(dir string) {
 	abs := ExpandPath(dir)
 	_ = os.MkdirAll(abs, 0o755)

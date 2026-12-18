@@ -28,6 +28,7 @@ require (
 	github.com/go-pdfkit/reader v0.22.0
 	github.com/go-pdfkit/render v0.71.0
 	github.com/go-typeset/bidi v0.3.0
+	github.com/google/jsonschema-go v0.4.3
 	github.com/mattn/go-sqlite3 v1.14.53
 	github.com/modelcontextprotocol/go-sdk v1.9.0
 	github.com/muesli/termenv v0.16.0
@@ -77,7 +78,6 @@ require (
 	github.com/go-videodsp/kernels v0.26.0 // indirect
 	github.com/godbus/dbus/v5 v5.2.2 // indirect
 	github.com/google/flatbuffers v23.5.26+incompatible // indirect
-	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/icza/bitio v1.1.0 // indirect
 	github.com/lucasb-eyer/go-colorful v1.3.0 // indirect

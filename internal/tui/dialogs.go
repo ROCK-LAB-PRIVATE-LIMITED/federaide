@@ -48,6 +48,7 @@ const (
 	overlayTools
 	overlayIDE
 	overlaySecrets
+	overlaySchedules
 )
 
 type SessionEntry struct {

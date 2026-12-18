@@ -58,6 +58,11 @@ func (m *Model) handleSlashCommand(cmdLine string) (tea.Cmd, bool) {
 	args := parts[1:]
 
 	switch cmd {
+	case "/schedule":
+		if len(args) != 0 {
+			return m.showToast(toastError, uiText("schedule_usage")), false
+		}
+		return m.openSchedulePanel(), false
 	case "/video":
 		return m.handleVideoCommand(args), false
 	case "/voice":

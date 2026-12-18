@@ -718,6 +718,18 @@ type sessionActivation struct {
 	id string
 }
 
+var lastSessionTime atomic.Int64
+
+func nextSessionID(prefix string) string {
+	for {
+		previous := lastSessionTime.Load()
+		next := max(previous+1, time.Now().UnixMicro())
+		if lastSessionTime.CompareAndSwap(previous, next) {
+			return fmt.Sprintf("%s_%d", prefix, next)
+		}
+	}
+}
+
 type sessionState struct {
 	active         atomic.Pointer[sessionActivation]
 	mu             sync.Mutex
@@ -729,6 +741,16 @@ type sessionState struct {
 }
 
 func NewSessionManager(paths *config.Paths, db *store.DB, am *AgentManager, mem *memory.Engine) *SessionManager {
+	sm := NewDetachedSession(paths, db, am, mem)
+	if db != nil || mem != nil {
+		go sm.SyncAllSessions()
+	}
+	return sm
+}
+
+// NewDetachedSession gives a background worker its own active history without
+// reindexing the team's saved sessions or replacing the foreground activation.
+func NewDetachedSession(paths *config.Paths, db *store.DB, am *AgentManager, mem *memory.Engine) *SessionManager {
 	sm := &SessionManager{sessionState: &sessionState{
 		paths:          paths,
 		db:             db,
@@ -736,10 +758,7 @@ func NewSessionManager(paths *config.Paths, db *store.DB, am *AgentManager, mem 
 		mem:            mem,
 		activeSessions: map[string][]HistoryMessage{},
 	}}
-	sm.active.Store(&sessionActivation{id: fmt.Sprintf("sess_%d", time.Now().UnixMicro())})
-	if db != nil || mem != nil {
-		go sm.SyncAllSessions()
-	}
+	sm.active.Store(&sessionActivation{id: nextSessionID("sess")})
 	return sm
 }
 
@@ -891,7 +910,7 @@ func (sm *SessionManager) ClearAllContexts(noMemory bool) {
 	if noMemory {
 		prefix = "sess_nomem"
 	}
-	sm.active.Store(&sessionActivation{id: fmt.Sprintf("%s_%d", prefix, time.Now().UnixMicro())})
+	sm.active.Store(&sessionActivation{id: nextSessionID(prefix)})
 }
 
 func (sm *SessionManager) sessionPath(agentName string) string {

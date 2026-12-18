@@ -722,6 +722,38 @@ func UnpackAndDecrypt(paths *config.Paths, ks *config.Keystore, rawBundle []byte
 }
 
 func SendDispatch(paths *config.Paths, ks *config.Keystore, targetTeam, instruction string, attachments []string, teamDir string, onAlert func(string)) string {
+	return sendDispatch(paths, ks, targetTeam, instruction, attachments, teamDir, "", nil, onAlert)
+}
+
+// ScheduledDispatchFingerprint identifies the relay and the recipient key
+// shown when the user approves a fixed scheduled message.
+func ScheduledDispatchFingerprint(paths *config.Paths, target string) (string, error) {
+	for _, team := range PeerTeamNames(paths, "") {
+		if !strings.EqualFold(team, strings.TrimSpace(target)) {
+			continue
+		}
+		key, err := getPeerTeamPubkey(paths, team, "")
+		if err != nil {
+			return "", err
+		}
+		relay, _ := RelayRemote(paths, nil, "")
+		identity, err := json.Marshal([]any{relay, team, []byte(key)})
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("%x", sha256.Sum256(identity)), nil
+	}
+	return "", errors.New(i18n.T("schedule_dispatch_recipient", "Select a registered recipient team to approve this dispatch."))
+}
+
+func SendScheduledDispatch(paths *config.Paths, ks *config.Keystore, targetTeam, instruction, fingerprint string, authorized func() bool) string {
+	if fingerprint == "" || authorized == nil || !authorized() {
+		return i18n.T("schedule_external_changed", "The approved tool changed. Open the schedule and approve it again.")
+	}
+	return sendDispatch(paths, ks, targetTeam, instruction, nil, "", fingerprint, authorized, nil)
+}
+
+func sendDispatch(paths *config.Paths, ks *config.Keystore, targetTeam, instruction string, attachments []string, teamDir, fingerprint string, authorized func() bool, onAlert func(string)) string {
 	relayMu.Lock()
 	defer relayMu.Unlock()
 
@@ -761,6 +793,12 @@ func SendDispatch(paths *config.Paths, ks *config.Keystore, targetTeam, instruct
 	}
 	if strings.EqualFold(matched, fromTeam) {
 		return fmt.Sprintf("Error: Cannot dispatch message to your own team ('%s').", fromTeam)
+	}
+	if fingerprint != "" {
+		current, err := ScheduledDispatchFingerprint(paths, matched)
+		if err != nil || fingerprint != current || !authorized() {
+			return i18n.T("schedule_external_changed", "The approved tool changed. Open the schedule and approve it again.")
+		}
 	}
 
 	bundle, msgID, err := PackageAndEncrypt(paths, ks, instruction, attachments, matched, fromTeam, teamDir)

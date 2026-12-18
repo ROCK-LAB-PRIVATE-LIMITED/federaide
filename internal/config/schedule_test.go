@@ -1,0 +1,124 @@
+package config
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestScheduleRecurrence(t *testing.T) {
+	parse := func(value string) time.Time {
+		t.Helper()
+		date, err := time.Parse("2006-01-02 15:04", value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return date
+	}
+	for _, tt := range []struct {
+		repeat, start, now, want string
+	}{
+		{"daily", "2024-01-01", "2024-01-01 08:59", ""},
+		{"daily", "2024-01-01", "2024-01-04 08:59", "2024-01-03 09:00"},
+		{"weekly", "2024-01-01", "2024-01-15 08:59", "2024-01-08 09:00"},
+		{"monthly", "2024-01-31", "2024-02-29 09:00", "2024-02-29 09:00"},
+		{"monthly", "2024-01-31", "2024-03-31 09:00", "2024-03-31 09:00"},
+		{"annually", "2024-02-29", "2025-03-01 09:00", "2025-02-28 09:00"},
+	} {
+		t.Run(tt.repeat+"/"+tt.now, func(t *testing.T) {
+			s := Schedule{Date: tt.start, Time: "09:00", Repeat: tt.repeat}
+			got, due := s.LastOccurrence(parse(tt.now))
+			if tt.want == "" {
+				if due {
+					t.Fatalf("unexpected occurrence %v", got)
+				}
+			} else if !due || !got.Equal(parse(tt.want)) {
+				t.Fatalf("got %v, due=%v, want %s", got, due, tt.want)
+			}
+		})
+	}
+}
+
+func TestSchedulesRequirePasswordForEachChange(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "keystore.enc.json")
+	keys := &Keystore{fallbackPath: path}
+	if err := keys.Unlock("passphrase"); err != nil {
+		t.Fatal(err)
+	}
+	s := Schedule{
+		ID: "fixture", Agent: "Rita", Prompt: "private scheduled prompt",
+		Workspace: dir, Date: "2024-01-01", Time: "09:00",
+		Repeat: "daily", Active: true, Tools: []string{"search_web"},
+	}
+	if err := keys.SaveSchedule(dir, "", s); err == nil {
+		t.Fatal("unlocked keyring accepted a save without a password")
+	}
+	if err := keys.SaveSchedule(dir, "passphrase", s); err != nil {
+		t.Fatal(err)
+	}
+	if err := keys.DeleteSchedule(dir, "wrong", s.ID); err == nil {
+		t.Fatal("wrong password accepted for deletion")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(data, []byte(s.Prompt)) || bytes.Contains(data, []byte(s.Tools[0])) {
+		t.Fatal("schedule or grants are readable outside the encrypted keyring")
+	}
+	instance := &Keystore{fallbackPath: path}
+	if _, err := instance.Schedules(dir); err != ErrKeystoreLocked {
+		t.Fatalf("locked read returned %v", err)
+	}
+	if err := instance.Unlock("passphrase"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := instance.Schedules(dir)
+	if err != nil || got[s.ID].Prompt != s.Prompt {
+		t.Fatalf("reopening did not recover the schedule: %v", err)
+	}
+	now := time.Date(2024, 1, 1, 9, 0, 0, 0, time.UTC)
+	due, err := instance.DueSchedules(dir, now)
+	if err != nil || len(due) != 1 {
+		t.Fatalf("expected one due schedule: %v", err)
+	}
+	if handled, err := instance.HandleScheduleOccurrence(dir, due[0], now, true); err != nil || !handled {
+		t.Fatalf("snooze failed: %v", err)
+	}
+	if pending, err := keys.DueSchedules(dir, now.Add(14*time.Minute)); err != nil || len(pending) != 0 {
+		t.Fatalf("snoozed schedule was due before 15 minutes: %v", err)
+	}
+	now = now.Add(15 * time.Minute)
+	edited := s
+	edited.Tools = []string{}
+	if err := instance.SaveSchedule(dir, "passphrase", edited); err != nil {
+		t.Fatal(err)
+	}
+	if handled, err := keys.HandleScheduleOccurrence(dir, due[0], now, false); err != nil || handled {
+		t.Fatalf("stale tool grant could start an edited schedule: %v", err)
+	}
+	due, err = keys.DueSchedules(dir, now)
+	if err != nil || len(due) != 1 || len(due[0].Schedule.Tools) != 0 {
+		t.Fatalf("updated grant was not used: %v", err)
+	}
+	if handled, err := keys.HandleScheduleOccurrence(dir, due[0], now, false); err != nil || !handled {
+		t.Fatalf("claim failed after snooze: %v", err)
+	}
+	if handled, err := instance.HandleScheduleOccurrence(dir, due[0], now, false); err != nil || handled {
+		t.Fatalf("the same occurrence could be claimed again: %v", err)
+	}
+	got, err = instance.Schedules(t.TempDir())
+	if err != nil || len(got) != 0 {
+		t.Fatalf("another team could see the schedule: %v", err)
+	}
+	if err := instance.DeleteSchedule(dir, "passphrase", s.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, err = keys.Schedules(dir)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("deletion was not observed by the original instance: %v", err)
+	}
+}

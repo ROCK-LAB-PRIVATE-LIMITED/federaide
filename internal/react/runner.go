@@ -949,11 +949,15 @@ func BuildToolRegistry(
 	// 3. MCP tools (high-priv)
 	for _, mt := range mcpMgr.AllTools() {
 		mtCopy := mt
-		registerCandidate(mtCopy.Name, mtCopy.ToLLMDefinition(), true, func(ctx context.Context, args map[string]any) string {
+		def := llm.ToolDefinition{Type: "function", Function: llm.FunctionDefinition{
+			Name: mt.Name, Description: mt.Description, Parameters: mt.Parameters,
+		}}
+		registerCandidate(mtCopy.Name, def, true, func(ctx context.Context, args map[string]any) string {
 			return mtCopy.Call(ctx, args)
 		})
 	}
 
+	registerScheduleProposal(reg, hooks, mode, terminalRuntime.Mode, agent)
 	registerActiveSkills(library, agent, mode, hooks, reg, registerCandidate)
 	return reg
 }
@@ -1071,6 +1075,7 @@ type Runner struct {
 	am              *session.AgentManager
 	hooks           Hooks
 	terminalRuntime TerminalRuntime
+	scheduled       *config.Schedule
 }
 
 func NewRunner(
@@ -1158,9 +1163,17 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 		defer r.hooks.OnTurnEnd(agent.Name)
 	}
 
-	reg := BuildToolRegistry(r.paths, r.keystore, r.client, r.pacer, r.mem, agent, mode, r.mcpMgr, r.db, r.sm, r.am, r.hooks, r.terminalRuntime)
+	var reg *ToolRegistry
+	if r.scheduled != nil {
+		reg, err = r.scheduledRegistry()
+		if err != nil {
+			return RunResult{}, err
+		}
+	} else {
+		reg = BuildToolRegistry(r.paths, r.keystore, r.client, r.pacer, r.mem, agent, mode, r.mcpMgr, r.db, r.sm, r.am, r.hooks, r.terminalRuntime)
+	}
 	isNoMem := r.sm.IsNoMemory()
-	emotionsActive := affect.IsAgentEmotionsEnabled(agent, isNoMem)
+	emotionsActive := r.scheduled == nil && affect.IsAgentEmotionsEnabled(agent, isNoMem)
 	var allAgents []config.AgentConfig
 	if r.am != nil {
 		allAgents = r.am.AllAgents()
@@ -1186,7 +1199,7 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 
 	// 1. Hydrate messages from HistoryMessage and heal missing tool outputs
 	history := r.sm.GetHistory(agent.Name)
-	langchainMessages := hydrateMessages(history, agent.IsCapableVision, r.hooks, agent.Name)
+	langchainMessages := hydrateMessages(history, r.scheduled == nil && agent.IsCapableVision, r.hooks, agent.Name)
 
 	// 2. Sync with SQLite checkpointer & heal any dangling tool_calls
 	cpState, err := r.db.GetCheckpoint(threadID)
@@ -1309,7 +1322,11 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 
 	for {
 		turnErr := func() error {
-			for step := 0; step < recursionLimit; step++ {
+			stepLimit := recursionLimit
+			if r.scheduled != nil {
+				stepLimit = 32
+			}
+			for step := 0; step < stepLimit; step++ {
 				if ctx.Err() != nil {
 					return ctx.Err()
 				}
@@ -1317,7 +1334,10 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 					return context.Canceled
 				}
 
-				preprocessed := r.client.PreprocessMessagesWithAttachmentWarnings(ctx, activeMessages, agent.IsCapableVision, r.paths.WorkspaceDir(), warnAttachment)
+				preprocessed := activeMessages
+				if r.scheduled == nil {
+					preprocessed = r.client.PreprocessMessagesWithAttachmentWarnings(ctx, activeMessages, agent.IsCapableVision, r.paths.WorkspaceDir(), warnAttachment)
+				}
 				if emotionsActive {
 					for pi := range preprocessed {
 						if preprocessed[pi].Role == llm.RoleAssistant && strings.Contains(strings.ToUpper(preprocessed[pi].Content), "<AFFECT_UPDATE") {
@@ -1554,8 +1574,8 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 					entry, exists := reg.Tool(tName)
 					contextContent := rawOut
 					var compressedContent string
-					timedMedia := tName == "read" && tools.IsTimedMediaResult(rawOut)
-					if exists && !entry.IsInternal && !timedMedia {
+					timedMedia := r.scheduled == nil && tName == "read" && tools.IsTimedMediaResult(rawOut)
+					if r.scheduled == nil && exists && !entry.IsInternal && !timedMedia {
 						cRes, origRes := compress.ApplyMinicompressIfNeeded(
 							ctx, r.client, r.pacer, tName, parsedArgs, rawOut, agent,
 							func(m string) {
@@ -1628,7 +1648,7 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 				stepCounter++
 				_ = r.putCheckpoint(threadID, stepCounter, activeMessages)
 			}
-			return fmt.Errorf("recursion limit (%d) exceeded", recursionLimit)
+			return fmt.Errorf("recursion limit (%d) exceeded", stepLimit)
 		}()
 
 		if turnErr != nil {

@@ -115,6 +115,10 @@ func (d *DB) initSchema() error {
 			timestamp TEXT,
 			is_public INTEGER DEFAULT 0
 		);`,
+		`CREATE TABLE IF NOT EXISTS schedule_claims (
+			job_id TEXT PRIMARY KEY,
+			occurrence INTEGER NOT NULL
+		);`,
 	}
 	for _, s := range stmts {
 		if _, err := d.conn.Exec(s); err != nil {
@@ -122,6 +126,21 @@ func (d *DB) initSchema() error {
 		}
 	}
 	return nil
+}
+
+// ClaimScheduleRun prevents two Fedlite processes sharing the team database
+// from executing the same occurrence. Only the latest claim per job is kept.
+func (d *DB) ClaimScheduleRun(id string, occurrence int64) (bool, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	result, err := d.conn.Exec(`INSERT INTO schedule_claims (job_id, occurrence) VALUES (?, ?)
+		ON CONFLICT(job_id) DO UPDATE SET occurrence = excluded.occurrence
+		WHERE excluded.occurrence > schedule_claims.occurrence`, id, occurrence)
+	if err != nil {
+		return false, err
+	}
+	count, err := result.RowsAffected()
+	return count == 1, err
 }
 
 func (d *DB) FlushWAL() error {
