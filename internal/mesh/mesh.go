@@ -685,6 +685,9 @@ func UnpackAndDecrypt(paths *config.Paths, ks *config.Keystore, rawBundle []byte
 	if err := json.Unmarshal(decParts[0], &manifest); err != nil {
 		return BundleManifest{}, nil, err
 	}
+	if manifest.FromTeam != hdr.FromTeam {
+		return BundleManifest{}, nil, errors.New("dispatch sender does not match the signed header")
+	}
 
 	var extracted []string
 	rawZip := decParts[1]

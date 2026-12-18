@@ -12,10 +12,11 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"path/filepath"
 	"time"
+
+	"github.com/rock-lab/fedlite/internal/publichttp"
 )
 
 // Media URLs can be supplied by users or remote pages. Resolve and dial only
@@ -24,24 +25,7 @@ func publicMediaClient() *http.Client {
 	dialer := &net.Dialer{Timeout: 12 * time.Second}
 	transport := &http.Transport{
 		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-			host, port, err := net.SplitHostPort(address)
-			if err != nil {
-				return nil, err
-			}
-			ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-			if err != nil {
-				return nil, err
-			}
-			for _, ip := range ips {
-				if !publicMediaIP(ip.Unmap()) {
-					continue
-				}
-				connect, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
-				if err == nil {
-					return connect, nil
-				}
-			}
-			return nil, errors.New("media host has no reachable public address")
+			return publichttp.Dial(ctx, dialer, network, address)
 		},
 		TLSHandshakeTimeout:   10 * time.Second,
 		ResponseHeaderTimeout: 20 * time.Second,
@@ -56,28 +40,6 @@ func publicMediaClient() *http.Client {
 			return nil
 		},
 	}
-}
-
-var nonPublicMediaNetworks = []netip.Prefix{
-	netip.MustParsePrefix("100.64.0.0/10"),
-	netip.MustParsePrefix("192.0.0.0/24"),
-	netip.MustParsePrefix("198.18.0.0/15"),
-	netip.MustParsePrefix("240.0.0.0/4"),
-	netip.MustParsePrefix("64:ff9b::/96"),
-	netip.MustParsePrefix("64:ff9b:1::/48"),
-	netip.MustParsePrefix("2002::/16"),
-}
-
-func publicMediaIP(ip netip.Addr) bool {
-	if !ip.IsGlobalUnicast() || ip.IsPrivate() {
-		return false
-	}
-	for _, network := range nonPublicMediaNetworks {
-		if network.Contains(ip) {
-			return false
-		}
-	}
-	return true
 }
 
 func allowedMediaURL(u *url.URL) bool {

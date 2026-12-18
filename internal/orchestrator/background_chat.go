@@ -13,7 +13,8 @@ import (
 )
 
 type backgroundChatObserver interface {
-	OpenBackgroundChat(*session.SessionManager, string, string, func(string) bool) react.Hooks
+	OpenBackgroundChat(*session.SessionManager, string, string, string, bool, func(string) bool) react.Hooks
+	StartBackgroundChat(*session.SessionManager)
 	CloseBackgroundChat(*session.SessionManager)
 }
 
@@ -26,7 +27,8 @@ func (o *Orchestrator) stopBackgroundChats() {
 	}
 }
 
-func (o *Orchestrator) startBackgroundChat(team, title, prompt string, approve func(context.Context, react.Hooks) bool, scheduled ...config.Schedule) bool {
+func (o *Orchestrator) startBackgroundChat(team, title, prompt string, key backgroundChatKey, job *config.Schedule,
+	approve func(context.Context, react.Hooks) bool, done func()) bool {
 	observer, ok := o.Hooks.(backgroundChatObserver)
 	if !ok {
 		return false
@@ -34,8 +36,8 @@ func (o *Orchestrator) startBackgroundChat(team, title, prompt string, approve f
 	o.chatLock.Lock()
 	defer o.chatLock.Unlock()
 	if o.closed || o.Paths.TeamDir() != team {
-		if len(scheduled) > 0 {
-			o.pendingSchedules.Delete(schedulePendingKey{team, scheduled[0].ID})
+		if done != nil {
+			done()
 		}
 		return true
 	}
@@ -45,9 +47,7 @@ func (o *Orchestrator) startBackgroundChat(team, title, prompt string, approve f
 	ctx, cancel := context.WithCancel(o.backgroundContext)
 	paths := o.Paths.Snapshot()
 	agent := o.ActiveAgent()
-	var job *config.Schedule
-	if len(scheduled) > 0 {
-		job = &scheduled[0]
+	if job != nil {
 		var exists bool
 		agent, exists = o.Agents.GetAgent(job.Agent)
 		if !exists {
@@ -55,6 +55,26 @@ func (o *Orchestrator) startBackgroundChat(team, title, prompt string, approve f
 			return false
 		}
 		paths.SetWorkspaceDir(job.Workspace)
+	}
+	previous, release := o.backgroundQueue.enqueue(key)
+	o.backgroundWorkers.Add(1)
+	go func() {
+		defer o.backgroundWorkers.Done()
+		defer release()
+		defer cancel()
+		if done != nil {
+			defer done()
+		}
+		defer debuglog.RecoverWorker("orchestrator.backgroundChat")
+		o.runBackgroundChat(ctx, previous, observer, paths, agent.Name, job, title, prompt, approve)
+	}()
+	return true
+}
+
+func (o *Orchestrator) runBackgroundChat(ctx context.Context, previous <-chan struct{}, observer backgroundChatObserver, paths *config.Paths,
+	agentName string, job *config.Schedule, title, prompt string, approve func(context.Context, react.Hooks) bool) {
+	if ctx.Err() != nil {
+		return
 	}
 	sm := session.NewDetachedSession(paths, o.DB, o.Agents, o.Memory)
 	if job != nil {
@@ -64,7 +84,7 @@ func (o *Orchestrator) startBackgroundChat(team, title, prompt string, approve f
 
 	var lock sync.Mutex
 	var queued []string
-	accepting := true
+	accepting := previous == nil
 	send := func(text string) bool {
 		lock.Lock()
 		defer lock.Unlock()
@@ -85,49 +105,55 @@ func (o *Orchestrator) startBackgroundChat(team, title, prompt string, approve f
 		return messages
 	}
 
-	hooks := observer.OpenBackgroundChat(sm, title, prompt, send)
+	hooks := observer.OpenBackgroundChat(sm, title, prompt, agentName, previous != nil, send)
+	defer observer.CloseBackgroundChat(sm)
+	if previous != nil {
+		select {
+		case <-previous:
+		case <-ctx.Done():
+			return
+		}
+	}
+	agent, exists := o.Agents.GetAgent(agentName)
+	if !exists || ctx.Err() != nil {
+		return
+	}
+	if previous != nil {
+		lock.Lock()
+		accepting = true
+		lock.Unlock()
+		observer.StartBackgroundChat(sm)
+	}
 	runner := react.NewRunner(paths, o.DB, o.Keystore, o.LLMClient, o.Pacer, o.MCP, o.Memory, sm, o.Agents, hooks)
 	if job != nil {
 		runner = runner.ForSchedule(*job)
 	}
-	o.backgroundWorkers.Add(1)
-	go func() {
-		defer o.backgroundWorkers.Done()
-		defer observer.CloseBackgroundChat(sm)
-		defer cancel()
-		if job != nil {
-			defer o.pendingSchedules.Delete(schedulePendingKey{team, job.ID})
-		}
-		defer debuglog.RecoverWorker("orchestrator.backgroundChat")
-
-		if !approve(ctx, hooks) || ctx.Err() != nil {
+	if !approve(ctx, hooks) || ctx.Err() != nil {
+		return
+	}
+	mode := o.Mode()
+	runCtx := ctx
+	if job != nil {
+		mode = react.ModeSafe
+		var stop context.CancelFunc
+		runCtx, stop = context.WithTimeout(ctx, 10*time.Minute)
+		defer stop()
+	}
+	sm.InitAgentSession(agent, o.Agents.AllAgents())
+	for text := prompt; text != "" && runCtx.Err() == nil; text = strings.Join(take(true), "\n") {
+		sm.AppendTargetedUserMessage(agent.Name, text)
+		result, err := runner.RunWithToolInput(runCtx, agent, mode, "", text, func(before bool) []string {
+			if before {
+				return nil
+			}
+			return take(false)
+		})
+		if err != nil {
+			if ctx.Err() == nil {
+				logTurnFailure(hooks, agent.Name, err)
+			}
 			return
 		}
-		mode := o.Mode()
-		runCtx := ctx
-		if job != nil {
-			mode = react.ModeSafe
-			var stop context.CancelFunc
-			runCtx, stop = context.WithTimeout(ctx, 10*time.Minute)
-			defer stop()
-		}
-		sm.InitAgentSession(agent, o.Agents.AllAgents())
-		for text := prompt; text != "" && runCtx.Err() == nil; text = strings.Join(take(true), "\n") {
-			sm.AppendTargetedUserMessage(agent.Name, text)
-			result, err := runner.RunWithToolInput(runCtx, agent, mode, "", text, func(before bool) []string {
-				if before {
-					return nil
-				}
-				return take(false)
-			})
-			if err != nil {
-				if ctx.Err() == nil {
-					logTurnFailure(hooks, agent.Name, err)
-				}
-				return
-			}
-			sm.BroadcastMessage(agent.Name, result.FullAIResponse, true, result.ToolOutputs, result.ToolCalls, result.AffectSnapshot)
-		}
-	}()
-	return true
+		sm.BroadcastMessage(agent.Name, result.FullAIResponse, true, result.ToolOutputs, result.ToolCalls, result.AffectSnapshot)
+	}
 }

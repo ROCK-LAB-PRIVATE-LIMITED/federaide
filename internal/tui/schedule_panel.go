@@ -14,6 +14,7 @@ import (
 	"github.com/charmbracelet/bubbles/textarea"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/react"
 )
@@ -21,6 +22,7 @@ import (
 type scheduleProposalMsg struct {
 	ctx           context.Context
 	prompt, agent string
+	start         time.Time
 	reply         chan bool
 }
 
@@ -50,9 +52,9 @@ type scheduleSavedMsg struct {
 	err   error
 }
 
-func (h *Hooks) ProposeSchedule(ctx context.Context, agent, prompt string) bool {
+func (h *Hooks) ProposeSchedule(ctx context.Context, agent, prompt string, start time.Time) bool {
 	reply := make(chan bool, 1)
-	h.send(scheduleProposalMsg{ctx: ctx, prompt: prompt, agent: agent, reply: reply})
+	h.send(scheduleProposalMsg{ctx: ctx, prompt: prompt, agent: agent, start: start, reply: reply})
 	select {
 	case <-ctx.Done():
 		return false
@@ -98,12 +100,15 @@ func (m *Model) newSchedule(agent, prompt string) *config.Schedule {
 	now := time.Now().Add(time.Minute)
 	return &config.Schedule{ID: rand.Text(), Agent: agent, Prompt: prompt,
 		Workspace: m.orch.Paths.WorkspaceDir(), Date: now.Format("2006-01-02"), Time: now.Format("15:04"),
-		Repeat: "daily", Active: true, Tools: []string{"search_web"}}
+		Repeat: "once", Active: true, Tools: []string{"search_web"}}
 }
 
 func (m *Model) openScheduleProposal(msg scheduleProposalMsg) tea.Cmd {
 	p := &schedulePanel{team: m.orch.Paths.TeamDir(), fields: textinput.New(), proposal: &msg,
 		draft: m.newSchedule(msg.agent, msg.prompt)}
+	if !msg.start.IsZero() {
+		p.draft.Date, p.draft.Time = msg.start.Format("2006-01-02"), msg.start.Format("15:04")
+	}
 	m.overlay, m.schedulePanel = overlaySchedules, p
 	return nil
 }
@@ -278,7 +283,7 @@ func (m *Model) rotateScheduleOption(p *schedulePanel, step int) bool {
 			}
 		}
 	case 6:
-		repeats := []string{"daily", "weekly", "monthly", "annually"}
+		repeats := []string{"once", "hourly", "daily", "weekly", "monthly", "annually"}
 		s.Repeat = repeats[index(slices.Index(repeats, s.Repeat), len(repeats))]
 	case 7:
 		s.Active = !s.Active
@@ -422,11 +427,7 @@ func (m *Model) renderSchedulePanel(w, h int) string {
 		return ""
 	}
 	if p.prompt != nil {
-		_, innerW := fullWidthDialog(m.sty.DialogBox, w)
-		p.prompt.SetWidth(max(1, innerW-2))
-		p.prompt.SetHeight(max(1, h-9))
-		return m.renderOverlayModal(uiText("schedule_title"), uiText("schedule_prompt"),
-			strings.Split(p.prompt.View(), "\n"), -1, uiText("schedule_prompt_controls"), w, h)
+		return m.renderSchedulePrompt(p.prompt, w, h)
 	}
 	footer := uiText("schedule_list_controls")
 	var rows []string
@@ -449,5 +450,31 @@ func (m *Model) renderSchedulePanel(w, h int) string {
 		return m.renderOverlayModal(uiText("schedule_title"), uiText(p.edit), []string{p.fields.View()}, 0,
 			uiText("schedule_field_controls"), w, h)
 	}
-	return m.renderOverlayModal(uiText("schedule_title"), p.err, rows, p.cursor, footer, w, h)
+	detail := p.err
+	if detail == "" && p.draft != nil && p.cursor == 8 {
+		detail = uiText("schedule_automatic_help")
+	}
+	return m.renderOverlayModal(uiText("schedule_title"), detail, rows, p.cursor, footer, w, h)
+}
+
+func (m *Model) renderSchedulePrompt(input *textarea.Model, w, h int) string {
+	box, innerW := fullWidthDialog(m.sty.DialogBox.Padding(0, 1), w)
+	footer := wrapPlainLine(uiText("schedule_prompt_controls"), innerW)
+	if h < box.GetVerticalFrameSize()+2+len(footer) {
+		box, innerW = fullWidthDialog(m.sty.DialogBox.Border(lipgloss.Border{}).Padding(0), w)
+		footer = wrapPlainLine(uiText("schedule_prompt_controls"), innerW)
+	}
+	rows := max(1, h-box.GetVerticalFrameSize())
+	footer = footer[:min(len(footer), rows-1)]
+	var parts []string
+	if rows >= len(footer)+2 {
+		parts = append(parts, m.sty.DialogTitle.Render(TruncateANSI(uiText("schedule_prompt"), innerW, "…")))
+	}
+	input.SetWidth(innerW)
+	input.SetHeight(rows - len(footer) - len(parts))
+	parts = append(parts, input.View())
+	if len(footer) > 0 {
+		parts = append(parts, m.sty.DialogHint.Render(strings.Join(footer, "\n")))
+	}
+	return box.Render(strings.Join(parts, "\n"))
 }

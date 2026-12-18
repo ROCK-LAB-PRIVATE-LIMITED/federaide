@@ -2,13 +2,14 @@ package tui
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/charmbracelet/bubbles/textarea"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/rock-lab/fedlite/internal/react"
 	"github.com/rock-lab/fedlite/internal/session"
 )
@@ -17,29 +18,41 @@ type openBackgroundChatMsg struct {
 	session *session.SessionManager
 	title   string
 	prompt  string
+	agent   string
+	queued  bool
 	send    func(string) bool
 }
 
+type startBackgroundChatMsg struct{ session *session.SessionManager }
 type closeBackgroundChatMsg struct{ session *session.SessionManager }
 
 type backgroundChat struct {
-	session      *session.SessionManager
-	title        string
-	send         func(string) bool
-	lines        []string
-	stream       string
-	input        textarea.Model
-	requestInput textarea.Model
-	secretInput  textinput.Model
-	inputVisible bool
-	done         bool
-	request      any
-	scroll       int
+	session       *session.SessionManager
+	title         string
+	prompt        string
+	agent         string
+	send          func(string) bool
+	items         []ChatItem
+	activeAI      *AIMsgItem
+	queued        bool
+	expanded      bool
+	input         textarea.Model
+	requestInput  textarea.Model
+	secretInput   textinput.Model
+	inputVisible  bool
+	done          bool
+	request       any
+	clarifyCursor int
+	scroll        int
 }
 
-func (h *Hooks) OpenBackgroundChat(sm *session.SessionManager, title, prompt string, send func(string) bool) react.Hooks {
-	h.send(openBackgroundChatMsg{sm, title, prompt, send})
+func (h *Hooks) OpenBackgroundChat(sm *session.SessionManager, title, prompt, agent string, queued bool, send func(string) bool) react.Hooks {
+	h.send(openBackgroundChatMsg{sm, title, prompt, agent, queued, send})
 	return &Hooks{hookQueue: h.hookQueue, session: sm, background: true}
+}
+
+func (h *Hooks) StartBackgroundChat(sm *session.SessionManager) {
+	h.send(startBackgroundChatMsg{sm})
 }
 
 func (h *Hooks) CloseBackgroundChat(sm *session.SessionManager) {
@@ -78,17 +91,27 @@ func (m *Model) openBackgroundChat(event openBackgroundChatMsg) {
 			if m.backgroundChatIndex > i+1 {
 				m.backgroundChatIndex--
 			}
+			if m.backgroundManagerCursor > i+1 {
+				m.backgroundManagerCursor--
+			}
 		}
 	}
 	chat := &backgroundChat{
-		session: event.session, title: backgroundText(event.title), send: event.send,
-		input: newBackgroundInput(), requestInput: newBackgroundInput(),
+		session: event.session, title: backgroundText(event.title), prompt: schedulePromptPreview(event.prompt), agent: backgroundText(event.agent),
+		send: event.send, queued: event.queued, expanded: m.expanded,
 	}
-	chat.secretInput = textinput.New()
-	chat.secretInput.EchoMode = textinput.EchoPassword
-	chat.secretInput.CharLimit = 8192
-	chat.add(event.prompt)
+	if !chat.queued {
+		chat.initInputs()
+	}
+	chat.add(&UserMsgItem{Author: chat.title, Text: backgroundText(event.prompt)})
 	m.backgroundChats = append(m.backgroundChats, chat)
+}
+
+func (c *backgroundChat) initInputs() {
+	c.input, c.requestInput = newBackgroundInput(), newBackgroundInput()
+	c.secretInput = textinput.New()
+	c.secretInput.EchoMode = textinput.EchoPassword
+	c.secretInput.CharLimit = 8192
 }
 
 func newBackgroundInput() textarea.Model {
@@ -119,41 +142,123 @@ func backgroundText(text string) string {
 	}, text)
 }
 
-func (c *backgroundChat) add(text string) {
-	if strings.TrimSpace(text) == "" {
-		return
+func (c *backgroundChat) add(item ChatItem) {
+	if len(c.items) == 32 {
+		copy(c.items, c.items[1:])
+		c.items = c.items[:31]
 	}
-	if len(c.lines) == 32 {
-		copy(c.lines, c.lines[1:])
-		c.lines = c.lines[:31]
-	}
-	c.lines = append(c.lines, backgroundText(text))
+	c.items = append(c.items, item)
 }
 
-func (c *backgroundChat) receive(msg tea.Msg) {
+func (c *backgroundChat) finishReply() {
+	if c.activeAI != nil {
+		c.activeAI.Streaming = false
+		c.activeAI.FinishedAt = time.Now()
+		c.activeAI = nil
+	}
+}
+
+func (c *backgroundChat) finish() {
+	c.done, c.request = true, nil
+	c.input, c.requestInput, c.secretInput = textarea.Model{}, textarea.Model{}, textinput.Model{}
+	c.finishReply()
+	for _, item := range c.items {
+		if tool, ok := item.(*ToolCallItem); ok && tool.Status == ToolStatusRunning {
+			tool.Status, tool.FinishedAt = ToolStatusCanceled, time.Now()
+		}
+	}
+}
+
+func (c *backgroundChat) finishTool(sty Styles, agent, color, name, summary string, status ToolStatus) {
+	for _, item := range c.items {
+		if tool, ok := item.(*ToolCallItem); ok && tool.AgentName == agent && tool.ToolName == name && tool.Status == ToolStatusRunning {
+			tool.Summary, tool.Status, tool.FinishedAt = backgroundText(summary), status, time.Now()
+			return
+		}
+	}
+	tool := NewToolCallItem(sty, agent, color, name, nil, false)
+	tool.Summary, tool.Status, tool.FinishedAt = backgroundText(summary), status, time.Now()
+	c.add(tool)
+}
+
+func (c *backgroundChat) receive(sty Styles, msg tea.Msg) {
 	switch event := msg.(type) {
+	case aiStartMsg:
+		c.finishReply()
+		c.activeAI = NewAIMsgItem(sty, event.agent, event.color, "")
+		c.add(c.activeAI)
 	case aiDeltaMsg:
-		c.stream = backgroundText(event.fullText)
-	case aiEndMsg:
-		c.add(c.stream)
-		c.stream = ""
+		if c.activeAI == nil {
+			c.activeAI = NewAIMsgItem(sty, event.agent, sty.Palette.Primary, "")
+			c.add(c.activeAI)
+		}
+		c.activeAI.Content = backgroundText(event.fullText)
+	case aiEndMsg, turnEndMsg:
+		c.finishReply()
 	case logMsg:
-		c.add(event.text)
+		if strings.TrimSpace(event.text) != "" {
+			c.add(&SystemLogItem{Source: event.agent, Text: backgroundText(event.text)})
+		}
 	case toolCallMsg:
-		c.add(PrettyToolName(event.toolName))
+		c.finishReply()
+		c.add(NewToolCallItem(sty, event.agent, event.color, event.toolName, event.args, false))
 	case toolResultMsg:
-		c.add(event.summary)
+		c.finishTool(sty, event.agent, event.color, event.toolName, event.summary, toolResultStatus(event.toolName, event.summary))
 	case toolErrorMsg:
-		c.add(event.errMsg)
+		c.finishTool(sty, event.agent, event.color, event.toolName, event.errMsg, ToolStatusError)
 	case confirmReqMsg, clarifyReqMsg, dispatchReqMsg, termInputReqMsg:
 		c.request = event
+		c.clarifyCursor = 0
 		c.requestInput.Reset()
 		c.secretInput.Reset()
 	}
 }
 
+func (m *Model) backgroundNavigationAllowed() bool {
+	return m.mode != modeUnlock && m.mode != modeOnboarding
+}
+
+type iphoneBackgroundView struct {
+	chat    *backgroundChat
+	manager bool
+}
+
+func (m *Model) iphoneBackgroundView() iphoneBackgroundView {
+	if !iphoneMode.Load() {
+		return iphoneBackgroundView{}
+	}
+	if m.overlay == overlayBackground {
+		return iphoneBackgroundView{manager: true}
+	}
+	if m.overlay == overlayNone && m.backgroundNavigationAllowed() {
+		return iphoneBackgroundView{chat: m.activeBackgroundChat()}
+	}
+	return iphoneBackgroundView{}
+}
+
+func (v iphoneBackgroundView) visible() bool {
+	return v.manager || v.chat != nil
+}
+
+func (m *Model) iphoneBackgroundClearCmd(previous iphoneBackgroundView) tea.Cmd {
+	next := m.iphoneBackgroundView()
+	if !m.inAltScreen || m.altScreenPending || m.altScreenExiting || m.backgroundClearPending ||
+		previous == next || (!previous.visible() && !next.visible()) {
+		return nil
+	}
+	m.backgroundClearPending = true
+	return tea.Sequence(tea.ClearScreen, func() tea.Msg { return backgroundScreenClearedMsg{} })
+}
+
 func (m *Model) backgroundKey(key tea.KeyMsg) (tea.Cmd, bool) {
-	if len(m.backgroundChats) == 0 || m.mode != modeChat || m.overlay != overlayNone {
+	if !m.backgroundNavigationAllowed() || m.overlay != overlayNone {
+		return nil, false
+	}
+	if !key.Paste && !key.Alt && key.Type == tea.KeyCtrlR {
+		m.openBackgroundManager()
+		return nil, true
+	}
+	if len(m.backgroundChats) == 0 {
 		return nil, false
 	}
 	if !key.Paste && !key.Alt {
@@ -181,8 +286,17 @@ func (m *Model) backgroundKey(key tea.KeyMsg) (tea.Cmd, bool) {
 		case "pgdown":
 			chat.scroll = max(0, chat.scroll-max(1, m.height/2))
 			return nil, true
+		case "up", "down":
+			if req, ok := chat.request.(clarifyReqMsg); ok && chat.inputVisible && len(req.options) > 0 && chat.requestInput.Value() == "" {
+				if key.Type == tea.KeyUp {
+					chat.clarifyCursor = max(0, chat.clarifyCursor-1)
+				} else {
+					chat.clarifyCursor = min(len(req.options)-1, chat.clarifyCursor+1)
+				}
+				return nil, true
+			}
 		case "ctrl+f":
-			if !chat.done {
+			if !chat.done && !chat.queued {
 				chat.inputVisible = !chat.inputVisible
 				if chat.inputVisible {
 					if request, ok := chat.request.(termInputReqMsg); ok && request.isSecret {
@@ -193,6 +307,9 @@ func (m *Model) backgroundKey(key tea.KeyMsg) (tea.Cmd, bool) {
 				chat.composer().Blur()
 				chat.secretInput.Blur()
 			}
+			return nil, true
+		case "ctrl+e":
+			chat.expanded = !chat.expanded
 			return nil, true
 		case "enter":
 			if chat.inputVisible && !chat.done {
@@ -254,7 +371,11 @@ func (c *backgroundChat) submit() {
 	}
 	text := strings.TrimSpace(input.Value())
 	if text == "" {
-		return
+		if req, ok := c.request.(clarifyReqMsg); ok && len(req.options) > 0 {
+			text = req.options[c.clarifyCursor]
+		} else {
+			return
+		}
 	}
 	choice, comment, _ := strings.Cut(text, " ")
 	choice = strings.ToLower(choice)
@@ -272,6 +393,9 @@ func (c *backgroundChat) submit() {
 			return
 		}
 	case clarifyReqMsg:
+		if selected, err := strconv.Atoi(strings.TrimSpace(input.Value())); err == nil && selected > 0 && selected <= len(request.options) {
+			text = request.options[selected-1]
+		}
 		request.replyCh <- text
 	case dispatchReqMsg:
 		switch choice {
@@ -284,40 +408,16 @@ func (c *backgroundChat) submit() {
 		if !c.send(text) {
 			return
 		}
-		c.add("> " + text)
+		c.add(&UserMsgItem{Author: uiText("background_chat_you"), Text: text, Timestamp: time.Now()})
 	}
 	c.request = nil
 	input.Reset()
 	c.scroll = 0
 }
 
-func (m *Model) backgroundIndicator(width int) string {
-	count := 0
-	waiting := 0
-	for _, chat := range m.backgroundChats {
-		if !chat.done {
-			count++
-			if chat.request != nil {
-				waiting++
-			}
-		}
-	}
-	if len(m.backgroundChats) == 0 {
-		return ""
-	}
-	text := uiText("background_chat_completed")
-	if count > 0 {
-		text = fmt.Sprintf(uiText("background_chat_running"), count)
-	}
-	if waiting > 0 {
-		text = fmt.Sprintf(uiText("background_chat_waiting"), count, waiting)
-	}
-	return TruncateANSI(m.sty.ToastWarn.Render(text), width, "…")
-}
-
 func (m *Model) renderBackgroundChat(chat *backgroundChat) string {
 	w, h := max(1, m.width), max(1, m.height-1)
-	header := m.sty.ToolName.Render(TruncateANSI(chat.title, w, "…"))
+	header := m.sty.ToolName.Render(TruncateANSI(fmt.Sprintf("%s · %s", chat.status(), chat.title), w, "…"))
 	bottom := []string{TruncateANSI(uiText("background_chat_controls"), w, "…")}
 	switch req := chat.request.(type) {
 	case confirmReqMsg:
@@ -326,7 +426,7 @@ func (m *Model) renderBackgroundChat(chat *backgroundChat) string {
 			bottom = append([]string{TruncateANSI(uiText("schedule_run_controls"), w, "…")}, bottom...)
 		}
 	case clarifyReqMsg:
-		bottom = append(fitLines(backgroundText(req.question+" "+strings.Join(req.options, " / ")), w), bottom...)
+		bottom = append(fitLines(m.renderClarifyCard(req, chat.clarifyCursor, chat.requestInput.Value(), w), w), bottom...)
 	case dispatchReqMsg:
 		bottom = append(fitLines(renderDispatchCard(m.sty, req, w), w), bottom...)
 	case termInputReqMsg:
@@ -346,8 +446,14 @@ func (m *Model) renderBackgroundChat(chat *backgroundChat) string {
 		return strings.Join(bottom[len(bottom)-h:], "\n")
 	}
 	room := max(0, h-1-len(bottom))
-	body := lipgloss.NewStyle().Width(w).Render(strings.Join(chat.lines, "\n\n") + "\n" + chat.stream)
-	lines := strings.Split(body, "\n")
+	var lines []string
+	for _, item := range chat.items {
+		body := item.Render(m.sty, w, chat.expanded)
+		if strings.TrimSpace(body) != "" {
+			lines = append(lines, fitLines(body, w)...)
+			lines = append(lines, "")
+		}
+	}
 	chat.scroll = min(chat.scroll, max(0, len(lines)-room))
 	end := max(0, len(lines)-chat.scroll)
 	visible := lines[max(0, end-room):end]

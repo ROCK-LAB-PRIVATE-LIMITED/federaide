@@ -49,6 +49,7 @@ const (
 	overlayIDE
 	overlaySecrets
 	overlaySchedules
+	overlayBackground
 )
 
 type SessionEntry struct {
@@ -169,7 +170,7 @@ func (m *Model) renderOverlayModal(title, subtitle string, rows []string, cursor
 
 	footerRendered := sty.DialogHint.Render(m.rollLine("modal.shortcuts", footer, innerW, false))
 	footerH := len(strings.Split(footerRendered, "\n"))
-	maxRows := maxInt(3, maxH-(7+subH+footerH))
+	maxRows := maxInt(1, maxH-(box.GetVerticalFrameSize()+3+subH+footerH))
 	start := 0
 	if cursor >= maxRows {
 		start = cursor - maxRows + 1

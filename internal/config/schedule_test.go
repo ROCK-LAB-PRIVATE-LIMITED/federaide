@@ -41,6 +41,48 @@ func TestScheduleSaveIdentifiesInvalidField(t *testing.T) {
 	}
 }
 
+func TestOneTimeScheduleExpiresOnlyAfterConsumption(t *testing.T) {
+	dir := t.TempDir()
+	k := &Keystore{fallbackPath: filepath.Join(dir, "keystore.enc.json")}
+	if err := k.Unlock("password"); err != nil {
+		t.Fatal(err)
+	}
+	s := Schedule{ID: "once", Agent: "Rita", Prompt: "Check notes", Workspace: dir,
+		Date: "2026-12-18", Time: "09:15", Repeat: "once", Active: true, Tools: []string{}}
+	if err := k.SaveSchedule(dir, "password", s); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 18, 9, 15, 0, 0, time.UTC)
+	due, err := k.DueSchedules(dir, now)
+	if err != nil || len(due) != 1 {
+		t.Fatalf("could not load one-time schedule: %v", err)
+	}
+	occurrence := due[0]
+	if ok, err := k.HandleScheduleOccurrence(dir, occurrence, now, true); err != nil || !ok {
+		t.Fatalf("could not snooze one-time schedule: %v", err)
+	}
+	if err := k.CompleteOneTimeSchedule(dir, occurrence); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(15 * time.Minute)
+	if ok, err := k.HandleScheduleOccurrence(dir, occurrence, now, false); err != nil || !ok {
+		t.Fatalf("could not claim snoozed one-time schedule: %v", err)
+	}
+	saved, err := k.Schedules(dir)
+	if err != nil || !saved[s.ID].SameDefinition(occurrence.Schedule) {
+		t.Fatalf("grant disappeared while the one-time job could still be running: %v", err)
+	}
+	if later, err := k.DueSchedules(dir, now.Add(48*time.Hour)); err != nil || len(later) != 0 {
+		t.Fatalf("consumed one-time job became due again: %v, %v", later, err)
+	}
+	if err := k.CompleteOneTimeSchedule(dir, occurrence); err != nil {
+		t.Fatal(err)
+	}
+	if saved, err := k.Schedules(dir); err != nil || len(saved) != 0 {
+		t.Fatalf("completed one-time job remained in the keyring: %v, %v", saved, err)
+	}
+}
+
 func TestScheduleRecurrence(t *testing.T) {
 	parse := func(value string) time.Time {
 		t.Helper()
@@ -53,6 +95,11 @@ func TestScheduleRecurrence(t *testing.T) {
 	for _, tt := range []struct {
 		repeat, start, now, want string
 	}{
+		{"once", "2024-01-01", "2024-01-01 08:59", ""},
+		{"once", "2024-01-01", "2024-01-05 09:00", "2024-01-01 09:00"},
+		{"hourly", "2024-01-01", "2024-01-01 08:59", ""},
+		{"hourly", "2024-01-01", "2024-01-01 10:59", "2024-01-01 10:00"},
+		{"hourly", "2024-01-01", "2024-01-02 00:00", "2024-01-02 00:00"},
 		{"daily", "2024-01-01", "2024-01-01 08:59", ""},
 		{"daily", "2024-01-01", "2024-01-04 08:59", "2024-01-03 09:00"},
 		{"weekly", "2024-01-01", "2024-01-15 08:59", "2024-01-08 09:00"},
@@ -71,6 +118,42 @@ func TestScheduleRecurrence(t *testing.T) {
 				t.Fatalf("got %v, due=%v, want %s", got, due, tt.want)
 			}
 		})
+	}
+}
+
+func TestOverdueScheduleOccurrenceCanRunBeforeItsSuccessor(t *testing.T) {
+	dir := t.TempDir()
+	k := &Keystore{fallbackPath: filepath.Join(dir, "keystore.enc.json")}
+	if err := k.Unlock("password"); err != nil {
+		t.Fatal(err)
+	}
+	s := Schedule{ID: "job", Agent: "Rita", Prompt: "Check notes", Workspace: dir,
+		Date: "2026-12-18", Time: "09:15", Repeat: "hourly", Active: true, Tools: []string{}}
+	if err := k.SaveSchedule(dir, "password", s); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := k.Schedules(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2026, 12, 18, 9, 15, 0, 0, time.UTC)
+	now := start.Add(2*time.Hour + time.Minute)
+	for _, offset := range []time.Duration{0, time.Hour, 2 * time.Hour} {
+		occurrence := ScheduleOccurrence{Schedule: saved[s.ID], DueAt: start.Add(offset)}
+		if ok, err := k.ScheduleOccurrencePending(dir, occurrence, now); err != nil || !ok {
+			t.Fatalf("queued occurrence at %v is no longer pending: %v", occurrence.DueAt, err)
+		}
+		if ok, err := k.HandleScheduleOccurrence(dir, occurrence, now, false); err != nil || !ok {
+			t.Fatalf("could not handle queued occurrence at %v: %v", occurrence.DueAt, err)
+		}
+		if ok, err := k.ScheduleOccurrencePending(dir, occurrence, now); err != nil || ok {
+			t.Fatalf("handled occurrence at %v is still pending: %v", occurrence.DueAt, err)
+		}
+	}
+	for _, invalid := range []time.Time{now, start.Add(3 * time.Hour)} {
+		if ok, err := k.ScheduleOccurrencePending(dir, ScheduleOccurrence{saved[s.ID], invalid}, now); err != nil || ok {
+			t.Fatalf("accepted an invalid due time %v: %v", invalid, err)
+		}
 	}
 }
 

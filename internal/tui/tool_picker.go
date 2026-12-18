@@ -326,6 +326,13 @@ func (m *Model) renderToolPicker(w, h int) string {
 				label += " · " + uiText("schedule_tool_agent_denied")
 			case slices.Contains(p.job.tools, item.id):
 				mark = m.sty.ToolSuccess.Render("✓")
+				if item.schedule.OptionalArguments {
+					if _, fixed := p.job.grants[item.id]; fixed {
+						label += " · " + uiText("schedule_fetch_fixed_url")
+					} else {
+						label += " · " + uiText("schedule_fetch_public_urls")
+					}
+				}
 			default:
 				mark = m.sty.DialogHint.Render("·")
 			}

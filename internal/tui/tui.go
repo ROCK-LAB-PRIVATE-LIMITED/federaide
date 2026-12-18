@@ -96,9 +96,10 @@ type initialPromptMsg struct {
 }
 
 type altScreenEnteredMsg struct{}
-type altScreenExitedMsg struct{ preserveChat bool }
+type altScreenExitedMsg struct{ preserveChat, restorePrimary bool }
 type clearScrollbackMsg struct{}
 type ideScreenClearedMsg struct{}
+type backgroundScreenClearedMsg struct{}
 
 // --- Inline State Machine ---
 
@@ -180,11 +181,14 @@ type Model struct {
 	altScreenExiting        bool
 	ideAltScreen            bool
 	ideClearPending         bool
+	backgroundAltScreen     bool
+	backgroundClearPending  bool
 	pendingClearBeforeFlush bool
 	mouseOn                 bool
 	ideMouseCapture         bool
 	chatViewport            *chatViewport
 	backgroundChats         []*backgroundChat
+	backgroundManagerCursor int
 	backgroundChatIndex     int
 	schedulePanel           *schedulePanel
 
@@ -716,17 +720,30 @@ func (m *Model) syncAltScreenCmd() tea.Cmd {
 	if m.chatViewport != nil {
 		return nil
 	}
-	if m.overlay != overlayNone && !m.inAltScreen {
+	if m.backgroundClearPending || (m.backgroundAltScreen && (m.altScreenPending || m.altScreenExiting)) {
+		return nil
+	}
+	backgroundVisible := m.iphoneBackgroundView().visible()
+	needsAltScreen := m.overlay != overlayNone || backgroundVisible
+	if needsAltScreen && !m.inAltScreen {
 		m.inAltScreen = true
 		m.altScreenPending = true
 		m.altScreenExiting = false
 		m.ideAltScreen = m.overlay == overlayIDE
+		m.backgroundAltScreen = backgroundVisible
+		if m.backgroundAltScreen {
+			// Clear the alternate screen, leaving native foreground scrollback intact.
+			return tea.Sequence(tea.EnterAltScreen, tea.ClearScreen, func() tea.Msg { return altScreenEnteredMsg{} })
+		}
 		return tea.Sequence(tea.ClearScreen, tea.EnterAltScreen, func() tea.Msg { return altScreenEnteredMsg{} })
 	}
-	if m.overlay == overlayNone && m.inAltScreen {
+	if !needsAltScreen && m.inAltScreen {
 		m.inAltScreen = false
 		m.altScreenPending = false
 		m.altScreenExiting = true
+		if m.backgroundAltScreen {
+			return tea.Sequence(tea.ClearScreen, tea.ExitAltScreen, func() tea.Msg { return altScreenExitedMsg{restorePrimary: true} })
+		}
 		if m.ideAltScreen {
 			m.ideAltScreen = false
 			return tea.Sequence(tea.ExitAltScreen, func() tea.Msg { return altScreenExitedMsg{preserveChat: true} })
@@ -806,14 +823,15 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case openBackgroundChatMsg:
 		m.openBackgroundChat(event)
 		return m, nil
+	case startBackgroundChatMsg:
+		if chat := m.backgroundChatFor(event.session); chat != nil && chat.queued {
+			chat.queued = false
+			chat.initInputs()
+		}
+		return m, nil
 	case closeBackgroundChatMsg:
 		if chat := m.backgroundChatFor(event.session); chat != nil {
-			chat.done = true
-			chat.request = nil
-			chat.secretInput.Reset()
-			chat.requestInput.Reset()
-			chat.add(chat.stream)
-			chat.stream = ""
+			chat.finish()
 		}
 		return m, nil
 	}
@@ -842,7 +860,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if event.background {
 			if chat := m.backgroundChatFor(event.session); chat != nil && !chat.done {
-				chat.receive(event.msg)
+				chat.receive(m.sty, event.msg)
 			}
 			return m, nil
 		}
@@ -889,6 +907,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	previousCount, previousExpanded, previousTheme := len(m.items), m.expanded, m.sty.ThemeName
 	previousActivityRows := m.activityRows()
 	previousIDEView := m.iphoneIDEView()
+	previousBackgroundView := m.iphoneBackgroundView()
 	_, cmd := m.updateInner(msg)
 	if m.mic.scope != nil && m.mic.agent != "" && m.mic.agent != m.orch.ActiveAgent().Name {
 		m.stopMic()
@@ -913,7 +932,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	probe := false
 	switch msg.(type) {
 	case tea.KeyMsg, tea.MouseMsg, tea.WindowSizeMsg, openIDEShortcutMsg,
-		altScreenEnteredMsg, altScreenExitedMsg, ideScreenClearedMsg, logMsg, clearToastMsg, providerRetryMsg, embeddingDownloadMsg,
+		altScreenEnteredMsg, altScreenExitedMsg, ideScreenClearedMsg, backgroundScreenClearedMsg, logMsg, clearToastMsg, providerRetryMsg, embeddingDownloadMsg,
 		ideOpenedMsg, ideBrowserExpandMsg, ideClipboardMsg, ideExternalMsg, ideSearchMsg, mcpPanelDoneMsg,
 		confirmReqMsg, clarifyReqMsg, toolResultMsg, toolErrorMsg, reindexDoneMsg, aiEndMsg, turnEndMsg, react.SubagentProgress:
 		probe = true
@@ -927,6 +946,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if next := m.iphoneIDEView(); previousIDEView != nil && next != nil && next != previousIDEView && !m.altScreenPending && !m.ideClearPending {
 		m.ideClearPending = true
 		seq = append(seq, tea.Sequence(tea.ClearScreen, func() tea.Msg { return ideScreenClearedMsg{} }))
+	}
+	if backgroundCmd := m.iphoneBackgroundClearCmd(previousBackgroundView); backgroundCmd != nil {
+		seq = append(seq, backgroundCmd)
 	}
 	if flushCmd != nil {
 		seq = append(seq, flushCmd)
@@ -1311,8 +1333,17 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.ideClearPending = false
 		return m, nil
 
+	case backgroundScreenClearedMsg:
+		m.backgroundClearPending = false
+		return m, nil
+
 	case altScreenExitedMsg:
 		m.altScreenExiting = false
+		if msg.restorePrimary {
+			m.backgroundAltScreen = false
+			m.syncLayout()
+			return m, nil
+		}
 		if msg.preserveChat {
 			// IDE entry cleared the primary screen. Redraw the current chat items,
 			// including live tool cards and notices that are outside saved history.
@@ -1618,13 +1649,7 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case toolResultMsg:
 		tc := m.popTool(msg.agent, msg.toolName)
-		status := ToolStatusSuccess
-		if strings.HasPrefix(msg.summary, "Error:") || strings.HasPrefix(msg.summary, "MCP Error:") ||
-			strings.HasPrefix(msg.summary, "MCP Tool Execution Failed:") ||
-			(isTerminalStreamTool(msg.toolName) &&
-				strings.Contains(msg.summary, "\nEXIT_ERROR: ")) {
-			status = ToolStatusError
-		}
+		status := toolResultStatus(msg.toolName, msg.summary)
 		if tc != nil {
 			tc.Summary = msg.summary
 			tc.WaitUntil = time.Time{}
@@ -1888,6 +1913,9 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyMsg:
+		if m.overlay == overlayBackground {
+			return m, m.backgroundManagerKey(msg)
+		}
 		if m.overlay == overlaySchedules {
 			return m, m.scheduleKey(msg)
 		}
@@ -3158,12 +3186,14 @@ func (m *Model) renderBottomArea() string {
 	}
 	var parts []string
 
-	var status []string
-	if m.mode == modeChat {
-		status = m.renderAgentStatus(max(1, m.width))
+	if m.backgroundNavigationAllowed() {
 		if indicator := m.backgroundIndicator(w); indicator != "" {
 			parts = append(parts, indicator)
 		}
+	}
+	var status []string
+	if m.mode == modeChat {
+		status = m.renderAgentStatus(max(1, m.width))
 		if m.voice.waiting && m.voice.response == nil {
 			parts = append(parts, m.ttsWaitHeading(m.voice.agent, m.voice.color, w))
 		}
@@ -3261,6 +3291,7 @@ func (m *Model) renderBottomArea() string {
 		{"ctrl+o", uiText("shortcut_tools")},
 		{"ctrl+b", uiText("shortcut_ide")},
 		{"ctrl+e", uiText("shortcut_expand")},
+		{"ctrl+r", uiText("background_manager_title")},
 		{"ctrl+c", uiText("shortcut_copy")},
 		{"ctrl+k", uiText("shortcut_new")},
 		{"ctrl+l", uiText("shortcut_load")},
@@ -3321,6 +3352,8 @@ func (m *Model) renderChatCompletions(width int, bottom []string, statusRows int
 
 func (m *Model) renderActiveOverlay(w, h int) string {
 	switch m.overlay {
+	case overlayBackground:
+		return m.renderBackgroundManager(w, h)
 	case overlaySchedules:
 		return m.renderSchedulePanel(w, h)
 	case overlaySecrets:
@@ -3415,7 +3448,10 @@ func (m *Model) View() string {
 	if m.quitting || !m.sizeReady {
 		return ""
 	}
-	if chat := m.activeBackgroundChat(); chat != nil && m.mode == modeChat && m.overlay == overlayNone {
+	if m.backgroundClearPending || (m.backgroundAltScreen && (m.altScreenPending || m.altScreenExiting)) {
+		return ""
+	}
+	if chat := m.activeBackgroundChat(); chat != nil && m.backgroundNavigationAllowed() && m.overlay == overlayNone {
 		return m.renderBackgroundChat(chat)
 	}
 	m.rollFrame++

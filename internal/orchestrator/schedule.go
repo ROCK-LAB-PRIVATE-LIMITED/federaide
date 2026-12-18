@@ -6,11 +6,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rock-lab/fedlite/internal/debuglog"
 	"github.com/rock-lab/fedlite/internal/i18n"
 	"github.com/rock-lab/fedlite/internal/react"
 )
 
-type schedulePendingKey struct{ team, id string }
+type schedulePendingKey struct {
+	team, id string
+	dueAt    int64
+}
 
 func (o *Orchestrator) scheduleLoop(stop <-chan struct{}) {
 	tick := time.NewTicker(15 * time.Second)
@@ -36,11 +40,18 @@ func (o *Orchestrator) checkSchedules(now time.Time) {
 		if _, exists := o.Agents.GetAgent(job.Agent); !exists {
 			continue
 		}
-		key := schedulePendingKey{team, job.ID}
+		key := schedulePendingKey{team, job.ID, occurrence.DueAt.Unix()}
 		if _, pending := o.pendingSchedules.LoadOrStore(key, true); pending {
 			continue
 		}
 		approve := func(ctx context.Context, hooks react.Hooks) bool {
+			pending, err := o.Keystore.ScheduleOccurrencePending(team, occurrence, time.Now())
+			if err != nil {
+				logTurnFailure(hooks, job.Agent, err)
+			}
+			if !pending || ctx.Err() != nil {
+				return false
+			}
 			run, comment := job.Automatic, ""
 			if !run {
 				run, comment = hooks.ConfirmToolExecution(ctx, job.Agent, "scheduled_run", map[string]any{
@@ -77,9 +88,14 @@ func (o *Orchestrator) checkSchedules(now time.Time) {
 			return err == nil && claimed
 		}
 		title := i18n.Tf("schedule_background_title", "Scheduled run · %s", job.Agent)
-		if !o.startBackgroundChat(team, title, job.Prompt, approve, job) {
-			o.pendingSchedules.Delete(key)
+		done := func() {
+			defer o.pendingSchedules.Delete(key)
+			if err := o.Keystore.CompleteOneTimeSchedule(team, occurrence); err != nil {
+				debuglog.Log("complete one-time schedule: %s", debuglog.CompactErr(err))
+			}
 		}
-		return
+		if !o.startBackgroundChat(team, title, job.Prompt, backgroundChatKey{jobID: job.ID}, &job, approve, done) {
+			done()
+		}
 	}
 }

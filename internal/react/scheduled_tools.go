@@ -34,6 +34,7 @@ type ScheduledToolOption struct {
 	ID, Label, Group, Permission string
 	Template, Inputs             string
 	FixedArguments               bool
+	OptionalArguments            bool
 }
 
 func ScheduledToolOptions(paths *config.Paths, manager *mcp.Manager, agent string) []ScheduledToolOption {
@@ -42,10 +43,9 @@ func ScheduledToolOptions(paths *config.Paths, manager *mcp.Manager, agent strin
 		if name == commonSkillsTool && len(config.LoadGlobalSettings().SkillRepositories) == 0 {
 			continue
 		}
-		option := ScheduledToolOption{ID: name, Label: name, Permission: name, FixedArguments: name == "fetch_url"}
-		if option.FixedArguments {
-			option.Template = `{"url":""}`
-			option.Inputs = "url"
+		option := ScheduledToolOption{ID: name, Label: name, Permission: name}
+		if name == "fetch_url" {
+			option.OptionalArguments, option.Inputs = true, "url"
 		}
 		if name == "send_team_dispatch" {
 			if len(mesh.PeerTeamNames(paths, "")) == 0 {
@@ -234,6 +234,18 @@ func (r *Runner) scheduledRegistry() (*ToolRegistry, error) {
 						r.hooks.OnLog(agent.Name, text)
 					}
 				}), nil
+			}
+		case "fetch_url":
+			if _, fixed := r.scheduled.ExternalTools[name]; fixed {
+				continue
+			}
+			def = scheduleToolDefinition(name, i18n.T("schedule_tool_fetch_public", "Fetch a public HTTP or HTTPS URL without following redirects."), "url")
+			exec = func(ctx context.Context, args map[string]any) (string, error) {
+				target, ok := args["url"].(string)
+				if !ok || len(args) != 1 || len(target) > 8192 {
+					return "", invalidScheduledArguments()
+				}
+				return tools.FetchScheduledPublicURL(ctx, target), nil
 			}
 		case "read":
 			def = scheduleToolDefinition(name, i18n.T("schedule_tool_read", "Read a UTF-8 text file using a relative path in the job folder."), "path")

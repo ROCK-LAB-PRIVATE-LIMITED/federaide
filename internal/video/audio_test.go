@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/rock-lab/fedlite/internal/publichttp"
 )
 
 func TestAudioAttachmentGoesToDictationAsWAV(t *testing.T) {
@@ -41,11 +43,11 @@ func TestAudioAttachmentGoesToDictationAsWAV(t *testing.T) {
 
 func TestPublicMediaAddressChecks(t *testing.T) {
 	for _, bad := range []string{"127.0.0.1", "169.254.169.254", "192.168.1.4", "100.64.1.4", "::1", "fd00::1", "64:ff9b::7f00:1"} {
-		if publicMediaIP(netip.MustParseAddr(bad)) {
+		if publichttp.IsPublicIP(netip.MustParseAddr(bad)) {
 			t.Errorf("allowed nonpublic IP %s", bad)
 		}
 	}
-	if !publicMediaIP(netip.MustParseAddr("8.8.8.8")) {
+	if !publichttp.IsPublicIP(netip.MustParseAddr("8.8.8.8")) {
 		t.Fatal("public IP was rejected")
 	}
 }

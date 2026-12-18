@@ -47,6 +47,9 @@ func TestScheduleEditorPromptAndTools(t *testing.T) {
 	if view := m.renderSchedulePanel(40, 14); !strings.Contains(view, "First task") || strings.Contains(view, "Last task") {
 		t.Fatalf("multiline editor did not start at the beginning: %q", view)
 	}
+	if view := m.renderOverlayWithActivity(30, 8); !strings.Contains(view, "Tab Apply") || !strings.Contains(view, "Esc Cancel") || strings.Count(view, "\n") >= 8 {
+		t.Fatalf("short terminal clipped the prompt shortcuts: %q", view)
+	}
 	press(tea.KeyCtrlEnd)
 	if view := m.renderSchedulePanel(40, 14); !strings.Contains(view, "Last task") {
 		t.Fatalf("multiline editor did not scroll to the end: %q", view)
@@ -78,11 +81,19 @@ func TestScheduleEditorPromptAndTools(t *testing.T) {
 	}
 	p.cursor = 6
 	press(tea.KeyLeft)
+	if p.draft.Repeat != "hourly" {
+		t.Fatalf("Left did not select hourly: %s", p.draft.Repeat)
+	}
+	press(tea.KeyLeft)
+	if p.draft.Repeat != "once" {
+		t.Fatalf("Left did not select a one-time run: %s", p.draft.Repeat)
+	}
+	press(tea.KeyLeft)
 	if p.draft.Repeat != "annually" {
 		t.Fatalf("Left did not wrap recurrence: %s", p.draft.Repeat)
 	}
 	m.updateInner(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'l'}})
-	if p.draft.Repeat != "daily" {
+	if p.draft.Repeat != "once" {
 		t.Fatalf("L did not wrap recurrence forward: %s", p.draft.Repeat)
 	}
 	p.draft.Workspace, p.draft.Date, p.draft.Time = dir, "2026-02-30", "09:00"

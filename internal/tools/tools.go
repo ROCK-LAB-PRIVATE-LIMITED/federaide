@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"io"
 	"math/rand"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -38,6 +39,7 @@ import (
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/debuglog"
 	"github.com/rock-lab/fedlite/internal/i18n"
+	"github.com/rock-lab/fedlite/internal/publichttp"
 	"golang.org/x/net/html"
 	"websearch"
 	"websearch/provider"
@@ -702,14 +704,32 @@ func SearchWeb(ctx context.Context, query string, logFn func(string)) string {
 // --- fetch_url ---
 
 func FetchURL(ctx context.Context, rawURL string, logFn func(string)) string {
-	return fetchURL(ctx, rawURL, logFn, true)
+	return fetchURL(ctx, rawURL, logFn, true, nil)
 }
 
 func FetchScheduledURL(ctx context.Context, rawURL string) string {
-	return fetchURL(ctx, rawURL, nil, false)
+	return fetchURL(ctx, rawURL, nil, false, nil)
 }
 
-func fetchURL(ctx context.Context, rawURL string, logFn func(string), followRedirects bool) string {
+func FetchScheduledPublicURL(ctx context.Context, rawURL string) string {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u.User != nil || u.Hostname() == "" ||
+		!(u.Scheme == "http" && (u.Port() == "" || u.Port() == "80") ||
+			u.Scheme == "https" && (u.Port() == "" || u.Port() == "443")) {
+		return i18n.T("schedule_fetch_public_required", "Enter a public HTTP or HTTPS URL without credentials and with its standard port.")
+	}
+	dialer := &net.Dialer{Timeout: 12 * time.Second}
+	transport := &http.Transport{
+		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+			return publichttp.Dial(ctx, dialer, network, address)
+		},
+		TLSHandshakeTimeout: 10 * time.Second,
+	}
+	defer transport.CloseIdleConnections()
+	return fetchURL(ctx, u.String(), nil, false, transport)
+}
+
+func fetchURL(ctx context.Context, rawURL string, logFn func(string), followRedirects bool, transport http.RoundTripper) string {
 	if ctx.Err() != nil {
 		return "Error fetching URL: aborted"
 	}
@@ -744,7 +764,7 @@ func fetchURL(ctx context.Context, rawURL string, logFn func(string), followRedi
 	req.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
 
-	client := &http.Client{Timeout: timeout}
+	client := &http.Client{Timeout: timeout, Transport: transport}
 	if !followRedirects {
 		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	}

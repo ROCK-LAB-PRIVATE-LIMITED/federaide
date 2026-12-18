@@ -62,7 +62,8 @@ type scheduleProgress struct {
 	SnoozedTo time.Time `json:"snoozed_to,omitempty"`
 }
 
-// LastOccurrence returns the most recent scheduled wall-clock time. Monthly
+// LastOccurrence returns the most recent scheduled time. Hourly repeats use
+// elapsed hours from the local start time. Monthly
 // and annual recurrences clamp to the last day of a short month and recover
 // the original day when the calendar permits it again.
 func (s Schedule) LastOccurrence(now time.Time) (time.Time, bool) {
@@ -72,6 +73,11 @@ func (s Schedule) LastOccurrence(now time.Time) (time.Time, bool) {
 	}
 	var candidate time.Time
 	switch s.Repeat {
+	case "once":
+		candidate = anchor
+	case "hourly":
+		seconds := now.Unix() - anchor.Unix()
+		candidate = time.Unix(anchor.Unix()+seconds/3600*3600, 0).In(now.Location())
 	case "daily", "weekly":
 		step := 1
 		if s.Repeat == "weekly" {
@@ -124,7 +130,7 @@ func (s Schedule) validate() error {
 		return &ScheduleFieldError{Field: "time", Err: err}
 	}
 	switch s.Repeat {
-	case "daily", "weekly", "monthly", "annually":
+	case "once", "hourly", "daily", "weekly", "monthly", "annually":
 	default:
 		return errors.New("invalid schedule recurrence")
 	}
@@ -199,10 +205,58 @@ func (k *Keystore) DueSchedules(teamDir string, now time.Time) ([]ScheduleOccurr
 	return due, nil
 }
 
-// HandleScheduleOccurrence records Run now, Skip, or Snooze. Only a pending
-// occurrence of the current definition can be handled. This method updates
-// runtime bookkeeping without changing user-approved tools or job settings.
+// ScheduleOccurrencePending checks a queued occurrence before asking for approval.
+func (k *Keystore) ScheduleOccurrencePending(teamDir string, occurrence ScheduleOccurrence, now time.Time) (bool, error) {
+	return k.scheduleOccurrence(teamDir, occurrence, now, false, false)
+}
+
+// HandleScheduleOccurrence records Run now, Skip, or Snooze without changing
+// user-approved tools or job settings.
 func (k *Keystore) HandleScheduleOccurrence(teamDir string, occurrence ScheduleOccurrence, now time.Time, snooze bool) (bool, error) {
+	return k.scheduleOccurrence(teamDir, occurrence, now, true, snooze)
+}
+
+// CompleteOneTimeSchedule expires a consumed job after its tools have finished
+// using the approved definition. A snoozed job or an edited definition stays.
+func (k *Keystore) CompleteOneTimeSchedule(teamDir string, occurrence ScheduleOccurrence) error {
+	if occurrence.Schedule.Repeat != "once" {
+		return nil
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	entries, err := k.scheduleEntriesLocked()
+	if err != nil {
+		return err
+	}
+	defer wipeSecretValues(entries)
+	key, progressKey := scheduleKey(teamDir), scheduleProgressKey(teamDir)
+	schedules, err := decodeSchedules(entries, key)
+	if err != nil {
+		return err
+	}
+	id := occurrence.Schedule.ID
+	saved, ok := schedules[id]
+	if !ok || !saved.SameDefinition(occurrence.Schedule) {
+		return nil
+	}
+	progress, err := decodeScheduleProgress(entries, progressKey)
+	if err != nil || !progress[id].HandledAt.Equal(occurrence.DueAt) {
+		return err
+	}
+	delete(schedules, id)
+	delete(progress, id)
+	for name, value := range map[string]any{key: schedules, progressKey: progress} {
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			return err
+		}
+		clear(entries[name])
+		entries[name] = encoded
+	}
+	return k.writeFallbackMapLocked(entries, k.masterPass)
+}
+
+func (k *Keystore) scheduleOccurrence(teamDir string, occurrence ScheduleOccurrence, now time.Time, record, snooze bool) (bool, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	entries, err := k.scheduleEntriesLocked()
@@ -217,8 +271,11 @@ func (k *Keystore) HandleScheduleOccurrence(teamDir string, occurrence ScheduleO
 	id := occurrence.Schedule.ID
 	current, exists := schedules[id]
 	snapshot := occurrence.Schedule
-	dueAt, valid := current.LastOccurrence(now)
-	if !exists || !current.Active || !valid || !dueAt.Equal(occurrence.DueAt) || !current.SameDefinition(snapshot) {
+	dueAt := occurrence.DueAt.In(now.Location())
+	if !exists || !current.Active || dueAt.After(now) || !current.SameDefinition(snapshot) {
+		return false, nil
+	}
+	if expected, valid := current.LastOccurrence(dueAt); !valid || !expected.Equal(dueAt) {
 		return false, nil
 	}
 	key := scheduleProgressKey(teamDir)
@@ -229,6 +286,9 @@ func (k *Keystore) HandleScheduleOccurrence(teamDir string, occurrence ScheduleO
 	previous := progress[id]
 	if !dueAt.After(previous.HandledAt) || previous.SnoozedTo.After(now) {
 		return false, nil
+	}
+	if !record {
+		return true, nil
 	}
 	if snooze {
 		previous.SnoozedTo = now.Add(15 * time.Minute)

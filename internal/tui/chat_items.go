@@ -531,6 +531,15 @@ type ToolCallItem struct {
 	cachedFinalPct   int
 }
 
+func toolResultStatus(name, summary string) ToolStatus {
+	if strings.HasPrefix(summary, "Error:") || strings.HasPrefix(summary, "MCP Error:") ||
+		strings.HasPrefix(summary, "MCP Tool Execution Failed:") ||
+		(isTerminalStreamTool(name) && strings.Contains(summary, "\nEXIT_ERROR: ")) {
+		return ToolStatusError
+	}
+	return ToolStatusSuccess
+}
+
 func NewToolCallItem(sty Styles, agentName, agentColor, toolName string, args map[string]any, queued bool) *ToolCallItem {
 	st := ToolStatusRunning
 	if queued {

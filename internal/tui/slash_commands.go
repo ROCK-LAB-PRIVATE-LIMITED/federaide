@@ -58,6 +58,9 @@ func (m *Model) handleSlashCommand(cmdLine string) (tea.Cmd, bool) {
 	args := parts[1:]
 
 	switch cmd {
+	case "/background":
+		m.openBackgroundManager()
+		return nil, false
 	case "/schedule":
 		if len(args) != 0 {
 			return m.showToast(toastError, uiText("schedule_usage")), false

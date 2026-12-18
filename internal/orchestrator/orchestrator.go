@@ -89,7 +89,9 @@ type Orchestrator struct {
 	backgroundContext context.Context
 	cancelBackground  context.CancelFunc
 	backgroundWorkers sync.WaitGroup
+	backgroundQueue   backgroundChatQueue
 	pendingSchedules  sync.Map
+	meshInboxLock     sync.Mutex
 	closed            bool
 }
 
@@ -1386,6 +1388,8 @@ func (o *Orchestrator) meshPollLoop(stop <-chan struct{}) {
 }
 
 func (o *Orchestrator) CheckMeshInbox() {
+	o.meshInboxLock.Lock()
+	defer o.meshInboxLock.Unlock()
 	_, supportsBackground := o.Hooks.(backgroundChatObserver)
 	if !supportsBackground && o.IsBusy() {
 		return
@@ -1420,7 +1424,7 @@ func (o *Orchestrator) CheckMeshInbox() {
 		return true
 	}
 	title := i18n.Tf("background_chat_dispatch", "Dispatch from %s", disp.SenderTeam)
-	if o.startBackgroundChat(inbox.TeamDir(), title, prompt, approve) {
+	if o.startBackgroundChat(inbox.TeamDir(), title, prompt, backgroundChatKey{senderTeam: disp.SenderTeam}, nil, approve, nil) {
 		return
 	}
 	if approve(context.Background(), o.Hooks) && o.Paths.TeamDir() == inbox.TeamDir() {

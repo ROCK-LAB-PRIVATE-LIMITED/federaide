@@ -3,6 +3,7 @@ package react
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/rock-lab/fedlite/internal/config"
 )
@@ -10,11 +11,28 @@ import (
 type proposalHooks struct {
 	Hooks
 	count int
+	start time.Time
 }
 
-func (h *proposalHooks) ProposeSchedule(context.Context, string, string) bool {
+func (h *proposalHooks) ProposeSchedule(_ context.Context, _, _ string, start time.Time) bool {
 	h.count++
+	h.start = start
 	return true
+}
+
+func TestScheduleProposalPassesLocalStartForReview(t *testing.T) {
+	hooks := &proposalHooks{}
+	reg := &ToolRegistry{entries: map[string]ToolEntry{}}
+	registerScheduleProposal(reg, hooks, ModeSafe, func() OperatingMode { return ModeSafe }, config.AgentConfig{})
+	entry, _ := reg.Tool(scheduleProposalTool)
+	entry.Execute(t.Context(), map[string]any{"prompt": "Summarize notes", "start_at": "2026-02-30 09:15"})
+	if hooks.count != 0 {
+		t.Fatal("invalid start time reached the proposal editor")
+	}
+	entry.Execute(t.Context(), map[string]any{"prompt": "Summarize notes", "start_at": "2026-12-24 09:15"})
+	if hooks.count != 1 || hooks.start.Format(scheduleStartLayout) != "2026-12-24 09:15" {
+		t.Fatalf("start time did not reach the proposal editor: %v", hooks.start)
+	}
 }
 
 func TestScheduleProposalRejectsFullAutoEvenOnDirectInvocation(t *testing.T) {

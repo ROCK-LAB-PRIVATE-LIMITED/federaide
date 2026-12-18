@@ -172,6 +172,7 @@ func buildSlashCommandTree(ctx CompletionContext) []cmdNode {
 		{Name: "/agents", Desc: uiText("interactive_agent_switcher_editor"), AutoGo: true},
 		{Name: "/sessions", Desc: uiText("browse_and_load_saved_sessions"), AutoGo: true},
 		{Name: "/schedule", Desc: uiText("schedule_title"), AutoGo: true},
+		{Name: "/background", Desc: uiText("background_manager_title"), AutoGo: true},
 		{Name: "/onboarding", Desc: uiText("add_an_agent_with_guided"), AutoGo: true},
 		{Name: "/ide", Desc: uiText("browse_files_or_open_the"), NeedsArg: true, Children: []cmdNode{
 			{Name: "/runsettings", Desc: uiText("configure_ide_executables_and_flags")},

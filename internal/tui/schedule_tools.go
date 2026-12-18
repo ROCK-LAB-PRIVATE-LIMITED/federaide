@@ -117,7 +117,7 @@ func (m *Model) selectScheduledTool(p *toolPicker, item manageableTool, edit boo
 		p.job.status = uiText("schedule_tool_agent_denied")
 		return nil
 	}
-	if !option.FixedArguments {
+	if !option.FixedArguments && !(option.OptionalArguments && edit) {
 		if index < 0 && !edit && slices.Contains(react.ScheduledToolNames(), item.id) {
 			p.job.tools = append(p.job.tools, item.id)
 		}
@@ -129,7 +129,7 @@ func (m *Model) selectScheduledTool(p *toolPicker, item manageableTool, edit boo
 	if value == "" {
 		value = option.Template
 	}
-	if value == "" || value == "null" {
+	if !option.OptionalArguments && (value == "" || value == "null") {
 		value = "{}"
 	}
 	p.job.input.CharLimit = 8192
@@ -144,9 +144,18 @@ func (m *Model) editScheduledArguments(p *toolPicker, key tea.KeyMsg) tea.Cmd {
 		p.job.input.Reset()
 		return nil
 	case !key.Paste && key.Type == tea.KeyEnter:
+		name, arguments := p.job.editing.ID, strings.TrimSpace(p.job.input.Value())
+		if arguments == "" && p.job.editing.OptionalArguments {
+			delete(p.job.grants, name)
+			if !slices.Contains(p.job.tools, name) {
+				p.job.tools = append(p.job.tools, name)
+			}
+			p.job.editing = nil
+			p.job.input.Reset()
+			return nil
+		}
 		p.saving = true
 		paths, manager := m.orch.Paths.Snapshot(), m.orch.MCP
-		name, arguments := p.job.editing.ID, strings.TrimSpace(p.job.input.Value())
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		p.job.cancel = cancel
 		return func() tea.Msg {
@@ -192,6 +201,9 @@ func (m *Model) renderScheduledArguments(p *toolPicker, w, h int) string {
 		hint = uiText("schedule_tools_loading")
 	}
 	subtitle := uiText("schedule_fixed_args_warning")
+	if p.job.editing.OptionalArguments {
+		subtitle = uiText("schedule_fetch_optional_inputs")
+	}
 	if p.job.editing.Inputs != "" {
 		subtitle += "\n" + TruncateANSI(cleanMCPText(p.job.editing.Inputs), max(8, w-8), "…")
 	}
