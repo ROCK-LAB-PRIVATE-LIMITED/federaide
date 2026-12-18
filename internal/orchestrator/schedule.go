@@ -94,7 +94,7 @@ func (o *Orchestrator) checkSchedules(now time.Time) {
 				debuglog.Log("complete one-time schedule: %s", debuglog.CompactErr(err))
 			}
 		}
-		if !o.startBackgroundChat(team, title, job.Prompt, backgroundChatKey{jobID: job.ID}, &job, approve, done) {
+		if !o.startBackgroundChat(team, title, job.Prompt, backgroundChatKey{jobID: job.ID}, &job, "", approve, done) {
 			done()
 		}
 	}

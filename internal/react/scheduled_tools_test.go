@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/session"
 )
 
 func TestScheduledToolNameAndFixedNumbers(t *testing.T) {
@@ -25,6 +26,49 @@ func TestScheduledToolNameAndFixedNumbers(t *testing.T) {
 		if _, err := decodeScheduledArguments(invalid); err == nil {
 			t.Errorf("accepted invalid fixed arguments %s", invalid)
 		}
+	}
+}
+
+func TestScheduleRunsOnlyItsOwnGrantsRegardlessOfAgentPermissions(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	paths := config.NewPaths(dir)
+	keys := config.NewKeystore(paths, false)
+	if err := keys.Unlock("password"); err != nil {
+		t.Fatal(err)
+	}
+	agents := session.NewAgentManager(paths, keys)
+	agent := config.AgentConfig{Name: "Rita", DisableAllTools: true, EnabledTools: []string{"search_web"}}
+	if err := agents.SaveAgent(agent); err != nil {
+		t.Fatal(err)
+	}
+	job := config.Schedule{ID: "job", Agent: agent.Name, Prompt: "Read notes", Workspace: dir,
+		Date: "2026-12-18", Time: "09:00", Repeat: "once", Active: true, Tools: []string{"read"}}
+	if err := keys.SaveSchedule(paths.TeamDir(), "password", job); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := keys.Schedules(paths.TeamDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := (&Runner{paths: paths, keystore: keys, am: agents}).ForSchedule(stored[job.ID])
+	reg, err := r.scheduledRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := reg.Tool("read"); !ok || !r.permitsScheduledTool(t.Context(), "read") {
+		t.Fatal("the agent's foreground restrictions blocked an explicit job grant")
+	}
+	if _, ok := reg.Tool("search_web"); ok || r.permitsScheduledTool(t.Context(), "search_web") {
+		t.Fatal("a foreground permission was inherited by the job")
+	}
+	job.Tools = []string{}
+	if err := keys.SaveSchedule(paths.TeamDir(), "password", job); err != nil {
+		t.Fatal(err)
+	}
+	if r.permitsScheduledTool(t.Context(), "read") {
+		t.Fatal("a changed job kept its former tool permission")
 	}
 }
 

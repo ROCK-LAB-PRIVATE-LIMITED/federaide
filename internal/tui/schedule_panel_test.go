@@ -107,4 +107,27 @@ func TestScheduleEditorPromptAndTools(t *testing.T) {
 	if view := m.renderSchedulePanel(40, 14); !strings.Contains(view, "valid start date") || p.draft == nil {
 		t.Fatalf("save failure did not identify the field and preserve the draft: %q", view)
 	}
+	p.draft.Date = "2026-12-18"
+	press(tea.KeyCtrlS)
+	if cmd := press(tea.KeyEnter); cmd != nil || p.saving || p.err != uiText("schedule_password_empty") {
+		t.Fatal("blank password left the password form or contacted the keyring")
+	}
+	p.fields.SetValue("wrong-secret")
+	view := m.renderSchedulePanel(35, 8)
+	if strings.Contains(view, "wrong-secret") || !strings.Contains(view, "Enter Save") {
+		t.Fatalf("compact password form exposed the password or clipped the action: %q", view)
+	}
+	if cmd := press(tea.KeyEnter); cmd != nil {
+		m.updateInner(cmd())
+	} else {
+		t.Fatal("password entry did not attempt authorization")
+	}
+	if view := m.renderSchedulePanel(35, 8); p.edit != "schedule_password_save" || p.fields.Value() != "" ||
+		!strings.Contains(view, "Incorrect master password") {
+		t.Fatalf("a wrong password did not leave an empty retry field: %q", view)
+	}
+	press(tea.KeyEsc)
+	if p.draft == nil || p.edit != "" || p.err != "" {
+		t.Fatal("canceling authorization did not return to the same job draft")
+	}
 }

@@ -58,6 +58,8 @@ func (m *Model) handleSlashCommand(cmdLine string) (tea.Cmd, bool) {
 	args := parts[1:]
 
 	switch cmd {
+	case "/dispatch_permissions":
+		return m.openDispatchPolicy(), false
 	case "/background":
 		m.openBackgroundManager()
 		return nil, false

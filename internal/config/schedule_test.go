@@ -175,8 +175,8 @@ func TestSchedulesRequirePasswordForEachChange(t *testing.T) {
 	if err := keys.SaveSchedule(dir, "passphrase", s); err != nil {
 		t.Fatal(err)
 	}
-	if err := keys.DeleteSchedule(dir, "wrong", s.ID); err == nil {
-		t.Fatal("wrong password accepted for deletion")
+	if err := keys.DeleteSchedule(dir, "wrong", s.ID); !errors.Is(err, ErrInvalidMasterPassword) {
+		t.Fatalf("wrong password should return a retryable authorization error: %v", err)
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {

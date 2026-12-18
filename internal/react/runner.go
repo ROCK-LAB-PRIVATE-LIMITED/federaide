@@ -129,6 +129,9 @@ func BuildToolRegistry(
 		if sm != nil && !sm.IsCurrent() {
 			return false, false
 		}
+		if terminalRuntime.AuthorizeTool != nil && !terminalRuntime.AuthorizeTool(name) {
+			return false, false
+		}
 		current, currentMode := agent, mode
 		if terminalRuntime.Mode != nil {
 			currentMode = terminalRuntime.Mode()
@@ -1064,18 +1067,20 @@ type RunResult struct {
 }
 
 type Runner struct {
-	paths           *config.Paths
-	db              *store.DB
-	keystore        *config.Keystore
-	client          *llm.Client
-	pacer           *llm.Pacer
-	mcpMgr          *mcp.Manager
-	mem             *memory.Engine
-	sm              *session.SessionManager
-	am              *session.AgentManager
-	hooks           Hooks
-	terminalRuntime TerminalRuntime
-	scheduled       *config.Schedule
+	paths            *config.Paths
+	db               *store.DB
+	keystore         *config.Keystore
+	client           *llm.Client
+	pacer            *llm.Pacer
+	mcpMgr           *mcp.Manager
+	mem              *memory.Engine
+	sm               *session.SessionManager
+	am               *session.AgentManager
+	hooks            Hooks
+	terminalRuntime  TerminalRuntime
+	scheduled        *config.Schedule
+	incomingDispatch bool
+	dispatchPeer     string
 }
 
 func NewRunner(
@@ -1169,6 +1174,8 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 		if err != nil {
 			return RunResult{}, err
 		}
+	} else if r.incomingDispatch {
+		reg = r.incomingDispatchRegistry(agent)
 	} else {
 		reg = BuildToolRegistry(r.paths, r.keystore, r.client, r.pacer, r.mem, agent, mode, r.mcpMgr, r.db, r.sm, r.am, r.hooks, r.terminalRuntime)
 	}

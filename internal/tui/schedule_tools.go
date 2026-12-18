@@ -37,10 +37,10 @@ type scheduleGrantMsg struct {
 func (m *Model) openScheduleTools(panel *schedulePanel) tea.Cmd {
 	agent, ok := m.orch.Agents.GetAgent(panel.draft.Agent)
 	if !ok {
-		panel.err = uiText("schedule_tool_agent_denied")
+		panel.err = uiText("schedule_tool_agent_missing")
 		return nil
 	}
-	p := &toolPicker{agent: agent.Name, team: panel.team, draft: agent, saving: true, job: &scheduleToolPicker{
+	p := &toolPicker{agent: agent.Name, team: panel.team, saving: true, job: &scheduleToolPicker{
 		panel: panel, tools: append([]string{}, panel.draft.Tools...), grants: maps.Clone(panel.draft.ExternalTools),
 		input: textinput.New(), status: uiText("schedule_tools_loading"),
 	}}
@@ -82,7 +82,7 @@ func (m *Model) finishScheduleOptions(msg scheduleOptionsMsg) {
 	// user can revoke it without reconnecting the server or restoring the skill.
 	for _, id := range p.job.tools {
 		if !slices.ContainsFunc(msg.opts, func(opt react.ScheduledToolOption) bool { return opt.ID == id }) {
-			opt := react.ScheduledToolOption{ID: id, Label: id, Permission: id}
+			opt := react.ScheduledToolOption{ID: id, Label: id}
 			p.items = append(p.items, manageableTool{id: id, label: cleanMCPText(id), schedule: &opt})
 		}
 	}
@@ -111,10 +111,6 @@ func (m *Model) selectScheduledTool(p *toolPicker, item manageableTool, edit boo
 	if index >= 0 && !edit {
 		p.job.tools = slices.Delete(p.job.tools, index, index+1)
 		delete(p.job.grants, item.id)
-		return nil
-	}
-	if p.draft.ToolPermission(option.Permission) == config.ToolDisabled {
-		p.job.status = uiText("schedule_tool_agent_denied")
 		return nil
 	}
 	if !option.FixedArguments && !(option.OptionalArguments && edit) {

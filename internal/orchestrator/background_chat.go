@@ -28,9 +28,9 @@ func (o *Orchestrator) stopBackgroundChats() {
 }
 
 func (o *Orchestrator) startBackgroundChat(team, title, prompt string, key backgroundChatKey, job *config.Schedule,
-	approve func(context.Context, react.Hooks) bool, done func()) bool {
+	dispatchPeer string, approve func(context.Context, react.Hooks) bool, done func()) bool {
 	observer, ok := o.Hooks.(backgroundChatObserver)
-	if !ok {
+	if !ok && job != nil {
 		return false
 	}
 	o.chatLock.Lock()
@@ -66,13 +66,13 @@ func (o *Orchestrator) startBackgroundChat(team, title, prompt string, key backg
 			defer done()
 		}
 		defer debuglog.RecoverWorker("orchestrator.backgroundChat")
-		o.runBackgroundChat(ctx, previous, observer, paths, agent.Name, job, title, prompt, approve)
+		o.runBackgroundChat(ctx, previous, observer, paths, agent.Name, job, dispatchPeer, title, prompt, approve)
 	}()
 	return true
 }
 
 func (o *Orchestrator) runBackgroundChat(ctx context.Context, previous <-chan struct{}, observer backgroundChatObserver, paths *config.Paths,
-	agentName string, job *config.Schedule, title, prompt string, approve func(context.Context, react.Hooks) bool) {
+	agentName string, job *config.Schedule, dispatchPeer, title, prompt string, approve func(context.Context, react.Hooks) bool) {
 	if ctx.Err() != nil {
 		return
 	}
@@ -105,8 +105,11 @@ func (o *Orchestrator) runBackgroundChat(ctx context.Context, previous <-chan st
 		return messages
 	}
 
-	hooks := observer.OpenBackgroundChat(sm, title, prompt, agentName, previous != nil, send)
-	defer observer.CloseBackgroundChat(sm)
+	hooks := o.Hooks
+	if observer != nil {
+		hooks = observer.OpenBackgroundChat(sm, title, prompt, agentName, previous != nil, send)
+		defer observer.CloseBackgroundChat(sm)
+	}
 	if previous != nil {
 		select {
 		case <-previous:
@@ -122,19 +125,21 @@ func (o *Orchestrator) runBackgroundChat(ctx context.Context, previous <-chan st
 		lock.Lock()
 		accepting = true
 		lock.Unlock()
-		observer.StartBackgroundChat(sm)
+		if observer != nil {
+			observer.StartBackgroundChat(sm)
+		}
 	}
 	runner := react.NewRunner(paths, o.DB, o.Keystore, o.LLMClient, o.Pacer, o.MCP, o.Memory, sm, o.Agents, hooks)
 	if job != nil {
 		runner = runner.ForSchedule(*job)
+	} else {
+		runner = runner.ForIncomingDispatch(dispatchPeer)
 	}
 	if !approve(ctx, hooks) || ctx.Err() != nil {
 		return
 	}
-	mode := o.Mode()
 	runCtx := ctx
 	if job != nil {
-		mode = react.ModeSafe
 		var stop context.CancelFunc
 		runCtx, stop = context.WithTimeout(ctx, 10*time.Minute)
 		defer stop()
@@ -142,7 +147,7 @@ func (o *Orchestrator) runBackgroundChat(ctx context.Context, previous <-chan st
 	sm.InitAgentSession(agent, o.Agents.AllAgents())
 	for text := prompt; text != "" && runCtx.Err() == nil; text = strings.Join(take(true), "\n") {
 		sm.AppendTargetedUserMessage(agent.Name, text)
-		result, err := runner.RunWithToolInput(runCtx, agent, mode, "", text, func(before bool) []string {
+		result, err := runner.RunWithToolInput(runCtx, agent, react.ModeSafe, "", text, func(before bool) []string {
 			if before {
 				return nil
 			}

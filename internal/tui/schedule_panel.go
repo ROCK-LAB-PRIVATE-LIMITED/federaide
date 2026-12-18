@@ -136,7 +136,7 @@ func (m *Model) scheduleKey(key tea.KeyMsg) tea.Cmd {
 			p.promptInitial = ""
 		case p.edit != "":
 			p.fields.Reset()
-			p.edit = ""
+			p.edit, p.err = "", ""
 		case p.draft != nil && p.proposal == nil:
 			p.draft, p.cursor, p.err = nil, 0, ""
 		default:
@@ -301,6 +301,7 @@ func (p *schedulePanel) editField(key, value string) tea.Cmd {
 	p.fields.EchoMode = textinput.EchoNormal
 	if strings.HasPrefix(key, "schedule_password_") {
 		p.fields.EchoMode = textinput.EchoPassword
+		p.fields.EchoCharacter = '•'
 	}
 	p.fields.CharLimit = 8192
 	p.fields.SetValue(value)
@@ -310,8 +311,16 @@ func (p *schedulePanel) editField(key, value string) tea.Cmd {
 func (m *Model) finishScheduleField(p *schedulePanel) tea.Cmd {
 	value := p.fields.Value()
 	field := p.edit
+	password := strings.HasPrefix(field, "schedule_password_")
+	if password && value == "" {
+		p.err = uiText("schedule_password_empty")
+		return nil
+	}
 	p.fields.Reset()
-	p.edit = ""
+	p.err = ""
+	if !password {
+		p.edit = ""
+	}
 	switch field {
 	case "schedule_folder":
 		if strings.TrimSpace(value) != "" {
@@ -344,6 +353,8 @@ func (m *Model) finishScheduleField(p *schedulePanel) tea.Cmd {
 					if err != nil {
 						return scheduleSavedMsg{p, err}
 					}
+				} else if readErr != nil {
+					return scheduleSavedMsg{p, readErr}
 				}
 			}
 			if field == "schedule_password_save" {
@@ -364,6 +375,10 @@ func (m *Model) finishScheduleSave(msg scheduleSavedMsg) tea.Cmd {
 	}
 	p.saving = false
 	if msg.err != nil {
+		if errors.Is(msg.err, config.ErrInvalidMasterPassword) {
+			p.err = uiText("schedule_password_wrong")
+			return p.fields.Focus()
+		}
 		var fieldErr *config.ScheduleFieldError
 		detail := cleanMCPText(msg.err.Error())
 		if errors.As(msg.err, &fieldErr) {
@@ -373,8 +388,12 @@ func (m *Model) finishScheduleSave(msg scheduleSavedMsg) tea.Cmd {
 			}
 		}
 		p.err = fmt.Sprintf(uiText("schedule_save_failed"), detail)
+		if p.edit != "schedule_password_unlock" {
+			p.edit = ""
+		}
 		return nil
 	}
+	p.edit = ""
 	if p.proposal != nil {
 		m.closeSchedulePanel(true)
 		return nil
@@ -429,6 +448,9 @@ func (m *Model) renderSchedulePanel(w, h int) string {
 	if p.prompt != nil {
 		return m.renderSchedulePrompt(p.prompt, w, h)
 	}
+	if strings.HasPrefix(p.edit, "schedule_password_") {
+		return m.renderSchedulePassword(p, w, h)
+	}
 	footer := uiText("schedule_list_controls")
 	var rows []string
 	if p.draft == nil {
@@ -455,6 +477,54 @@ func (m *Model) renderSchedulePanel(w, h int) string {
 		detail = uiText("schedule_automatic_help")
 	}
 	return m.renderOverlayModal(uiText("schedule_title"), detail, rows, p.cursor, footer, w, h)
+}
+
+func (m *Model) renderSchedulePassword(p *schedulePanel, w, h int) string {
+	title, controls := "schedule_save", "schedule_password_save_keys"
+	switch p.edit {
+	case "schedule_password_delete":
+		title, controls = "schedule_delete", "schedule_password_delete_keys"
+	case "schedule_password_unlock":
+		title, controls = "schedule_password_unlock_title", "schedule_password_unlock_keys"
+	}
+	return m.renderKeyringPassword(&p.fields, title, controls, p.err, p.saving, w, h)
+}
+
+func (m *Model) renderKeyringPassword(field *textinput.Model, title, controls, detail string, checking bool, w, h int) string {
+	box, innerW := fullWidthDialog(m.sty.DialogBox.Padding(0, 1), min(w, 54))
+	if h < 7 {
+		box, innerW = fullWidthDialog(m.sty.DialogBox.Border(lipgloss.Border{}).Padding(0), min(w, 54))
+	}
+	room := max(1, h-box.GetVerticalFrameSize())
+	if checking {
+		controls = "schedule_password_checking"
+	}
+	if width := max(1, innerW-3); field.Width != width {
+		field.Width = width
+		field.SetCursor(field.Position())
+	}
+	input := *field
+	input.Prompt = ""
+	input.Placeholder = uiText("schedule_password_label")
+	input.TextStyle = m.sty.DialogTitle.Bold(false)
+	input.PlaceholderStyle = m.sty.DialogHint
+	var lines []string
+	if room >= 3 {
+		lines = append(lines, m.sty.DialogTitle.Render(TruncateANSI(uiText(title), innerW, "…")))
+	}
+	if room >= 5 && detail == "" {
+		lines = append(lines, m.sty.DialogHint.Render(TruncateANSI(uiText("schedule_password_label"), innerW, "…")))
+		input.Placeholder = ""
+	}
+	lines = append(lines, m.sty.ComposerFill.Padding(0, 1).Width(innerW).Render(input.View()))
+	if room > len(lines)+1 && detail != "" {
+		errLines := wrapPlainLine(detail, innerW)
+		lines = append(lines, m.sty.DialogErr.Render(strings.Join(errLines[:min(len(errLines), room-len(lines)-1)], "\n")))
+	}
+	if room > len(lines) {
+		lines = append(lines, m.sty.DialogHint.Render(TruncateANSI(uiText(controls), innerW, "…")))
+	}
+	return lipgloss.PlaceHorizontal(w, lipgloss.Center, box.Render(strings.Join(lines, "\n")))
 }
 
 func (m *Model) renderSchedulePrompt(input *textarea.Model, w, h int) string {

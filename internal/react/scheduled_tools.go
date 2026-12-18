@@ -31,10 +31,10 @@ func ScheduledToolNames() []string {
 const scheduledSkillPrefix = "scheduled_skill_"
 
 type ScheduledToolOption struct {
-	ID, Label, Group, Permission string
-	Template, Inputs             string
-	FixedArguments               bool
-	OptionalArguments            bool
+	ID, Label, Group  string
+	Template, Inputs  string
+	FixedArguments    bool
+	OptionalArguments bool
 }
 
 func ScheduledToolOptions(paths *config.Paths, manager *mcp.Manager, agent string) []ScheduledToolOption {
@@ -43,7 +43,7 @@ func ScheduledToolOptions(paths *config.Paths, manager *mcp.Manager, agent strin
 		if name == commonSkillsTool && len(config.LoadGlobalSettings().SkillRepositories) == 0 {
 			continue
 		}
-		option := ScheduledToolOption{ID: name, Label: name, Permission: name}
+		option := ScheduledToolOption{ID: name, Label: name}
 		if name == "fetch_url" {
 			option.OptionalArguments, option.Inputs = true, "url"
 		}
@@ -59,7 +59,7 @@ func ScheduledToolOptions(paths *config.Paths, manager *mcp.Manager, agent strin
 	for _, skill := range library.List() {
 		template, _ := json.Marshal(skill.TestInput)
 		options = append(options, ScheduledToolOption{ID: scheduledSkillPrefix + skill.Name, Label: skill.Name,
-			Group: i18n.T("active_skill_heading", "Active skills"), Permission: skill.Name,
+			Group:    i18n.T("active_skill_heading", "Active skills"),
 			Template: string(template), Inputs: strings.Join(skill.ArgOrder, ", "), FixedArguments: true})
 	}
 	for _, tool := range manager.AllTools() {
@@ -70,7 +70,7 @@ func ScheduledToolOptions(paths *config.Paths, manager *mcp.Manager, agent strin
 		}
 		slices.Sort(keys)
 		options = append(options, ScheduledToolOption{ID: tool.Name, Label: tool.RemoteName,
-			Group: "MCP · " + tool.ServerName, Permission: tool.Name, Inputs: strings.Join(keys, ", "), FixedArguments: true})
+			Group: "MCP · " + tool.ServerName, Inputs: strings.Join(keys, ", "), FixedArguments: true})
 	}
 	return options
 }
@@ -146,12 +146,12 @@ func invalidScheduledArguments() error {
 	return errors.New(i18n.T("schedule_tool_invalid_args", "Enter a valid JSON object for this tool's approved arguments."))
 }
 
-func (r *Runner) permitsScheduledTool(ctx context.Context, permission string) bool {
-	if ctx.Err() != nil {
+func (r *Runner) permitsScheduledTool(ctx context.Context, name string) bool {
+	if ctx.Err() != nil || !slices.Contains(r.scheduled.Tools, name) {
 		return false
 	}
-	agent, err := r.scheduledAgent()
-	return err == nil && agent.ToolPermission(permission) != config.ToolDisabled
+	_, err := r.scheduledAgent()
+	return err == nil
 }
 
 func (r *Runner) ForSchedule(schedule config.Schedule) *Runner {
@@ -173,13 +173,6 @@ func (r *Runner) scheduledAgent() (config.AgentConfig, error) {
 	agent, ok := r.am.GetAgent(current.Agent)
 	if !ok {
 		return config.AgentConfig{}, denied
-	}
-	policies, _, err := r.keystore.ReadToolPolicies(r.paths.TeamDir())
-	if err != nil {
-		return config.AgentConfig{}, denied
-	}
-	if policy, ok := policies[agent.Name]; ok {
-		agent.ApplyToolPolicy(policy)
 	}
 	return agent, nil
 }
@@ -205,10 +198,10 @@ func (r *Runner) scheduledRegistry() (*ToolRegistry, error) {
 		return nil, err
 	}
 	reg := &ToolRegistry{entries: map[string]ToolEntry{}, keystore: r.keystore, team: r.paths.TeamDir()}
-	register := func(def llm.ToolDefinition, permission string, exec func(context.Context, map[string]any) (string, error)) {
+	register := func(def llm.ToolDefinition, name string, exec func(context.Context, map[string]any) (string, error)) {
 		reg.llmDefs = append(reg.llmDefs, def)
 		reg.entries[def.Function.Name] = ToolEntry{Def: def, BoundToLLM: true, Execute: func(ctx context.Context, args map[string]any) string {
-			if !r.permitsScheduledTool(ctx, permission) {
+			if !r.permitsScheduledTool(ctx, name) {
 				return i18n.T("schedule_permission_changed", "The scheduled job or its permissions changed.")
 			}
 			out, err := exec(ctx, args)
@@ -219,7 +212,7 @@ func (r *Runner) scheduledRegistry() (*ToolRegistry, error) {
 		}}
 	}
 	for _, name := range ScheduledToolNames() {
-		if !slices.Contains(r.scheduled.Tools, name) || agent.ToolPermission(name) == config.ToolDisabled {
+		if !slices.Contains(r.scheduled.Tools, name) {
 			continue
 		}
 		var def llm.ToolDefinition
@@ -317,15 +310,11 @@ func (r *Runner) scheduledRegistry() (*ToolRegistry, error) {
 		if !ok || reg.entries[name].BoundToLLM {
 			continue
 		}
-		permission := strings.TrimPrefix(name, scheduledSkillPrefix)
-		if agent.ToolPermission(permission) == config.ToolDisabled {
-			continue
-		}
 		if name != "fetch_url" && name != "send_team_dispatch" && !strings.HasPrefix(name, scheduledSkillPrefix) && !strings.HasPrefix(name, config.MCPToolPrefix) {
 			continue
 		}
 		def := scheduleToolDefinition(scheduledToolModelName(name), name+" · "+i18n.T("schedule_tool_fixed", "Run this tool with the arguments approved for this scheduled job."))
-		register(def, permission, func(ctx context.Context, supplied map[string]any) (string, error) {
+		register(def, name, func(ctx context.Context, supplied map[string]any) (string, error) {
 			if len(supplied) != 0 {
 				return "", invalidScheduledArguments()
 			}
@@ -367,7 +356,7 @@ func (r *Runner) runScheduledGrant(ctx context.Context, agent, name string, gran
 		lib := activeskill.Library{Team: r.paths.TeamDir(), Workspace: r.paths.WorkspaceDir(), Agent: agent, Keys: r.keystore}
 		skill := strings.TrimPrefix(name, scheduledSkillPrefix)
 		return lib.ExecuteScheduled(ctx, skill, grant.Fingerprint, args, func() bool {
-			return r.permitsScheduledTool(ctx, skill)
+			return r.permitsScheduledTool(ctx, name)
 		})
 	default:
 		tool, pin, ok := r.mcpMgr.ScheduledTool(ctx, name)

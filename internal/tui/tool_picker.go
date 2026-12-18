@@ -217,7 +217,7 @@ func (p *toolPicker) disabledCount(group []manageableTool, effective bool) int {
 	count := 0
 	for _, tool := range group {
 		if p.job != nil {
-			if !slices.Contains(p.job.tools, tool.id) || p.draft.ToolPermission(tool.schedule.Permission) == config.ToolDisabled {
+			if !slices.Contains(p.job.tools, tool.id) {
 				count++
 			}
 			continue
@@ -310,21 +310,10 @@ func (m *Model) renderToolPicker(w, h int) string {
 		if item.child {
 			pointer += "    "
 		}
-		permission := p.draft.ToolPermission(item.id)
 		mark := m.sty.DialogHint.Render("·")
-		if permission == config.ToolDisabled {
-			mark = m.sty.ToolError.Bold(true).Render("✗")
-		} else if item.alwaysSafe || permission == config.ToolSafe {
-			mark = m.sty.ToolSuccess.Bold(true).Render("✓")
-		}
-		prefix := pointer + mark + " "
 		label := item.label
 		if p.job != nil && item.schedule != nil {
-			switch {
-			case p.draft.ToolPermission(item.schedule.Permission) == config.ToolDisabled:
-				mark = m.sty.ToolError.Render("✗")
-				label += " · " + uiText("schedule_tool_agent_denied")
-			case slices.Contains(p.job.tools, item.id):
+			if slices.Contains(p.job.tools, item.id) {
 				mark = m.sty.ToolSuccess.Render("✓")
 				if item.schedule.OptionalArguments {
 					if _, fixed := p.job.grants[item.id]; fixed {
@@ -333,11 +322,13 @@ func (m *Model) renderToolPicker(w, h int) string {
 						label += " · " + uiText("schedule_fetch_public_urls")
 					}
 				}
-			default:
-				mark = m.sty.DialogHint.Render("·")
 			}
-			prefix = pointer + mark + " "
+		} else if permission := p.draft.ToolPermission(item.id); permission == config.ToolDisabled {
+			mark = m.sty.ToolError.Bold(true).Render("✗")
+		} else if item.alwaysSafe || permission == config.ToolSafe {
+			mark = m.sty.ToolSuccess.Bold(true).Render("✓")
 		}
+		prefix := pointer + mark + " "
 		if index+start == p.cursor {
 			label = m.rollLine("tools.selected", label, w-lipgloss.Width(prefix), false)
 		}

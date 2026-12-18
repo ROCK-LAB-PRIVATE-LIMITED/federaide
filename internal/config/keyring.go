@@ -38,10 +38,11 @@ import (
 )
 
 var (
-	ErrKeystoreLocked      = errors.New("encrypted keystore is locked; unlock with master password first")
-	ErrSecretNotFound      = errors.New("secret not found")
-	forceDisableOSKeychain atomic.Bool
-	useLightKDF            atomic.Bool
+	ErrKeystoreLocked        = errors.New("encrypted keystore is locked; unlock with master password first")
+	ErrInvalidMasterPassword = errors.New("invalid master password")
+	ErrSecretNotFound        = errors.New("secret not found")
+	forceDisableOSKeychain   atomic.Bool
+	useLightKDF              atomic.Bool
 )
 
 func SetDisableOSKeychain(disable bool) {
@@ -152,7 +153,7 @@ func (k *Keystore) Unlock(password string) error {
 			clear(k.cachedKey)
 			k.cachedKey, k.cachedSalt = oldKey, oldSalt
 			k.cachedMem, k.cachedTime, k.cachedThreads = oldMem, oldTime, oldThreads
-			return fmt.Errorf("invalid master password: %w", err)
+			return fmt.Errorf("%w: %w", ErrInvalidMasterPassword, err)
 		}
 		clear(oldKey)
 		valid := json.Valid(pt)

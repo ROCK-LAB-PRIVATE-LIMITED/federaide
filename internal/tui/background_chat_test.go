@@ -145,3 +145,26 @@ func TestIPhoneBackgroundUsesMainScreenAndIndependentScrollback(t *testing.T) {
 		t.Fatal("returning to the main chat did not replay its transcript while keeping its draft")
 	}
 }
+
+func TestBackgroundAlertOnlyShowsOutstandingSessions(t *testing.T) {
+	chat := &backgroundChat{title: "Report"}
+	m := &Model{mode: modeChat, sty: LoadTheme("kitt"), backgroundChats: []*backgroundChat{chat}}
+	for _, state := range []backgroundChat{{}, {queued: true}, {request: confirmReqMsg{}}} {
+		chat.queued, chat.request = state.queued, state.request
+		if m.backgroundIndicator(40) == "" {
+			t.Fatal("the alert hid an outstanding session")
+		}
+	}
+	chat.finish()
+	if m.backgroundIndicator(40) != "" {
+		t.Fatal("the alert remained visible after all sessions finished")
+	}
+	m.backgroundKey(tea.KeyMsg{Type: tea.KeyCtrlN})
+	if m.activeBackgroundChat() != chat {
+		t.Fatal("Ctrl+N did not open the finished chat")
+	}
+	m.backgroundKey(tea.KeyMsg{Type: tea.KeyCtrlR})
+	if m.overlay != overlayBackground {
+		t.Fatal("Ctrl+R did not open the manager after the alert disappeared")
+	}
+}

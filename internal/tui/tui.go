@@ -192,6 +192,7 @@ type Model struct {
 	chatViewport            *chatViewport
 	backgroundChats         []*backgroundChat
 	backgroundManagerCursor int
+	dispatchPolicy          *dispatchPolicyPanel
 	backgroundChatIndex     int
 	schedulePanel           *schedulePanel
 
@@ -998,6 +999,8 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.finishSchedulesLoad(msg)
 	case scheduleSavedMsg:
 		return m, m.finishScheduleSave(msg)
+	case dispatchPolicyResult:
+		return m, m.finishDispatchPolicy(msg)
 	case scheduleOptionsMsg:
 		m.finishScheduleOptions(msg)
 		return m, nil
@@ -1929,6 +1932,9 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyMsg:
+		if m.overlay == overlayDispatchPolicy {
+			return m, m.dispatchPolicyKey(msg)
+		}
 		if m.overlay == overlayBackground {
 			return m, m.backgroundManagerKey(msg)
 		}
@@ -3368,6 +3374,8 @@ func (m *Model) renderChatCompletions(width int, bottom []string, statusRows int
 
 func (m *Model) renderActiveOverlay(w, h int) string {
 	switch m.overlay {
+	case overlayDispatchPolicy:
+		return m.renderDispatchPolicy(w, h)
 	case overlayBackground:
 		return m.renderBackgroundManager(w, h)
 	case overlaySchedules:

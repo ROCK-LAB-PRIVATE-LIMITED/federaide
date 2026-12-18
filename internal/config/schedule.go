@@ -380,7 +380,7 @@ func (k *Keystore) changeSchedules(teamDir, password string, change func(map[str
 		return ErrKeystoreLocked
 	}
 	if password == "" || subtle.ConstantTimeCompare([]byte(password), []byte(k.masterPass)) != 1 {
-		return errors.New("invalid master password")
+		return ErrInvalidMasterPassword
 	}
 	entries, err := k.scheduleEntriesLocked()
 	if err != nil {

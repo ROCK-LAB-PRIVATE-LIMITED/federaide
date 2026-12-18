@@ -40,8 +40,7 @@ func (c *backgroundChat) status() string {
 	return uiText("background_status_running")
 }
 
-func (m *Model) backgroundCounts() string {
-	var running, waiting, queued int
+func (m *Model) backgroundCounts() (running, waiting, queued int) {
 	for _, chat := range m.backgroundChats {
 		switch {
 		case chat.done:
@@ -53,14 +52,16 @@ func (m *Model) backgroundCounts() string {
 			running++
 		}
 	}
-	return fmt.Sprintf(uiText("background_counts"), running, waiting, queued)
+	return running, waiting, queued
 }
 
 func (m *Model) backgroundIndicator(width int) string {
-	if len(m.backgroundChats) == 0 {
+	running, waiting, queued := m.backgroundCounts()
+	if running+waiting+queued == 0 {
 		return ""
 	}
-	shortcut, counts := uiText("background_chat_shortcut"), m.backgroundCounts()
+	shortcut := uiText("background_chat_shortcut")
+	counts := fmt.Sprintf(uiText("background_counts"), running, waiting, queued)
 	text := counts + " · " + shortcut
 	if lipgloss.Width(text) > width {
 		text = strings.Join(wrapPlainLine(counts, width), "\n") + "\n" + TruncateANSI(shortcut, width, "…")
@@ -108,6 +109,7 @@ func (m *Model) renderBackgroundManager(w, h int) string {
 		}
 		rows = append(rows, row)
 	}
-	return m.renderOverlayModal(uiText("background_manager_title"), m.backgroundCounts(), rows,
+	running, waiting, queued := m.backgroundCounts()
+	return m.renderOverlayModal(uiText("background_manager_title"), fmt.Sprintf(uiText("background_counts"), running, waiting, queued), rows,
 		min(m.backgroundManagerCursor, len(rows)-1), uiText("background_manager_controls"), w, h)
 }

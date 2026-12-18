@@ -21,10 +21,10 @@ func TestSchedulePickerKeepsDraftAndAgentPermissionsSeparate(t *testing.T) {
 	}
 	m.toolPicker = picker
 	m.finishScheduleOptions(scheduleOptionsMsg{picker: picker, opts: []react.ScheduledToolOption{
-		{ID: "search_web", Label: "search_web", Permission: "search_web"},
-		{ID: "renderpdf", Label: "renderpdf", Permission: "renderpdf"},
-		{ID: "edit_file", Label: "edit_file", Permission: "edit_file"},
-		{ID: "mcp_example", Label: "Read", Group: "MCP · Example", Permission: "mcp_example", FixedArguments: true},
+		{ID: "search_web", Label: "search_web"},
+		{ID: "renderpdf", Label: "renderpdf"},
+		{ID: "edit_file", Label: "edit_file"},
+		{ID: "mcp_example", Label: "Read", Group: "MCP · Example", FixedArguments: true},
 	}})
 	picker.cursor = 2
 	m.handleToolPickerKey(tea.KeyMsg{Type: tea.KeySpace})
@@ -33,22 +33,23 @@ func TestSchedulePickerKeepsDraftAndAgentPermissionsSeparate(t *testing.T) {
 	}
 	picker.cursor = 3
 	m.handleToolPickerKey(tea.KeyMsg{Type: tea.KeySpace})
-	if len(picker.job.tools) != 2 || picker.job.status != uiText("schedule_tool_agent_denied") {
-		t.Fatal("picker enabled an agent-denied tool")
+	if len(picker.job.tools) != 3 || !slices.Contains(picker.job.tools, "edit_file") {
+		t.Fatal("foreground denial blocked an explicit scheduled grant")
 	}
 	view := m.renderToolPicker(40, 14)
 	if !strings.Contains(view, "renderpdf") || !strings.Contains(view, "edit_file") {
 		t.Fatalf("compact picker lost tool rows: %q", view)
 	}
 	m.handleToolPickerKey(tea.KeyMsg{Type: tea.KeyCtrlS})
-	if m.overlay != overlaySchedules || len(job.Tools) != 2 || job.Tools[1] != "renderpdf" || len(picker.changed) != 0 {
+	if m.overlay != overlaySchedules || len(job.Tools) != 3 || job.Tools[1] != "renderpdf" || len(picker.changed) != 0 ||
+		picker.draft.ToolPermission("edit_file") != config.ToolDisabled {
 		t.Fatal("applying the schedule grant altered the normal agent permission editor")
 	}
 }
 
 func TestScheduledFetchCanUseAgentChosenURL(t *testing.T) {
 	m := &Model{}
-	option := react.ScheduledToolOption{ID: "fetch_url", Permission: "fetch_url", OptionalArguments: true}
+	option := react.ScheduledToolOption{ID: "fetch_url", OptionalArguments: true}
 	item := manageableTool{id: option.ID, schedule: &option}
 	picker := &toolPicker{job: &scheduleToolPicker{
 		grants: make(map[string]config.ScheduleToolGrant),

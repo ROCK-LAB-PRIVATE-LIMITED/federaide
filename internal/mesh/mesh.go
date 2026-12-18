@@ -465,6 +465,7 @@ func getPeerTeamPubkey(paths *config.Paths, teamName, teamDir string) (ed25519.P
 }
 
 type BundleManifest struct {
+	senderKey      ed25519.PublicKey
 	MsgID          string  `json:"msg_id"`
 	Timestamp      float64 `json:"timestamp"`
 	FromTeam       string  `json:"from_team"`
@@ -688,6 +689,7 @@ func UnpackAndDecrypt(paths *config.Paths, ks *config.Keystore, rawBundle []byte
 	if manifest.FromTeam != hdr.FromTeam {
 		return BundleManifest{}, nil, errors.New("dispatch sender does not match the signed header")
 	}
+	manifest.senderKey = pub
 
 	var extracted []string
 	rawZip := decParts[1]
@@ -739,14 +741,15 @@ func ScheduledDispatchFingerprint(paths *config.Paths, target string) (string, e
 		if err != nil {
 			return "", err
 		}
-		relay, _ := RelayRemote(paths, nil, "")
-		identity, err := json.Marshal([]any{relay, team, []byte(key)})
-		if err != nil {
-			return "", err
-		}
-		return fmt.Sprintf("%x", sha256.Sum256(identity)), nil
+		return dispatchPeerFingerprint(paths, "", team, key), nil
 	}
 	return "", errors.New(i18n.T("schedule_dispatch_recipient", "Select a registered recipient team to approve this dispatch."))
+}
+
+func dispatchPeerFingerprint(paths *config.Paths, teamDir, team string, key ed25519.PublicKey) string {
+	relay, _ := RelayRemote(paths, nil, teamDir)
+	identity, _ := json.Marshal([]any{relay, team, []byte(key)})
+	return fmt.Sprintf("%x", sha256.Sum256(identity))
 }
 
 func SendScheduledDispatch(paths *config.Paths, ks *config.Keystore, targetTeam, instruction, fingerprint string, authorized func() bool) string {
@@ -903,11 +906,12 @@ func processACKsAndPurgeLocked(paths *config.Paths, ks *config.Keystore, teamDir
 }
 
 type IncomingDispatch struct {
-	MsgID       string
-	SenderTeam  string
-	Instruction string
-	Attachments []string
-	Remaining   int
+	SenderFingerprint string
+	MsgID             string
+	SenderTeam        string
+	Instruction       string
+	Attachments       []string
+	Remaining         int
 }
 
 func PollInbox(paths *config.Paths, ks *config.Keystore, teamDir string, onAlert func(string)) (*IncomingDispatch, error) {
@@ -957,10 +961,11 @@ func PollInbox(paths *config.Paths, ks *config.Keystore, teamDir string, onAlert
 	EmitACK(paths, ks, manifest.MsgID, manifest.FromTeam, "triple_tick", teamDir, onAlert)
 
 	return &IncomingDispatch{
-		MsgID:       manifest.MsgID,
-		SenderTeam:  manifest.FromTeam,
-		Instruction: manifest.Instruction,
-		Attachments: extracted,
-		Remaining:   len(fedmsgs) - 1,
+		SenderFingerprint: dispatchPeerFingerprint(paths, teamDir, manifest.FromTeam, manifest.senderKey),
+		MsgID:             manifest.MsgID,
+		SenderTeam:        manifest.FromTeam,
+		Instruction:       manifest.Instruction,
+		Attachments:       extracted,
+		Remaining:         len(fedmsgs) - 1,
 	}, nil
 }
