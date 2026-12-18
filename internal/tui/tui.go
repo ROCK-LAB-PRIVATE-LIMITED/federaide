@@ -1787,6 +1787,11 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	default:
+		if p := m.schedulePanel; m.overlay == overlaySchedules && p != nil && p.prompt != nil {
+			var cmd tea.Cmd
+			*p.prompt, cmd = p.prompt.Update(msg)
+			return m, cmd
+		}
 		if m.overlay == overlaySecrets && m.secrets != nil {
 			return m, m.updateSecretsInput(msg)
 		}

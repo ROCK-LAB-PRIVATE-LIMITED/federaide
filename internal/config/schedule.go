@@ -35,6 +35,15 @@ type ScheduleToolGrant struct {
 	Arguments   string `json:"arguments"`
 }
 
+// ScheduleFieldError identifies the field a user must correct before saving.
+type ScheduleFieldError struct {
+	Field string
+	Err   error
+}
+
+func (e *ScheduleFieldError) Error() string { return e.Err.Error() }
+func (e *ScheduleFieldError) Unwrap() error { return e.Err }
+
 func (s Schedule) SameDefinition(other Schedule) bool {
 	return s.ID == other.ID && s.Agent == other.Agent && s.Prompt == other.Prompt &&
 		s.Workspace == other.Workspace && s.Date == other.Date && s.Time == other.Time &&
@@ -98,11 +107,21 @@ func (s Schedule) occurrenceInMonth(anchor time.Time, year int, month time.Month
 }
 
 func (s Schedule) validate() error {
-	if s.ID == "" || strings.TrimSpace(s.Agent) == "" || strings.TrimSpace(s.Prompt) == "" || !filepath.IsAbs(s.Workspace) {
-		return errors.New("invalid schedule identity, agent, prompt, or workspace")
+	switch {
+	case s.ID == "":
+		return errors.New("missing job ID")
+	case strings.TrimSpace(s.Agent) == "":
+		return &ScheduleFieldError{Field: "agent", Err: errors.New("missing agent")}
+	case strings.TrimSpace(s.Prompt) == "":
+		return &ScheduleFieldError{Field: "prompt", Err: errors.New("missing task prompt")}
+	case !filepath.IsAbs(s.Workspace):
+		return &ScheduleFieldError{Field: "folder", Err: errors.New("workspace must be an absolute path")}
 	}
-	if _, err := time.Parse("2006-01-02 15:04", s.Date+" "+s.Time); err != nil {
-		return errors.New("invalid schedule date or time")
+	if _, err := time.Parse("2006-01-02", s.Date); err != nil {
+		return &ScheduleFieldError{Field: "date", Err: err}
+	}
+	if _, err := time.Parse("15:04", s.Time); err != nil {
+		return &ScheduleFieldError{Field: "time", Err: err}
 	}
 	switch s.Repeat {
 	case "daily", "weekly", "monthly", "annually":
@@ -273,14 +292,14 @@ func (k *Keystore) SaveSchedule(teamDir, password string, schedule Schedule) err
 	}
 	workspace, err := filepath.EvalSymlinks(schedule.Workspace)
 	if err != nil {
-		return err
+		return &ScheduleFieldError{Field: "folder_access", Err: err}
 	}
 	info, err := os.Stat(workspace)
 	if err != nil {
-		return err
+		return &ScheduleFieldError{Field: "folder_access", Err: err}
 	}
 	if !info.IsDir() {
-		return errors.New("schedule workspace is not a directory")
+		return &ScheduleFieldError{Field: "folder", Err: errors.New("schedule workspace is not a directory")}
 	}
 	schedule.Workspace = workspace
 	return k.changeSchedules(teamDir, password, func(schedules map[string]Schedule) {

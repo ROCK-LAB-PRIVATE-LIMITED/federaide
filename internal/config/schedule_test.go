@@ -2,11 +2,44 @@ package config
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 )
+
+func TestScheduleSaveIdentifiesInvalidField(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "file")
+	if err := os.WriteFile(file, []byte("workspace fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	k := &Keystore{fallbackPath: filepath.Join(dir, "keystore.enc.json")}
+	for _, tc := range []struct {
+		name, field string
+		modify      func(*Schedule)
+	}{
+		{"missing agent", "agent", func(s *Schedule) { s.Agent = "" }},
+		{"blank task prompt", "prompt", func(s *Schedule) { s.Prompt = " \n " }},
+		{"relative workspace", "folder", func(s *Schedule) { s.Workspace = "relative" }},
+		{"file as workspace", "folder", func(s *Schedule) { s.Workspace = file }},
+		{"missing workspace", "folder_access", func(s *Schedule) { s.Workspace = filepath.Join(dir, "missing") }},
+		{"invalid date", "date", func(s *Schedule) { s.Date = "2026-02-29" }},
+		{"invalid time", "time", func(s *Schedule) { s.Time = "24:00" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := Schedule{ID: "job", Agent: "Rita", Prompt: "Check notes", Workspace: dir,
+				Date: "2026-12-18", Time: "09:00", Repeat: "daily", Tools: []string{}}
+			tc.modify(&s)
+			err := k.SaveSchedule(dir, "password", s)
+			var fieldErr *ScheduleFieldError
+			if !errors.As(err, &fieldErr) || fieldErr.Field != tc.field {
+				t.Fatalf("got %v, want a validation error for %s", err, tc.field)
+			}
+		})
+	}
+}
 
 func TestScheduleRecurrence(t *testing.T) {
 	parse := func(value string) time.Time {

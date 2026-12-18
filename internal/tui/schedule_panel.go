@@ -8,7 +8,10 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
+	"github.com/charmbracelet/bubbles/cursor"
+	"github.com/charmbracelet/bubbles/textarea"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/rock-lab/fedlite/internal/config"
@@ -22,16 +25,18 @@ type scheduleProposalMsg struct {
 }
 
 type schedulePanel struct {
-	team     string
-	list     []config.Schedule
-	draft    *config.Schedule
-	proposal *scheduleProposalMsg
-	fields   textinput.Model
-	cursor   int
-	edit     string
-	saving   bool
-	err      string
-	locked   bool
+	team          string
+	list          []config.Schedule
+	draft         *config.Schedule
+	proposal      *scheduleProposalMsg
+	fields        textinput.Model
+	prompt        *textarea.Model
+	promptInitial string
+	cursor        int
+	edit          string
+	saving        bool
+	err           string
+	locked        bool
 }
 
 type schedulesLoadedMsg struct {
@@ -119,8 +124,11 @@ func (m *Model) scheduleKey(key tea.KeyMsg) tea.Cmd {
 	if p == nil || p.saving {
 		return nil
 	}
-	if key.Type == tea.KeyEsc {
+	if !key.Paste && !key.Alt && key.Type == tea.KeyEsc {
 		switch {
+		case p.prompt != nil:
+			p.prompt = nil
+			p.promptInitial = ""
 		case p.edit != "":
 			p.fields.Reset()
 			p.edit = ""
@@ -130,6 +138,22 @@ func (m *Model) scheduleKey(key tea.KeyMsg) tea.Cmd {
 			m.closeSchedulePanel(false)
 		}
 		return nil
+	}
+	if !key.Paste && !key.Alt && key.Type == tea.KeyCtrlO && !strings.HasPrefix(p.edit, "schedule_password_") {
+		return m.openSelectedScheduleTools(p)
+	}
+	if p.prompt != nil {
+		if !key.Paste && !key.Alt && (key.Type == tea.KeyTab || key.Type == tea.KeyCtrlS) {
+			if value := p.prompt.Value(); value != p.promptInitial {
+				p.draft.Prompt = value
+			}
+			p.prompt = nil
+			p.promptInitial = ""
+			return nil
+		}
+		var cmd tea.Cmd
+		*p.prompt, cmd = p.prompt.Update(key)
+		return cmd
 	}
 	if p.edit != "" {
 		if key.Type != tea.KeyEnter || key.Paste {
@@ -141,17 +165,19 @@ func (m *Model) scheduleKey(key tea.KeyMsg) tea.Cmd {
 	}
 	limit := len(p.list)
 	if p.draft != nil {
-		limit = len(scheduleDraftRows(p.draft)) - 1
+		limit = len(scheduleDraftRows(p.draft, p.proposal != nil)) - 1
 	}
 	switch key.String() {
 	case "up", "k":
 		p.cursor = max(0, p.cursor-1)
 	case "down", "j":
 		p.cursor = min(limit, p.cursor+1)
-	case "ctrl+o":
-		if p.draft != nil {
-			return m.openScheduleTools(p)
-		}
+	case "left", "h":
+		m.rotateScheduleOption(p, -1)
+	case "right", "l":
+		m.rotateScheduleOption(p, 1)
+	case "t":
+		return m.openSelectedScheduleTools(p)
 	case "ctrl+s":
 		if p.draft != nil {
 			return p.editField("schedule_password_save", "")
@@ -161,14 +187,7 @@ func (m *Model) scheduleKey(key tea.KeyMsg) tea.Cmd {
 			return p.editField("schedule_password_unlock", "")
 		}
 		if p.draft == nil {
-			if p.cursor == 0 {
-				p.draft = m.newSchedule(m.orch.ActiveAgent().Name, "")
-			} else if p.cursor <= len(p.list) {
-				draft := p.list[p.cursor-1]
-				draft.Tools = slices.Clone(draft.Tools)
-				p.draft = &draft
-			}
-			p.cursor, p.err = 0, ""
+			m.editSelectedSchedule(p)
 			return nil
 		}
 		return m.selectScheduleField(p)
@@ -176,35 +195,55 @@ func (m *Model) scheduleKey(key tea.KeyMsg) tea.Cmd {
 	return nil
 }
 
+func (m *Model) editSelectedSchedule(p *schedulePanel) {
+	if p.cursor == 0 {
+		p.draft = m.newSchedule(m.orch.ActiveAgent().Name, "")
+	} else {
+		draft := p.list[p.cursor-1]
+		draft.Tools = slices.Clone(draft.Tools)
+		p.draft = &draft
+	}
+	p.cursor, p.err = 0, ""
+}
+
+func (m *Model) openSelectedScheduleTools(p *schedulePanel) tea.Cmd {
+	if p.draft == nil {
+		if p.locked {
+			return p.editField("schedule_password_unlock", "")
+		}
+		m.editSelectedSchedule(p)
+		p.cursor = 2
+	}
+	return m.openScheduleTools(p)
+}
+
 func (m *Model) selectScheduleField(p *schedulePanel) tea.Cmd {
+	if m.rotateScheduleOption(p, 1) {
+		return nil
+	}
 	s := p.draft
 	switch p.cursor {
-	case 0:
-		agents := m.orch.Agents.AllAgents()
-		if len(agents) > 0 && p.proposal == nil {
-			i := slices.IndexFunc(agents, func(a config.AgentConfig) bool { return a.Name == s.Agent })
-			next := agents[(i+1)%len(agents)].Name
-			if next != s.Agent {
-				s.Agent, s.Tools, s.ExternalTools = next, []string{"search_web"}, nil
-			}
-		}
 	case 1:
-		return p.editField("schedule_prompt", s.Prompt)
+		input := textarea.New()
+		input.Prompt = ""
+		input.ShowLineNumbers = false
+		input.MaxHeight = 0
+		input.CharLimit = max(8192, utf8.RuneCountInString(s.Prompt))
+		styleComposerInputs(m.sty.Palette, &input, &p.fields)
+		input.Cursor.SetMode(cursor.CursorStatic)
+		input.SetValue(s.Prompt)
+		input.Focus()
+		input, _ = input.Update(tea.KeyMsg{Type: tea.KeyCtrlHome})
+		p.prompt, p.err = &input, ""
+		p.promptInitial = input.Value()
 	case 2:
-		return p.editField("schedule_folder", s.Workspace)
-	case 3:
-		return p.editField("schedule_date", s.Date)
-	case 4:
-		return p.editField("schedule_time", s.Time)
-	case 5:
-		repeats := []string{"daily", "weekly", "monthly", "annually"}
-		s.Repeat = repeats[(slices.Index(repeats, s.Repeat)+1)%len(repeats)]
-	case 6:
-		s.Active = !s.Active
-	case 7:
-		s.Automatic = !s.Automatic
-	case 8:
 		return m.openScheduleTools(p)
+	case 3:
+		return p.editField("schedule_folder", s.Workspace)
+	case 4:
+		return p.editField("schedule_date", s.Date)
+	case 5:
+		return p.editField("schedule_time", s.Time)
 	case 9:
 		return p.editField("schedule_password_save", "")
 	case 10:
@@ -213,6 +252,42 @@ func (m *Model) selectScheduleField(p *schedulePanel) tea.Cmd {
 		}
 	}
 	return nil
+}
+
+func (m *Model) rotateScheduleOption(p *schedulePanel, step int) bool {
+	s := p.draft
+	if s == nil {
+		return false
+	}
+	index := func(current, size int) int {
+		if current < 0 && step < 0 {
+			return size - 1
+		}
+		return (current + step + size) % size
+	}
+	switch p.cursor {
+	case 0:
+		if p.proposal == nil {
+			agents := m.orch.Agents.AllAgents()
+			if len(agents) > 0 {
+				i := slices.IndexFunc(agents, func(a config.AgentConfig) bool { return strings.EqualFold(a.Name, s.Agent) })
+				next := agents[index(i, len(agents))].Name
+				if !strings.EqualFold(next, s.Agent) {
+					s.Agent, s.Tools, s.ExternalTools = next, []string{"search_web"}, nil
+				}
+			}
+		}
+	case 6:
+		repeats := []string{"daily", "weekly", "monthly", "annually"}
+		s.Repeat = repeats[index(slices.Index(repeats, s.Repeat), len(repeats))]
+	case 7:
+		s.Active = !s.Active
+	case 8:
+		s.Automatic = !s.Automatic
+	default:
+		return false
+	}
+	return true
 }
 
 func (p *schedulePanel) editField(key, value string) tea.Cmd {
@@ -233,16 +308,14 @@ func (m *Model) finishScheduleField(p *schedulePanel) tea.Cmd {
 	p.fields.Reset()
 	p.edit = ""
 	switch field {
-	case "schedule_prompt":
-		p.draft.Prompt = value
 	case "schedule_folder":
 		if strings.TrimSpace(value) != "" {
 			p.draft.Workspace = config.ExpandPath(value)
 		}
 	case "schedule_date":
-		p.draft.Date = value
+		p.draft.Date = strings.TrimSpace(value)
 	case "schedule_time":
-		p.draft.Time = value
+		p.draft.Time = strings.TrimSpace(value)
 	case "schedule_password_save", "schedule_password_delete", "schedule_password_unlock":
 		if p.proposal != nil && (p.proposal.ctx.Err() != nil || m.orch.Mode() == react.ModeFullAuto) {
 			m.closeSchedulePanel(false)
@@ -286,7 +359,15 @@ func (m *Model) finishScheduleSave(msg scheduleSavedMsg) tea.Cmd {
 	}
 	p.saving = false
 	if msg.err != nil {
-		p.err = uiText("schedule_save_failed")
+		var fieldErr *config.ScheduleFieldError
+		detail := cleanMCPText(msg.err.Error())
+		if errors.As(msg.err, &fieldErr) {
+			detail = uiText("schedule_invalid_" + fieldErr.Field)
+			if fieldErr.Field == "folder_access" {
+				detail = fmt.Sprintf(detail, cleanMCPText(fieldErr.Error()))
+			}
+		}
+		p.err = fmt.Sprintf(uiText("schedule_save_failed"), detail)
 		return nil
 	}
 	if p.proposal != nil {
@@ -297,25 +378,42 @@ func (m *Model) finishScheduleSave(msg scheduleSavedMsg) tea.Cmd {
 	return m.loadSchedules(p)
 }
 
-func scheduleDraftRows(s *config.Schedule) []string {
+func schedulePromptPreview(prompt string) string {
+	first, rest, _ := strings.Cut(strings.TrimSpace(prompt), "\n")
+	first = backgroundText(strings.ReplaceAll(first, "\t", " "))
+	if rest != "" {
+		first += " …"
+	}
+	return first
+}
+
+func scheduleDraftRows(s *config.Schedule, proposal bool) []string {
 	mark := func(on bool) string {
 		if on {
 			return "[x]"
 		}
 		return "[ ]"
 	}
+	agent := backgroundText(s.Agent)
+	if !proposal {
+		agent = "‹ " + agent + " ›"
+	}
 	rows := []string{
-		uiText("schedule_agent") + "  " + backgroundText(s.Agent),
-		uiText("schedule_prompt") + "  " + strings.ReplaceAll(backgroundText(s.Prompt), "\n", " "),
+		uiText("schedule_agent") + "  " + agent,
+		uiText("schedule_prompt") + "  " + schedulePromptPreview(s.Prompt),
+		fmt.Sprintf("%s · %d", uiText("schedule_tools"), len(s.Tools)),
 		uiText("schedule_folder") + "  " + backgroundText(s.Workspace),
 		uiText("schedule_date") + "  " + s.Date,
 		uiText("schedule_time") + "  " + s.Time,
-		uiText("schedule_repeat") + "  " + uiText("schedule_repeat_"+s.Repeat),
+		uiText("schedule_repeat") + "  ‹ " + uiText("schedule_repeat_"+s.Repeat) + " ›",
 		mark(s.Active) + " " + uiText("schedule_enabled"),
 		mark(s.Automatic) + " " + uiText("schedule_automatic"),
+		uiText("schedule_save"),
 	}
-	rows = append(rows, fmt.Sprintf("%s · %d", uiText("schedule_tools"), len(s.Tools)))
-	return append(rows, uiText("schedule_save"), uiText("schedule_delete"))
+	if !proposal {
+		rows = append(rows, uiText("schedule_delete"))
+	}
+	return rows
 }
 
 func (m *Model) renderSchedulePanel(w, h int) string {
@@ -323,7 +421,14 @@ func (m *Model) renderSchedulePanel(w, h int) string {
 	if p == nil {
 		return ""
 	}
-	footer := uiText("schedule_controls")
+	if p.prompt != nil {
+		_, innerW := fullWidthDialog(m.sty.DialogBox, w)
+		p.prompt.SetWidth(max(1, innerW-2))
+		p.prompt.SetHeight(max(1, h-9))
+		return m.renderOverlayModal(uiText("schedule_title"), uiText("schedule_prompt"),
+			strings.Split(p.prompt.View(), "\n"), -1, uiText("schedule_prompt_controls"), w, h)
+	}
+	footer := uiText("schedule_list_controls")
 	var rows []string
 	if p.draft == nil {
 		if p.locked {
@@ -333,20 +438,16 @@ func (m *Model) renderSchedulePanel(w, h int) string {
 		}
 		for _, job := range p.list {
 			rows = append(rows, fmt.Sprintf("%s %s · %s · %s", job.Date, job.Time, backgroundText(job.Agent),
-				strings.ReplaceAll(backgroundText(job.Prompt), "\n", " ")))
+				schedulePromptPreview(job.Prompt)))
 		}
 	} else {
-		rows = scheduleDraftRows(p.draft)
-		if p.proposal != nil {
-			rows = rows[:len(rows)-1]
-		}
+		rows = scheduleDraftRows(p.draft, p.proposal != nil)
+		footer = uiText("schedule_controls")
 	}
 	if p.edit != "" {
 		p.fields.Width = max(1, w-12)
 		return m.renderOverlayModal(uiText("schedule_title"), uiText(p.edit), []string{p.fields.View()}, 0,
-			uiText("schedule_controls"), w, h)
-	} else if p.err != "" {
-		footer = p.err + "\n" + footer
+			uiText("schedule_field_controls"), w, h)
 	}
-	return m.renderOverlayModal(uiText("schedule_title"), "", rows, p.cursor, footer, w, h)
+	return m.renderOverlayModal(uiText("schedule_title"), p.err, rows, p.cursor, footer, w, h)
 }

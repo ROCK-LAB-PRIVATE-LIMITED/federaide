@@ -1,0 +1,99 @@
+package tui
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/charmbracelet/bubbles/textinput"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/orchestrator"
+	"github.com/rock-lab/fedlite/internal/session"
+)
+
+func TestScheduleEditorPromptAndTools(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	paths := config.NewPaths(dir)
+	paths.SetTeamDir(filepath.Join(dir, "team"))
+	keys := config.NewKeystore(paths, false)
+	if err := keys.Unlock("password"); err != nil {
+		t.Fatal(err)
+	}
+	agents := session.NewAgentManager(paths, keys)
+	for _, name := range []string{"Rita", "Mateo"} {
+		if err := agents.SaveAgent(config.AgentConfig{Name: name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := &Model{orch: &orchestrator.Orchestrator{Paths: paths, Agents: agents, Keystore: keys},
+		sty: LoadTheme("kitt"), animation: config.DefaultGlobalSettings().Animation, overlay: overlaySchedules}
+	prompt := "First task\n" + strings.Repeat("Another task\n", 20) + "Last task"
+	job := config.Schedule{ID: "job", Agent: "Rita", Prompt: prompt, Repeat: "daily", Tools: []string{"search_web"}}
+	p := &schedulePanel{team: paths.TeamDir(), list: []config.Schedule{job}, cursor: 1, fields: textinput.New()}
+	m.schedulePanel = p
+	press := func(key tea.KeyType) tea.Cmd {
+		_, cmd := m.updateInner(tea.KeyMsg{Type: key})
+		return cmd
+	}
+	if cmd := press(tea.KeyCtrlO); cmd == nil || m.overlay != overlayTools || p.draft.ID != job.ID {
+		t.Fatal("Ctrl+O did not open the picker for the selected saved job")
+	}
+	press(tea.KeyEsc)
+	press(tea.KeyUp)
+	press(tea.KeyEnter)
+	if view := m.renderSchedulePanel(40, 14); !strings.Contains(view, "First task") || strings.Contains(view, "Last task") {
+		t.Fatalf("multiline editor did not start at the beginning: %q", view)
+	}
+	press(tea.KeyCtrlEnd)
+	if view := m.renderSchedulePanel(40, 14); !strings.Contains(view, "Last task") {
+		t.Fatalf("multiline editor did not scroll to the end: %q", view)
+	}
+	press(tea.KeyEnter)
+	m.updateInner(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("New task")})
+	if cmd := press(tea.KeyCtrlO); cmd == nil || m.overlay != overlayTools {
+		t.Fatal("Ctrl+O did not open the picker while editing the task prompt")
+	}
+	press(tea.KeyEsc)
+	press(tea.KeyTab)
+	if got := p.draft.Prompt; got != prompt+"\nNew task" || p.list[0].Prompt != prompt {
+		t.Fatalf("prompt edits did not stay in the draft: %q", got)
+	}
+	press(tea.KeyEnter)
+	press(tea.KeyEnter)
+	press(tea.KeyEsc)
+	if p.draft.Prompt != prompt+"\nNew task" {
+		t.Fatal("canceling the prompt editor discarded the previous draft")
+	}
+	if _, cmd := m.updateInner(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'t'}}); cmd == nil || m.overlay != overlayTools {
+		t.Fatal("T did not open the picker without a control key")
+	}
+	press(tea.KeyEsc)
+	p.cursor = 0
+	press(tea.KeyLeft)
+	if p.draft.Agent != "Mateo" {
+		t.Fatalf("Left did not cycle the agent: %s", p.draft.Agent)
+	}
+	p.cursor = 6
+	press(tea.KeyLeft)
+	if p.draft.Repeat != "annually" {
+		t.Fatalf("Left did not wrap recurrence: %s", p.draft.Repeat)
+	}
+	m.updateInner(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'l'}})
+	if p.draft.Repeat != "daily" {
+		t.Fatalf("L did not wrap recurrence forward: %s", p.draft.Repeat)
+	}
+	p.draft.Workspace, p.draft.Date, p.draft.Time = dir, "2026-02-30", "09:00"
+	press(tea.KeyCtrlS)
+	p.fields.SetValue("password")
+	if cmd := press(tea.KeyEnter); cmd != nil {
+		m.updateInner(cmd())
+	} else {
+		t.Fatal("password entry did not attempt the save")
+	}
+	if view := m.renderSchedulePanel(40, 14); !strings.Contains(view, "valid start date") || p.draft == nil {
+		t.Fatalf("save failure did not identify the field and preserve the draft: %q", view)
+	}
+}
