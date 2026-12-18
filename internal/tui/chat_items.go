@@ -920,7 +920,38 @@ func (s *SystemLogItem) Render(sty Styles, width int, _ bool) string {
 
 // --- Banner Item ---
 
-const brandFlairDuration = 650 * time.Millisecond
+const brandFlairDuration = 900 * time.Millisecond
+const brandColorScale = 256
+
+type brandRGB [3]int
+
+func brandColor(hex string, fallback brandRGB) brandRGB {
+	if value, err := strconv.ParseUint(strings.TrimPrefix(hex, "#"), 16, 24); strings.HasPrefix(hex, "#") && len(hex) == 7 && err == nil {
+		return brandRGB{int(value >> 16), int(value >> 8 & 255), int(value & 255)}
+	}
+	return fallback
+}
+
+func (c brandRGB) blend(to brandRGB, weight int) brandRGB {
+	for i := range c {
+		c[i] = (c[i]*(brandColorScale-weight) + to[i]*weight + brandColorScale/2) / brandColorScale
+	}
+	return c
+}
+
+func (c brandRGB) appendStripe(out *strings.Builder) {
+	var buf [24]byte
+	b := append(buf[:0], "\x1b[38;2;"...)
+	for i, channel := range c {
+		if i > 0 {
+			b = append(b, ';')
+		}
+		b = strconv.AppendInt(b, int64(channel), 10)
+	}
+	b = append(b, 'm')
+	b = append(b, "╱"...)
+	out.Write(b)
+}
 
 type brandFlair struct {
 	color string
@@ -931,6 +962,8 @@ type brandLine struct {
 	cachedOut   string
 	cachedWidth int
 	cachedTheme string
+	prefix      string
+	stripes     []brandRGB
 	flairs      []brandFlair
 }
 
@@ -954,34 +987,60 @@ func (b *brandLine) discardFinishedFlairs(now time.Time) {
 }
 
 func (b *brandLine) render(sty Styles, width int, now time.Time) string {
-	w := max(1, width)
-	label := "FED-LITE " + fedlite.Version()
 	if b.cachedOut == "" || b.cachedWidth != width || b.cachedTheme != sty.ThemeName {
-		out := TruncateANSI(RenderGradient(label, sty.Palette.Primary, sty.Palette.Secondary), w, "…")
-		if remaining := w - len(label); remaining > 0 {
-			out += RenderGradient(" "+strings.Repeat("╱", remaining-1), sty.Palette.Secondary, sty.Palette.Accent)
-		}
-		b.cachedOut, b.cachedWidth, b.cachedTheme = out, width, sty.ThemeName
+		b.cache(sty, width)
 	}
 	b.discardFinishedFlairs(now)
-	start := len(label) + 1
-	count := w - start
-	if len(b.flairs) == 0 || count <= 0 || now.Before(b.flairs[0].start) {
+	if len(b.flairs) == 0 || len(b.stripes) == 0 || now.Before(b.flairs[0].start) {
 		return b.cachedOut
 	}
+
 	flair := b.flairs[0]
-	span := max(1, count/4)
-	head := 1 + int(now.Sub(flair.start).Milliseconds()*int64(count+span-1)/brandFlairDuration.Milliseconds())
-	left, right := start+max(0, head-span), start+min(count, head)
-	if left >= right {
-		return b.cachedOut
+	target := brandColor(flair.color, b.stripes[len(b.stripes)-1])
+	// Move the pulse center in sub-column units and ease both edges to zero.
+	// Keep frame calculations integer-only for iPhone/iSH's soft-float build.
+	radius := max(2, len(b.stripes)/4) * brandColorScale
+	travel := int64((len(b.stripes)-1)*brandColorScale + 2*radius)
+	center := int(now.Sub(flair.start).Microseconds()*travel/brandFlairDuration.Microseconds()) - radius
+	var out strings.Builder
+	out.Grow(len(b.cachedOut))
+	out.WriteString(b.prefix)
+	out.WriteString("\x1b[1m")
+	for i, base := range b.stripes {
+		distance := i*brandColorScale - center
+		distance = max(distance, -distance)
+		fade := max(0, brandColorScale-distance*brandColorScale/radius)
+		weight := fade * fade * (3*brandColorScale - 2*fade) / (brandColorScale * brandColorScale)
+		base.blend(target, weight).appendStripe(&out)
 	}
-	style := lipgloss.NewStyle().Foreground(lipgloss.Color(flair.color))
-	hot := max(left, right-max(1, span/3))
-	return ansi.Cut(b.cachedOut, 0, left) +
-		style.Render(strings.Repeat("╱", hot-left)) +
-		style.Bold(true).Render(strings.Repeat("╱", right-hot)) +
-		ansi.Cut(b.cachedOut, right, w)
+	out.WriteString("\x1b[39;22m")
+	return out.String()
+}
+
+func (b *brandLine) cache(sty Styles, width int) {
+	w := max(1, width)
+	label := "FED-LITE " + fedlite.Version()
+	b.prefix = TruncateANSI(RenderGradient(label, sty.Palette.Primary, sty.Palette.Secondary), w, "…")
+	b.stripes = nil
+	b.cachedWidth, b.cachedTheme = width, sty.ThemeName
+	if w <= len(label) {
+		b.cachedOut = b.prefix
+		return
+	}
+	b.prefix += " "
+	secondary := brandColor(sty.Palette.Secondary, brandRGB{128, 128, 128})
+	accent := brandColor(sty.Palette.Accent, secondary)
+	count := w - len(label) - 1
+	b.stripes = make([]brandRGB, count)
+	var out strings.Builder
+	out.WriteString(b.prefix)
+	out.WriteString("\x1b[1m")
+	for i := range b.stripes {
+		b.stripes[i] = secondary.blend(accent, (i+1)*brandColorScale/(count))
+		b.stripes[i].appendStripe(&out)
+	}
+	out.WriteString("\x1b[39;22m")
+	b.cachedOut = out.String()
 }
 
 type BannerItem struct {

@@ -1,13 +1,12 @@
 package tui
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/muesli/termenv"
 	"github.com/rock-lab/fedlite/internal/config"
 )
 
@@ -35,9 +34,6 @@ func TestShortcutsScrollAcrossTheWrapWithoutPausing(t *testing.T) {
 }
 
 func TestBrandFlairUsesEachColorAndRestoresTheTheme(t *testing.T) {
-	profile := lipgloss.ColorProfile()
-	lipgloss.SetColorProfile(termenv.TrueColor)
-	t.Cleanup(func() { lipgloss.SetColorProfile(profile) })
 	var brand brandLine
 	sty, start := LoadTheme("kitt"), time.Now()
 	const width = 72
@@ -51,9 +47,32 @@ func TestBrandFlairUsesEachColorAndRestoresTheTheme(t *testing.T) {
 			t.Fatalf("flair did not preserve the banner text and geometry: %q", frame.output)
 		}
 	}
+	rgb := regexp.MustCompile("\\x1b\\[38;2;[0-9;]+m╱")
+	base, animated := rgb.FindAllString(idle, -1), rgb.FindAllString(first, -1)
+	if len(base) == 0 || len(base) != len(animated) {
+		t.Fatal("flair changed the number of gradient stripes")
+	}
+	changed := make(map[string]bool)
+	for i, color := range animated {
+		if color != base[i] {
+			changed[color] = true
+		}
+	}
+	if len(changed) < 5 {
+		t.Fatal("the pulse did not blend through intermediate colors")
+	}
 	end := start.Add(2 * brandFlairDuration)
 	if brand.flairActive(end) || brand.render(sty, width, end) != idle {
 		t.Fatal("banner did not return to the base theme after the last color")
+	}
+}
+
+func TestBrandFlairStartsOnTurnEndWhileVoiceIsPending(t *testing.T) {
+	m := Model{sty: LoadTheme("kitt"), voice: voicePlayback{waiting: true},
+		activeAI: map[string]*AIMsgItem{"Rita": {AgentColor: "#123456", Streaming: true}}}
+	m.updateInner(turnEndMsg{agent: "Rita"})
+	if len(m.brand.flairs) != 1 || m.brand.flairs[0].color != "#123456" || !m.brand.flairActive(time.Now()) {
+		t.Fatal("a completed turn did not start its colored pulse during voice playback")
 	}
 }
 

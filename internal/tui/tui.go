@@ -3035,7 +3035,8 @@ func (m *Model) flashAgentBanner(agent string) {
 	color := ""
 	if item := m.activeAI[agent]; item != nil {
 		color = item.AgentColor
-	} else if m.orch != nil && m.orch.Agents != nil {
+	}
+	if (color == "" || color == "39") && m.orch != nil && m.orch.Agents != nil {
 		color, _ = m.agentMeta(agent)
 	}
 	if color == "" || color == "39" {
