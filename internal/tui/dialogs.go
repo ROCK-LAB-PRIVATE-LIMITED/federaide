@@ -29,6 +29,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/contractor"
 )
 
 // --- Overlay Pickers (Themes, Agents, Sessions) ---
@@ -197,6 +198,17 @@ func (m *Model) renderOverlayModal(title, subtitle string, rows []string, cursor
 
 // --- Inline Interactive Cards (Confirm, Clarify, Dispatch, Unlock, Setup, Settings) ---
 
+func contractorApprovalDetails(req confirmReqMsg) string {
+	if !strings.HasPrefix(req.toolName, contractor.Prefix) {
+		return ""
+	}
+	prompt, _ := req.args["request"].(string)
+	if prompt == "" {
+		return ""
+	}
+	return fmt.Sprintf(uiText("contractor_approval_detail"), PrettyToolName(req.toolName), req.args["job_id"], prompt)
+}
+
 func renderConfirmCard(sty Styles, req confirmReqMsg, width int) string {
 	box, innerW := fullWidthDialog(sty.DialogBox, width)
 	hdr := sty.ToastWarn.Render(uiText("approval_required")) + " " +
@@ -240,6 +252,9 @@ func renderConfirmCard(sty Styles, req confirmReqMsg, width int) string {
 	}
 
 	hint := sty.DialogHint.Render(uiText("type_y_to_allow_n"))
+	if contractorApprovalDetails(req) != "" {
+		hint = sty.DialogHint.Render(uiText("contractor_review_full_request")) + "\n" + hint
+	}
 	return box.
 		BorderForeground(lipgloss.Color(sty.Palette.Warning)).
 		Render(hdr + "\n\n" + preview + "\n\n" + hint)

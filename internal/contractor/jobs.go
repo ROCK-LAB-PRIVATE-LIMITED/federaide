@@ -20,6 +20,7 @@ import (
 )
 
 const outputLimit = 32 << 10
+const maxRequestPrompt = 64 << 10
 
 //go:embed claude_sdk.mjs
 var claudeSDKBridge string
@@ -27,10 +28,11 @@ var claudeSDKBridge string
 type Owner struct{ Team, Chat, Agent, Worker string }
 
 type Request struct {
-	ID     string `json:"id"`
-	Kind   string `json:"kind"`
-	Prompt string `json:"prompt"`
-	Secret bool   `json:"secret,omitempty"`
+	UserOnly bool   `json:"user_only,omitempty"`
+	ID       string `json:"id"`
+	Kind     string `json:"kind"`
+	Prompt   string `json:"prompt"`
+	Secret   bool   `json:"secret,omitempty"`
 }
 
 type Snapshot struct {
@@ -212,7 +214,11 @@ func (m *Manager) launch(startContext, ctx context.Context, j *Job, prompt strin
 			j.state = "cancelled"
 		case blocked || errors.Is(readErr, errPermissionUnavailable):
 			j.state = "permission_unavailable"
-			_, _ = j.diagnostic.Write([]byte(i18n.T("contractor_permission_unavailable", "Permission required and could not be surfaced.")))
+			message := i18n.T("contractor_permission_unavailable", "Permission required and could not be surfaced.")
+			if readErr != nil {
+				message = strings.Replace(readErr.Error(), errPermissionUnavailable.Error(), message, 1)
+			}
+			_, _ = j.diagnostic.Write([]byte("\n" + message))
 		case readErr != nil:
 			j.state = "failed"
 			_, _ = j.diagnostic.Write([]byte(readErr.Error()))
@@ -371,8 +377,11 @@ func (j *Job) publishRequest(req Request, notify func(Event)) error {
 	if req.ID == "" || len(req.ID) > 128 || (req.Kind != "input" && req.Kind != "approval") {
 		return errors.New(i18n.T("contractor_error_invalid_contractor_request", "invalid contractor request"))
 	}
-	if len(req.Prompt) > 4096 || (req.Kind == "approval" && strings.TrimSpace(req.Prompt) == "") {
-		return errPermissionUnavailable
+	if len(req.Prompt) > maxRequestPrompt {
+		return fmt.Errorf("%w %s", errPermissionUnavailable, i18n.T("contractor_approval_too_large", "The request is too large to show in full. Ask the contractor to split the operation into smaller steps."))
+	}
+	if req.Kind == "approval" && strings.TrimSpace(req.Prompt) == "" {
+		return fmt.Errorf("%w %s", errPermissionUnavailable, i18n.T("contractor_approval_missing_details", "The contractor sent an approval request without details."))
 	}
 	j.mu.Lock()
 	if j.request != nil || j.seenRequests[req.ID] || len(j.seenRequests) >= 1000 || j.state != "running" {
@@ -475,7 +484,7 @@ func (j *Job) Reply(id, input string, approve, fromUser bool) error {
 	if req == nil || req.ID != id {
 		return errors.New(i18n.T("contractor_error_contractor_request_is_no_longer_pending", "contractor request is no longer pending"))
 	}
-	if len(input) > 8192 || (!fromUser && (req.Kind == "approval" || req.Secret)) {
+	if len(input) > 8192 || (!fromUser && (req.Kind == "approval" || req.Secret || req.UserOnly)) {
 		return errors.New(i18n.T("contractor_error_this_contractor_request_requires_a_user_response", "this contractor request requires a user response"))
 	}
 	if req.Secret && input != "" {

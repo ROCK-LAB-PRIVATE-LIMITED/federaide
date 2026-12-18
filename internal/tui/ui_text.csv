@@ -1818,3 +1818,16 @@ Remaining output:
 "contractor_probe_saved","Test passed. Contractor saved.","",""
 "contractor_profile_changed","This contractor changed while you were editing it. Reopen the profile and try again.","",""
 "contractor_probe_cancelled","Contractor test cancelled.","",""
+"contractor_approval_too_large","The request is too large to show in full. Ask the contractor to split the operation into smaller steps.","",""
+"contractor_approval_missing_details","The contractor sent an approval request without details.","",""
+"contractor_approval_preview","Full request available in the user approval prompt.","",""
+"contractor_codex_request_invalid","Codex sent an invalid %s request.","",""
+"contractor_codex_request_scope","Codex request %s did not match this job’s active conversation and turn.","",""
+"contractor_codex_request_unsupported","Fedlite cannot handle Codex request %s.","",""
+"contractor_codex_form","%s asks for input. Enter a JSON object matching the form, or send an empty answer to decline.
+%s
+%s","",""
+"contractor_codex_url","%s requires a browser step. Review the address and complete the step in your browser before approving.
+%s
+%s","",""
+"contractor_review_full_request","The full request is in the chat above.","",""

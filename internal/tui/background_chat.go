@@ -223,6 +223,11 @@ func (c *backgroundChat) receive(sty Styles, msg tea.Msg) {
 			c.subagents[event.ID] = event
 		}
 	case confirmReqMsg, clarifyReqMsg, dispatchReqMsg, termInputReqMsg:
+		if req, ok := event.(confirmReqMsg); ok {
+			if detail := contractorApprovalDetails(req); detail != "" {
+				c.add(&SystemLogItem{Source: req.agent, Text: backgroundText(detail)})
+			}
+		}
 		c.request = event
 		c.clarifyCursor = 0
 		c.requestInput.Reset()

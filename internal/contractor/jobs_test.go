@@ -55,12 +55,12 @@ func TestContractorProcess(t *testing.T) {
 	case "malformed":
 		_, _ = fmt.Fprintln(os.Stdout, "broken JSON")
 	case "unavailable":
-		reply(map[string]any{"type": "request", "kind": "approval", "id": "required", "prompt": strings.Repeat("x", 5000)})
+		reply(map[string]any{"type": "request", "kind": "approval", "id": "required", "prompt": strings.Repeat("x", maxRequestPrompt+1)})
 	case "needs-permission":
 		os.Exit(23)
 	case "hang":
 		time.Sleep(10 * time.Second)
-	case "codex":
+	case "codex", "codex-write":
 		if recv()["method"] != "initialize" {
 			os.Exit(9)
 		}
@@ -74,12 +74,21 @@ func TestContractorProcess(t *testing.T) {
 		}
 		reply(map[string]any{"id": 3, "result": map[string]any{}})
 		reply(map[string]any{"method": "turn/started", "params": map[string]any{"threadId": "thread", "turn": map[string]any{"id": "turn"}}})
-		reply(map[string]any{"id": "approval", "method": "item/commandExecution/requestApproval", "params": map[string]any{"threadId": "thread", "turnId": "turn", "command": "echo report"}})
+		reply(map[string]any{"id": "approval", "method": "item/commandExecution/requestApproval", "params": map[string]any{"threadId": "thread", "turnId": "turn", "command": "echo report " + strings.Repeat("section ", 1200) + "END OF REPORT"}})
+		decision, response := "decline", "declined"
+		if os.Args[i+1] == "codex-write" {
+			decision, response = "accept", "written"
+		}
 		answer := recv()
-		if answer["id"] != "approval" || answer["result"].(map[string]any)["decision"] != "decline" {
+		if answer["id"] != "approval" || answer["result"].(map[string]any)["decision"] != decision {
 			os.Exit(12)
 		}
-		reply(map[string]any{"method": "item/completed", "params": map[string]any{"threadId": "thread", "turnId": "turn", "item": map[string]any{"type": "agentMessage", "text": "declined"}}})
+		if decision == "accept" {
+			if os.WriteFile("research.md", []byte("# Research\n"), 0600) != nil {
+				os.Exit(13)
+			}
+		}
+		reply(map[string]any{"method": "item/completed", "params": map[string]any{"threadId": "thread", "turnId": "turn", "item": map[string]any{"type": "agentMessage", "text": response}}})
 		reply(map[string]any{"method": "turn/completed", "params": map[string]any{"threadId": "thread", "turn": map[string]any{"id": "turn", "status": "completed"}}})
 		time.Sleep(10 * time.Second) // The native server normally keeps running.
 	}
@@ -184,7 +193,7 @@ func TestCodexApprovalRoundTrip(t *testing.T) {
 	}
 	defer j.Stop()
 	first := j.Wait(t.Context(), 5*time.Second)
-	if first.State != "waiting" || first.Request == nil || first.Request.Kind != "approval" || !strings.Contains(first.Request.Prompt, "echo report") {
+	if first.State != "waiting" || first.Request == nil || first.Request.Kind != "approval" || !strings.Contains(first.Request.Prompt, "END OF REPORT") {
 		t.Fatalf("%+v", first)
 	}
 	if err := j.Reply(first.Request.ID, "", false, true); err != nil {
@@ -250,5 +259,36 @@ func TestApprovedFolderRejectsSymlinkEscape(t *testing.T) {
 	}
 	if _, err := ResolveFolder(dir, "shortcut"); err == nil {
 		t.Fatal("accepted an out-of-scope working directory")
+	}
+}
+
+func TestCodexLongApprovalCanCompleteFileTask(t *testing.T) {
+	var m Manager
+	p := helperProfile(t, "codex-write", "codex-app-server")
+	folder := t.TempDir()
+	j, err := m.Start(t.Context(), p, Owner{}, folder, "write a report", false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer j.Stop()
+	waiting := j.Wait(t.Context(), 5*time.Second)
+	if waiting.State != "waiting" || waiting.Request == nil {
+		t.Fatalf("%+v", waiting)
+	}
+	if _, err := os.Stat(filepath.Join(folder, "research.md")); !os.IsNotExist(err) {
+		t.Fatal("file appeared before approval")
+	}
+	if err := j.Reply(waiting.Request.ID, "", true, false); err == nil {
+		t.Fatal("agent approved the request")
+	}
+	if err := j.Reply(waiting.Request.ID, "", true, true); err != nil {
+		t.Fatal(err)
+	}
+	if result := j.Wait(t.Context(), 5*time.Second); result.State != "completed" {
+		t.Fatalf("%+v", result)
+	}
+	content, err := os.ReadFile(filepath.Join(folder, "research.md"))
+	if err != nil || string(content) != "# Research\n" {
+		t.Fatalf("%q %v", content, err)
 	}
 }

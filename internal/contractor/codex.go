@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -120,21 +121,32 @@ func (j *Job) codexServer(ctx context.Context, stdin io.Writer, stdout io.Reader
 
 func (j *Job) codexRequest(ctx context.Context, enc *json.Encoder, event rpcMessage, threadID, turnID string, notify func(Event)) error {
 	var data struct {
-		ThreadID, TurnID string
-		Permissions      json.RawMessage
-		Questions        []struct {
+		ThreadID, TurnID, ConversationID string
+		Permissions                      json.RawMessage
+		Questions                        []struct {
 			ID, Header, Question string
 			IsSecret             bool
 			Options              []struct{ Label, Description string }
 		}
 	}
-	if json.Unmarshal(event.Params, &data) != nil || threadID == "" || turnID == "" || data.ThreadID != threadID || data.TurnID != turnID {
-		return errPermissionUnavailable
+	if err := json.Unmarshal(event.Params, &data); err != nil {
+		return fmt.Errorf("%w %s", errPermissionUnavailable, i18n.Tf("contractor_codex_request_invalid", "Codex sent an invalid %s request.", event.Method))
+	}
+	legacy := event.Method == "execCommandApproval" || event.Method == "applyPatchApproval"
+	matches := data.ThreadID == threadID && data.TurnID == turnID
+	if legacy {
+		matches = data.ConversationID == threadID
+	}
+	if event.Method == "mcpServer/elicitation/request" && data.TurnID == "" {
+		matches = data.ThreadID == threadID
+	}
+	if threadID == "" || turnID == "" || !matches {
+		return fmt.Errorf("%w %s", errPermissionUnavailable, i18n.Tf("contractor_codex_request_scope", "Codex request %s did not match this job’s active conversation and turn.", event.Method))
 	}
 	send := func(result any) error { return enc.Encode(rpcMessage{ID: event.ID, Result: marshalResult(result)}) }
 	requestID := string(event.ID)
 	switch event.Method {
-	case "item/commandExecution/requestApproval", "item/fileChange/requestApproval", "item/permissions/requestApproval":
+	case "item/commandExecution/requestApproval", "item/fileChange/requestApproval", "item/permissions/requestApproval", "execCommandApproval", "applyPatchApproval":
 		response, err := j.requestAnswer(ctx, Request{ID: requestID, Kind: "approval", Prompt: event.Method + "\n" + string(event.Params)}, notify)
 		if err != nil {
 			return err
@@ -146,11 +158,58 @@ func (j *Job) codexRequest(ctx context.Context, enc *json.Encoder, event rpcMess
 			}
 			return send(map[string]any{"permissions": permissions, "scope": "turn"})
 		}
+		if legacy {
+			if response.Approve {
+				return send(map[string]any{"decision": "approved"})
+			}
+			return send(map[string]any{"decision": map[string]any{"denied": map[string]string{"rejection": "Denied by user"}}})
+		}
 		decision := "decline"
 		if response.Approve {
 			decision = "accept"
 		}
 		return send(map[string]string{"decision": decision})
+	case "mcpServer/elicitation/request":
+		var request struct {
+			Mode, Message, URL, ServerName string
+			RequestedSchema                json.RawMessage
+		}
+		if err := json.Unmarshal(event.Params, &request); err != nil {
+			return err
+		}
+		switch request.Mode {
+		case "form", "openai/form":
+			if len(request.RequestedSchema) == 0 {
+				return errPermissionUnavailable
+			}
+			prompt := i18n.Tf("contractor_codex_form", "%s asks for input. Enter a JSON object matching the form, or send an empty answer to decline.\n%s\n%s", request.ServerName, request.Message, request.RequestedSchema)
+			response, err := j.requestAnswer(ctx, Request{ID: requestID, Kind: "input", Prompt: prompt, UserOnly: true}, notify)
+			if err != nil {
+				return err
+			}
+			var content map[string]json.RawMessage
+			if json.Unmarshal([]byte(response.Input), &content) != nil || content == nil {
+				return send(map[string]any{"action": "decline"})
+			}
+			return send(map[string]any{"action": "accept", "content": content})
+		case "url":
+			destination, err := url.Parse(request.URL)
+			if err != nil || destination.Scheme != "https" || destination.Hostname() == "" || destination.User != nil {
+				return errPermissionUnavailable
+			}
+			prompt := i18n.Tf("contractor_codex_url", "%s requires a browser step. Review the address and complete the step in your browser before approving.\n%s\n%s", request.ServerName, request.Message, request.URL)
+			response, err := j.requestAnswer(ctx, Request{ID: requestID, Kind: "approval", Prompt: prompt}, notify)
+			if err != nil {
+				return err
+			}
+			action := "decline"
+			if response.Approve {
+				action = "accept"
+			}
+			return send(map[string]any{"action": action})
+		default:
+			return fmt.Errorf("%w %s", errPermissionUnavailable, i18n.Tf("contractor_codex_request_unsupported", "Fedlite cannot handle Codex request %s.", event.Method+"/"+request.Mode))
+		}
 	case "item/tool/requestUserInput":
 		if len(data.Questions) == 0 || len(data.Questions) > 10 {
 			return errPermissionUnavailable
@@ -165,7 +224,9 @@ func (j *Job) codexRequest(ctx context.Context, enc *json.Encoder, event rpcMess
 			for _, opt := range q.Options {
 				fmt.Fprintf(&body, "\n%s — %s", opt.Label, opt.Description)
 			}
-			response, err := j.requestAnswer(ctx, Request{ID: requestID + "." + strconv.Itoa(n), Kind: "input", Prompt: body.String(), Secret: q.IsSecret}, notify)
+			// Option prompts can carry approval decisions.
+			request := Request{ID: requestID + "." + strconv.Itoa(n), Kind: "input", Prompt: body.String(), Secret: q.IsSecret, UserOnly: len(q.Options) > 0}
+			response, err := j.requestAnswer(ctx, request, notify)
 			if err != nil {
 				return err
 			}
@@ -173,7 +234,7 @@ func (j *Job) codexRequest(ctx context.Context, enc *json.Encoder, event rpcMess
 		}
 		return send(map[string]any{"answers": answers})
 	default:
-		return errPermissionUnavailable
+		return fmt.Errorf("%w %s", errPermissionUnavailable, i18n.Tf("contractor_codex_request_unsupported", "Fedlite cannot handle Codex request %s.", event.Method))
 	}
 }
 

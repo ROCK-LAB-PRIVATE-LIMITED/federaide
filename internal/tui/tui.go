@@ -1722,6 +1722,9 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case confirmReqMsg:
+		if detail := contractorApprovalDetails(msg); detail != "" {
+			m.appendLog(msg.agent, detail)
+		}
 		if tc := m.activeToolForAgent(msg.agent, msg.toolName); tc != nil {
 			tc.Status = ToolStatusAwaitingPermission
 		}
