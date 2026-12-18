@@ -15,12 +15,14 @@ import (
 func (m *Model) handleContractorSettings(command string) tea.Cmd {
 	verb, value, _ := strings.Cut(command, " ")
 	value = strings.TrimSpace(value)
+	if verb == "" || verb == "list" {
+		return m.contractorCommand(nil)
+	}
+	if verb == "set" && value == "" {
+		return m.contractorCommand([]string{"add"})
+	}
 	settings := config.LoadGlobalSettings()
 	switch verb {
-	case "", "list":
-		result, _ := json.MarshalIndent(config.Contractors(), "", "  ")
-		m.appendLog(uiText("contractors_heading"), uiText("contractor_settings_usage")+"\n"+m.orch.Keystore.RedactManagedText(m.orch.Paths.TeamDir(), string(result)))
-		return nil
 	case "set":
 		var profile contractor.Profile
 		reader := json.NewDecoder(strings.NewReader(value))
@@ -31,8 +33,13 @@ func (m *Model) handleContractorSettings(command string) tea.Cmd {
 		if err := profile.Validate(); err != nil {
 			return m.showToast(toastError, fmt.Sprintf(uiText("contractor_settings_invalid"), err))
 		}
-		settings.Contractors = slices.DeleteFunc(settings.Contractors, func(p contractor.Profile) bool { return p.Name == profile.Name })
-		settings.Contractors = append(settings.Contractors, profile)
+		m.contractorCommand([]string{"add"})
+		panel := m.contractorPanel
+		if original, ok := config.Contractor(profile.ToolName()); ok {
+			panel.original = original.Fingerprint("")
+		}
+		panel.draft = &profile
+		return panel.move(contractorReview)
 	case "remove":
 		old := len(settings.Contractors)
 		settings.Contractors = slices.DeleteFunc(settings.Contractors, func(p contractor.Profile) bool { return p.Name == value })

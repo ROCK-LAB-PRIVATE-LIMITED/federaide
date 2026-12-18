@@ -195,6 +195,7 @@ type Model struct {
 	dispatchPolicy          *dispatchPolicyPanel
 	backgroundChatIndex     int
 	schedulePanel           *schedulePanel
+	contractorPanel         *contractorPanel
 
 	input      textarea.Model
 	passInput  textinput.Model
@@ -1824,11 +1825,18 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.syncLayout()
 		return m, tea.Batch(cmds...)
 
+	case contractorTestResult:
+		return m, m.finishContractorTest(msg)
 	case secretsResult:
 		m.finishSecrets(msg)
 		return m, nil
 
 	default:
+		if p := m.contractorPanel; m.overlay == overlayContractors && p != nil && p.input.Focused() && p.cancel == nil {
+			var cmd tea.Cmd
+			p.input, cmd = p.input.Update(msg)
+			return m, cmd
+		}
 		if p := m.schedulePanel; m.overlay == overlaySchedules && p != nil && p.prompt != nil {
 			var cmd tea.Cmd
 			*p.prompt, cmd = p.prompt.Update(msg)
@@ -1930,6 +1938,9 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyMsg:
+		if m.overlay == overlayContractors {
+			return m, m.contractorKey(msg)
+		}
 		if m.overlay == overlayDispatchPolicy {
 			return m, m.dispatchPolicyKey(msg)
 		}
@@ -3372,6 +3383,8 @@ func (m *Model) renderChatCompletions(width int, bottom []string, statusRows int
 
 func (m *Model) renderActiveOverlay(w, h int) string {
 	switch m.overlay {
+	case overlayContractors:
+		return m.renderContractors(w, h)
 	case overlayDispatchPolicy:
 		return m.renderDispatchPolicy(w, h)
 	case overlayBackground:

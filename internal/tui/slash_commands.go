@@ -99,6 +99,8 @@ func (m *Model) handleSlashCommand(cmdLine string) (tea.Cmd, bool) {
 		}
 		return m.refreshThemes(name), false
 
+	case "/contractors":
+		return m.contractorCommand(args), false
 	case "/agents":
 		m.agentList = m.orch.Agents.AllAgents()
 		m.agentDefault = ""

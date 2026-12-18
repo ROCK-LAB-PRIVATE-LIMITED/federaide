@@ -176,6 +176,16 @@ func buildSlashCommandTree(ctx CompletionContext) []cmdNode {
 			}
 			return out
 		}},
+		{Name: "/contractors", Desc: uiText("contractors_heading"), AutoGo: true, Children: []cmdNode{
+			{Name: "add", Desc: uiText("contractor_add"), AutoGo: true},
+			{Name: "edit", Desc: uiText("contractor_edit"), NeedsArg: true, Dynamic: func(_ CompletionContext, _ []string, _ string) []cmdNode {
+				var names []cmdNode
+				for _, p := range config.Contractors() {
+					names = append(names, cmdNode{Name: p.Name, AutoGo: true})
+				}
+				return names
+			}},
+		}},
 		{Name: "/agents", Desc: uiText("interactive_agent_switcher_editor"), AutoGo: true},
 		{Name: "/sessions", Desc: uiText("browse_and_load_saved_sessions"), AutoGo: true},
 		{Name: "/schedule", Desc: uiText("schedule_title"), AutoGo: true},

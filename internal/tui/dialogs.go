@@ -51,6 +51,7 @@ const (
 	overlaySchedules
 	overlayBackground
 	overlayDispatchPolicy
+	overlayContractors
 )
 
 type SessionEntry struct {
