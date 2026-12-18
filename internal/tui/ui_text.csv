@@ -318,8 +318,9 @@ Usage: /settings ","
   /settings animation [key ms]  Inspect or set text animation timings
   /width [20-100]        Set chat block width percentage (default 80%)
   /align [mode]          Cycle or set alignment (user_right|agents_right|both_left|both_right)
-  /mcp                  Edit MCP server JSON and refresh tools
-  /mcp <list|add|del|reload|enable|disable|safe_allow|safe_remove>
+  /mcp                  Manage MCP servers and refresh tools
+  /mcp setup            Add servers from pasted setup examples or notes
+  /mcp <setup|list|add|del|reload|enable|disable|safe_allow|safe_remove>
   /tools                 Manage active agent tools (Ctrl+O)
   /mode <safe|semi|full> Set permission mode (or press Ctrl+T)
   /memory | /skills      Inspect active agent's core memory & skills
@@ -358,7 +359,7 @@ Usage: /settings ","
   /width [20-100]        চ্যাট ব্লকের প্রস্থ শতাংশ সেট করুন (ডিফল্ট 80%)
   /align [mode]          বিন্যাস বদলান বা সেট করুন (user_right|agents_right|both_left|both_right)
   /mcp                  MCP সার্ভার JSON সম্পাদনা করে টুল রিফ্রেশ করুন
-  /mcp <list|add|del|reload|enable|disable|safe_allow|safe_remove>
+  /mcp <setup|list|add|del|reload|enable|disable|safe_allow|safe_remove>
   /tools                 সক্রিয় এজেন্টের টুল পরিচালনা করুন (Ctrl+O)
   /mode <safe|semi|full> অনুমতির মোড সেট করুন (অথবা Ctrl+T চাপুন)
   /memory | /skills      সক্রিয় এজেন্টের মূল স্মৃতি ও দক্ষতা দেখুন
@@ -397,7 +398,7 @@ Usage: /settings ","
   /width [20-100]        चैट ब्लॉक की चौड़ाई का प्रतिशत सेट करें (डिफ़ॉल्ट 80%)
   /align [mode]          संरेखण बदलें या सेट करें (user_right|agents_right|both_left|both_right)
   /mcp                  MCP सर्वर JSON संपादित करें और टूल रीफ़्रेश करें
-  /mcp <list|add|del|reload|enable|disable|safe_allow|safe_remove>
+  /mcp <setup|list|add|del|reload|enable|disable|safe_allow|safe_remove>
   /tools                 सक्रिय एजेंट के टूल प्रबंधित करें (Ctrl+O)
   /mode <safe|semi|full> अनुमति मोड सेट करें (या Ctrl+T दबाएँ)
   /memory | /skills      सक्रिय एजेंट की मुख्य स्मृति और कौशल देखें
@@ -942,7 +943,7 @@ Usage: /settings ","
 "usage_edit_agent_s_s_605","Usage: /edit %s %s add <tool>","ব্যবহার: /edit %s %s add <tool>","प्रयोग: /edit %s %s add <tool>"
 "usage_edit_agent_s_s_606","Usage: /edit %s %s remove <tool>","ব্যবহার: /edit %s %s remove <tool>","प्रयोग: /edit %s %s remove <tool>"
 "usage_mcp","Usage: /mcp ","ব্যবহার: /mcp ","प्रयोग: /mcp "
-"usage_mcp_list_add_del","Usage: /mcp <list|add|del|reload|enable|disable|safe_allow|safe_remove>","ব্যবহার: /mcp <list|add|del|reload|enable|disable|safe_allow|safe_remove>","प्रयोग: /mcp <list|add|del|reload|enable|disable|safe_allow|safe_remove>"
+"usage_mcp_list_add_del","Usage: /mcp <setup|list|add|del|reload|enable|disable|safe_allow|safe_remove>","ব্যবহার: /mcp <setup|list|add|del|reload|enable|disable|safe_allow|safe_remove>","प्रयोग: /mcp <setup|list|add|del|reload|enable|disable|safe_allow|safe_remove>"
 "usage_mcp_add_server_name","Usage: /mcp add <server_name> <command_or_url> [args...]","ব্যবহার: /mcp add <server_name> <command_or_url> [args...]","प्रयोग: /mcp add <server_name> <command_or_url> [args...]"
 "usage_mcp_del_server_name","Usage: /mcp del <server_name>","ব্যবহার: /mcp del <server_name>","प्रयोग: /mcp del <server_name>"
 "usage_mode_safe_semi_full","Usage: /mode <safe|semi|full>","ব্যবহার: /mode <safe|semi|full>","प्रयोग: /mode <safe|semi|full>"
@@ -1885,3 +1886,35 @@ Remaining output:
 "voice_windows_mic_code","Windows microphone capture failed (error %d).","",""
 "voice_windows_playback_error","Windows audio playback failed: %s","",""
 "voice_windows_playback_code","Windows audio playback failed (error %d).","",""
+"mcp_setup_title","Add MCP servers","",""
+"mcp_setup_paste","Paste a named server snippet or installation notes.","",""
+"mcp_setup_review_title","Review MCP additions","",""
+"mcp_setup_review","Review the exact commands, URLs and settings that will be added.","",""
+"mcp_setup_review_notice","Refresh starts local commands and connects to remote servers. Only confirm trusted entries.","",""
+"mcp_setup_review_keys","Ctrl+R Add and refresh · Ctrl+E Edit draft · Esc Back","",""
+"mcp_setup_input_keys","Ctrl+S Review JSON · Ctrl+G Draft from notes · Esc Back","",""
+"mcp_setup_ai_privacy","Ctrl+G sends these notes to your configured model. Keep credentials out of notes.","",""
+"mcp_setup_panel_keys","Ctrl+N Add servers · Ctrl+T JSON / tools · Esc Close","",""
+"mcp_setup_save_edits","Save or discard your JSON edits before adding a server.","",""
+"mcp_setup_notes_too_long","Shorten the notes before sending them to the model.","",""
+"mcp_setup_notes_only","Drafting accepts notes without credentials. Use Ctrl+S to review pasted JSON locally.","",""
+"mcp_setup_drafting","Drafting MCP entries from notes…","",""
+"mcp_setup_draft_failed","Could not draft an MCP entry. Try shorter notes or paste an example for local review.","",""
+"mcp_setup_saved_close","Saved. Reopen /mcp to edit the larger config: %v","",""
+"mcp_setup_empty","Paste an MCP server example first.","",""
+"mcp_setup_invalid_json","Invalid snippet JSON: %w","",""
+"mcp_setup_servers_object","mcpServers must be an object of named servers.","",""
+"mcp_setup_no_servers","The snippet contains no named MCP servers.","",""
+"mcp_setup_json_depth","The JSON snippet is nested too deeply.","",""
+"mcp_setup_duplicate_key","Duplicate JSON key %q.","",""
+"mcp_setup_json_document","Paste exactly one complete JSON object.","",""
+"mcp_setup_invalid_name","Invalid MCP server name %q.","",""
+"mcp_setup_server_schema","Server %q has an invalid or unsupported setting: %w","",""
+"mcp_setup_invalid_server","Server %q must be an object with a command or URL.","",""
+"mcp_setup_transport","Server %q needs exactly one of a command or URL.","",""
+"mcp_setup_transport_mismatch","Server %q has a transport that does not match its command or URL.","",""
+"mcp_setup_unsupported_transport","Server %q has an unsupported transport type.","",""
+"mcp_setup_invalid_url","Server %q needs a valid HTTP or HTTPS URL without embedded credentials or a fragment.","",""
+"mcp_setup_invalid_command","Server %q has an invalid executable name.","",""
+"mcp_setup_name_exists","Server %q already exists. Rename the new entry or edit the existing server in the JSON tab.","",""
+"mcp_setup_edit_draft","Edit the draft locally, then press Ctrl+S to review it again.","",""

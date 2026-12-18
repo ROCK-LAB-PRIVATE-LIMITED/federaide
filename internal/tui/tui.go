@@ -945,7 +945,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg.(type) {
 	case tea.KeyMsg, tea.MouseMsg, tea.WindowSizeMsg, openIDEShortcutMsg,
 		altScreenEnteredMsg, altScreenExitedMsg, ideScreenClearedMsg, backgroundScreenClearedMsg, logMsg, clearToastMsg, providerRetryMsg, embeddingDownloadMsg,
-		ideOpenedMsg, ideBrowserExpandMsg, ideClipboardMsg, ideExternalMsg, ideSearchMsg, mcpPanelDoneMsg,
+		ideOpenedMsg, ideBrowserExpandMsg, ideClipboardMsg, ideExternalMsg, ideSearchMsg, mcpPanelDoneMsg, mcpSetupDraftMsg, mcpSetupAppliedMsg,
 		confirmReqMsg, clarifyReqMsg, toolResultMsg, toolErrorMsg, reindexDoneMsg, aiEndMsg, turnEndMsg, react.SubagentProgress:
 		probe = true
 	}
@@ -1392,6 +1392,14 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case mcpPanelLoadedMsg:
 		m.finishMCPLoad(msg)
+		return m, nil
+
+	case mcpSetupDraftMsg:
+		m.finishMCPSetupDraft(msg)
+		return m, nil
+
+	case mcpSetupAppliedMsg:
+		m.finishMCPSetupApply(msg)
 		return m, nil
 
 	case mcpPanelDoneMsg:

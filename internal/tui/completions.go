@@ -243,6 +243,7 @@ func buildSlashCommandTree(ctx CompletionContext) []cmdNode {
 			{Name: "both_right", Desc: uiText("both_user_and_agents_right"), AutoGo: true},
 		}},
 		{Name: "/mcp", Desc: uiText("edit_mcp_config_and_refresh"), AutoGo: true, Children: []cmdNode{
+			{Name: "setup", Desc: uiText("mcp_setup_title"), AutoGo: true},
 			{Name: "list", Desc: uiText("list_loaded_mcp_tools"), AutoGo: true},
 			{Name: "reload", Desc: uiText("reload_all_mcp_servers"), AutoGo: true},
 			{Name: "add", Desc: uiText("add_an_mcp_server"), NeedsArg: true, Children: []cmdNode{

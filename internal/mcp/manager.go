@@ -87,12 +87,16 @@ func NewManager(paths *config.Paths, ks *config.Keystore) *Manager {
 const emptyConfig = "{\n  \"mcpServers\": {}\n}"
 
 func (m *Manager) LoadConfigRaw() (string, error) {
-	return m.loadConfigRaw(m.paths.TeamDir())
+	return m.LoadConfigRawForTeam(m.paths.TeamDir())
 }
 
-func (m *Manager) loadConfigRaw(teamDir string) (string, error) {
+func (m *Manager) LoadConfigRawForTeam(teamDir string) (string, error) {
 	m.configMu.Lock()
 	defer m.configMu.Unlock()
+	return m.loadConfigRawLocked(teamDir)
+}
+
+func (m *Manager) loadConfigRawLocked(teamDir string) (string, error) {
 	tag := config.TeamTagForDir(teamDir)
 	key := "mcp_servers_" + tag
 	raw, err := m.keystore.Get(key)
@@ -125,12 +129,23 @@ func parseConfig(raw string) (*ServersFile, error) {
 }
 
 func (m *Manager) SaveConfigRaw(rawJSON string) error {
+	return m.SaveConfigRawForTeam(m.paths.TeamDir(), rawJSON)
+}
+
+func (m *Manager) SaveConfigRawForTeam(teamDir, rawJSON string) error {
 	if _, err := parseConfig(rawJSON); err != nil {
 		return err
 	}
-	tag := m.paths.TeamTag()
 	m.configMu.Lock()
 	defer m.configMu.Unlock()
+	if m.paths.TeamDir() != teamDir {
+		return mcpTeamChanged()
+	}
+	return m.saveConfigRawLocked(teamDir, rawJSON)
+}
+
+func (m *Manager) saveConfigRawLocked(teamDir, rawJSON string) error {
+	tag := config.TeamTagForDir(teamDir)
 	if err := m.keystore.Set("mcp_servers_"+tag, rawJSON); err != nil {
 		return err
 	}
@@ -163,7 +178,10 @@ func (m *Manager) CloseAll() {
 }
 
 func (m *Manager) LoadTools(ctx context.Context, forceReload bool) ([]BoundTool, error) {
-	teamDir := m.paths.TeamDir()
+	return m.LoadToolsForTeam(ctx, m.paths.TeamDir(), forceReload)
+}
+
+func (m *Manager) LoadToolsForTeam(ctx context.Context, teamDir string, forceReload bool) ([]BoundTool, error) {
 	m.reloadMu.Lock()
 	defer m.reloadMu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -178,7 +196,7 @@ func (m *Manager) LoadTools(ctx context.Context, forceReload bool) ([]BoundTool,
 		}
 	}
 
-	raw, err := m.loadConfigRaw(teamDir)
+	raw, err := m.LoadConfigRawForTeam(teamDir)
 	if err != nil {
 		return nil, err
 	}
@@ -206,7 +224,7 @@ func (m *Manager) LoadTools(ctx context.Context, forceReload bool) ([]BoundTool,
 	}
 	slices.Sort(servers)
 	for _, serverName := range servers {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || teamDir != m.paths.TeamDir() {
 			break
 		}
 		bound, err := m.discoverServer(ctx, client, serverName, cfg.MCPServers[serverName], sessions)

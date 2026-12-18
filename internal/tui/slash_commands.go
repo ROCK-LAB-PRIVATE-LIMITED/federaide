@@ -481,7 +481,7 @@ func (m *Model) handleSlashCommand(cmdLine string) (tea.Cmd, bool) {
 
 func (m *Model) handleMCPCmd(args []string) tea.Cmd {
 	if len(args) == 0 {
-		return m.openMCPPanel()
+		return m.openMCPPanel(false)
 	}
 	if args[0] == "list" {
 		tools := m.orch.MCP.AllTools()
@@ -499,6 +499,8 @@ func (m *Model) handleMCPCmd(args []string) tea.Cmd {
 	}
 
 	switch args[0] {
+	case "setup":
+		return m.openMCPPanel(true)
 	case "reload":
 		return func() tea.Msg {
 			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)

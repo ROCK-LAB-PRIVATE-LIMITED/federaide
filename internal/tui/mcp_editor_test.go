@@ -88,3 +88,31 @@ func TestIPhoneToolReportsStayAheadOfTheCurrentReply(t *testing.T) {
 		}
 	}
 }
+
+func TestMCPSetupValidatesLocallyAndReturnsToUntouchedEditor(t *testing.T) {
+	const raw = `{"mcpServers":{"existing":{"command":"keep"}}}`
+	editor := &ideScreen{ctx: context.Background()}
+	panel := &mcpPanel{editor: editor, results: viewport.New(80, 10)}
+	m := &Model{mcpPanel: panel, width: 80, height: 16, sty: LoadTheme("kitt")}
+	m.finishMCPLoad(mcpPanelLoadedMsg{panel: panel, raw: raw})
+	report := panel.report
+	m.handleMCPPanelKey(tea.KeyMsg{Type: tea.KeyCtrlN})
+	if panel.editor == editor || panel.setup == nil {
+		t.Fatal("setup did not create its own editor")
+	}
+	m.finishIDEClipboard(ideClipboardMsg{screen: panel.editor, paste: true, text: `{"new":{"url":"https://example.test"}}`})
+	if cmd := m.handleMCPPanelKey(tea.KeyMsg{Type: tea.KeyCtrlS}); cmd != nil || panel.setup.candidate == "" {
+		t.Fatal("local validation did not make a review without running a command")
+	}
+	if strings.Contains(panel.setup.candidate, "existing") {
+		t.Fatal("review included an unrelated server")
+	}
+	m.handleMCPPanelKey(tea.KeyMsg{Type: tea.KeyCtrlE})
+	if panel.setup.candidate != "" || !strings.Contains(panel.editor.buffer.fileText(), "example.test") {
+		t.Fatal("did not reopen the draft for local edits")
+	}
+	m.handleMCPPanelKey(tea.KeyMsg{Type: tea.KeyEsc})
+	if panel.setup != nil || panel.editor != editor || panel.editor.buffer.fileText() != raw || panel.report != report {
+		t.Fatal("leaving setup changed the original editor or tool list")
+	}
+}

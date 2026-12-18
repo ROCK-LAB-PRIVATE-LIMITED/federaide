@@ -18,6 +18,8 @@ type mcpPanel struct {
 	editor        *ideScreen
 	results       viewport.Model
 	team          string
+	teamDir       string
+	setup         *mcpSetup
 	savedRevision uint64
 	status        string
 	report        string
@@ -28,11 +30,13 @@ type mcpPanel struct {
 }
 
 type mcpPanelLoadedMsg struct {
-	panel *mcpPanel
-	raw   string
-	team  string
-	tools []mcp.BoundTool
-	err   error
+	panel   *mcpPanel
+	raw     string
+	team    string
+	teamDir string
+	setup   bool
+	tools   []mcp.BoundTool
+	err     error
 }
 
 type mcpPanelDoneMsg struct {
@@ -63,15 +67,15 @@ func (m *Model) loadMCPAfterUnlock() tea.Cmd {
 	})
 }
 
-func (m *Model) openMCPPanel() tea.Cmd {
+func (m *Model) openMCPPanel(setup bool) tea.Cmd {
 	panel := &mcpPanel{editor: &ideScreen{ctx: context.Background()}, results: viewport.New(0, 0), status: uiText("loading_configuration")}
 	m.mcpPanel = panel
 	m.overlay = overlayMCP
 	m.resizeMCPPanel(m.width, m.height)
-	paths, manager := m.orch.Paths, m.orch.MCP
+	paths, manager := m.orch.Paths.Snapshot(), m.orch.MCP
 	return func() tea.Msg {
-		raw, err := manager.LoadConfigRaw()
-		return mcpPanelLoadedMsg{panel: panel, raw: raw, tools: manager.AllTools(), err: err, team: paths.TeamName()}
+		raw, err := manager.LoadConfigRawForTeam(paths.TeamDir())
+		return mcpPanelLoadedMsg{panel: panel, raw: raw, tools: manager.AllTools(), err: err, team: paths.TeamName(), teamDir: paths.TeamDir(), setup: setup}
 	}
 }
 
@@ -80,7 +84,7 @@ func (m *Model) finishMCPLoad(msg mcpPanelLoadedMsg) {
 	if panel != msg.panel {
 		return
 	}
-	panel.team = msg.team
+	panel.team, panel.teamDir = msg.team, msg.teamDir
 	panel.report = mcpToolReport(msg.tools)
 	panel.updateResults()
 	if msg.err != nil {
@@ -97,6 +101,9 @@ func (m *Model) finishMCPLoad(msg mcpPanelLoadedMsg) {
 
 	panel.loaded = true
 	panel.status = ""
+	if msg.setup {
+		m.beginMCPSetup()
+	}
 }
 
 func (m *Model) resizeMCPPanel(w, h int) {
@@ -108,11 +115,20 @@ func (m *Model) resizeMCPPanel(w, h int) {
 }
 
 func (p *mcpPanel) updateResults() {
-	p.results.SetContent(ansi.Hardwrap(p.report, max(1, p.results.Width), true))
+	report := p.report
+	if p.setup != nil && p.setup.candidate != "" {
+		report = p.setup.candidate
+	}
+	p.results.SetContent(ansi.Hardwrap(report, max(1, p.results.Width), true))
 }
 
 func (m *Model) handleMCPPanelKey(msg tea.KeyMsg) tea.Cmd {
 	panel := m.mcpPanel
+	if panel.setup != nil {
+		if cmd, handled := m.handleMCPSetupKey(msg); handled {
+			return cmd
+		}
+	}
 	switch msg.String() {
 	case "esc":
 		if panel.cancel != nil {
@@ -129,6 +145,10 @@ func (m *Model) handleMCPPanelKey(msg tea.KeyMsg) tea.Cmd {
 		m.syncLayout()
 		return nil
 
+	case "ctrl+n":
+		m.beginMCPSetup()
+		return nil
+
 	case "ctrl+t":
 		panel.confirmClose = false
 		panel.showTools = !panel.showTools
@@ -143,7 +163,7 @@ func (m *Model) handleMCPPanelKey(msg tea.KeyMsg) tea.Cmd {
 	}
 
 	panel.confirmClose = false
-	if panel.showTools {
+	if panel.showTools || (panel.setup != nil && panel.setup.candidate != "") {
 		var cmd tea.Cmd
 		panel.results, cmd = panel.results.Update(msg)
 		return cmd
@@ -199,7 +219,7 @@ func (m *Model) mcpEditorSize() (width, rows int) {
 
 func (m *Model) handleMCPMouse(msg tea.MouseMsg) tea.Cmd {
 	panel := m.mcpPanel
-	if panel.showTools {
+	if panel.showTools || (panel.setup != nil && panel.setup.candidate != "") {
 		var cmd tea.Cmd
 		panel.results, cmd = panel.results.Update(msg)
 		return cmd
@@ -245,14 +265,13 @@ func (m *Model) saveMCPPanel(refresh bool) tea.Cmd {
 			result.err = ctx.Err()
 			return result
 		}
-		if err := orch.MCP.SaveConfigRaw(raw); err != nil {
+		if err := orch.MCP.SaveConfigRawForTeam(panel.teamDir, raw); err != nil {
 			result.err = err
 			return result
 		}
 		result.saved = true
 		if refresh {
-			result.err = orch.InitMCP(ctx, true)
-			result.tools = orch.MCP.AllTools()
+			result.tools, result.err = orch.MCP.LoadToolsForTeam(ctx, panel.teamDir, true)
 		}
 		return result
 	}
@@ -287,6 +306,9 @@ func (m *Model) finishMCPSave(msg mcpPanelDoneMsg) {
 
 func (m *Model) renderMCPPanel(w int) string {
 	panel := m.mcpPanel
+	if panel.setup != nil {
+		return m.renderMCPSetup(w)
+	}
 	tab := "JSON"
 	var body string
 	if panel.showTools {
@@ -309,7 +331,7 @@ func (m *Model) renderMCPPanel(w int) string {
 	return strings.Join([]string{
 		m.rollLine("mcp.title", oneLine(cleanMCPText(title)), w, false), "", body,
 		m.rollLine("mcp.status", oneLine(cleanMCPText(status)), w, false),
-		uiText("mcp_tab_keys"),
+		uiText("mcp_setup_panel_keys"),
 		uiText("mcp_save_keys"),
 	}, "\n")
 }
