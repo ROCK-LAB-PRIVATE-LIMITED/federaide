@@ -1,0 +1,513 @@
+package contractor
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os/exec"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/rock-lab/fedlite/internal/i18n"
+)
+
+const outputLimit = 32 << 10
+
+//go:embed claude_sdk.mjs
+var claudeSDKBridge string
+
+type Owner struct{ Team, Chat, Agent, Worker string }
+
+type Request struct {
+	ID     string `json:"id"`
+	Kind   string `json:"kind"`
+	Prompt string `json:"prompt"`
+	Secret bool   `json:"secret,omitempty"`
+}
+
+type Snapshot struct {
+	ID         string   `json:"job_id"`
+	State      string   `json:"state"`
+	Output     string   `json:"output,omitempty"`
+	Diagnostic string   `json:"diagnostic,omitempty"`
+	Request    *Request `json:"request,omitempty"`
+}
+
+type Event struct {
+	ID    string
+	State string
+}
+
+type tail struct{ bytes.Buffer }
+
+func (t *tail) Write(p []byte) (int, error) {
+	if len(p) >= outputLimit {
+		t.Reset()
+		_, _ = t.Buffer.Write(p[len(p)-outputLimit:])
+		return len(p), nil
+	}
+	t.Next(max(0, t.Len()+len(p)-outputLimit))
+	return t.Buffer.Write(p)
+}
+
+type Job struct {
+	secrets            []string
+	ID                 string
+	owner              Owner
+	profile            Profile
+	folder             string
+	background         bool
+	cancel             context.CancelFunc
+	done               chan struct{}
+	signals            chan struct{}
+	mu                 sync.Mutex
+	state              string
+	output, diagnostic tail
+	request            *Request
+	seenRequests       map[string]bool
+	answer             chan reply
+}
+type reply struct {
+	ID      string `json:"id"`
+	Type    string `json:"type"`
+	Input   string `json:"input,omitempty"`
+	Approve bool   `json:"approve"`
+}
+
+type Manager struct {
+	mu   sync.Mutex
+	jobs map[string]*Job
+	next atomic.Uint64
+}
+
+func (m *Manager) Start(ctx context.Context, p Profile, owner Owner, folder, prompt string, background bool, notify func(Event)) (*Job, error) {
+	if err := p.Validate(); err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if len(prompt) == 0 || len(prompt) > 65536 {
+		return nil, errors.New(i18n.T("contractor_error_invalid_task_length", "invalid task length"))
+	}
+	lifetime := p.TimeoutSeconds
+	if lifetime == 0 {
+		lifetime = 600
+	}
+	run, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Duration(lifetime)*time.Second)
+	j := &Job{ID: "contractor-" + strconv.FormatUint(m.next.Add(1), 10), owner: owner, profile: p, folder: folder,
+		background: background, cancel: cancel, done: make(chan struct{}), signals: make(chan struct{}, 1), state: "running",
+		answer: make(chan reply, 1), seenRequests: make(map[string]bool)}
+	if err := m.launch(ctx, run, j, prompt, notify); err != nil {
+		cancel()
+		return nil, err
+	}
+	return j, nil
+}
+
+func (m *Manager) launch(startContext, ctx context.Context, j *Job, prompt string, notify func(Event)) error {
+	p := j.profile
+	args := make([]string, 0, len(p.Arguments))
+	inArg := false
+	for _, arg := range p.Arguments {
+		if arg == "{prompt}" {
+			arg, inArg = prompt, true
+		}
+		args = append(args, arg)
+	}
+	if p.Format == "claude-sdk" {
+		args = append([]string{"--input-type=module", "-e", claudeSDKBridge, "--"}, args...)
+	}
+	if (p.Format == "protocol" || p.Format == "claude-sdk" || p.Format == "codex-app-server") && inArg {
+		return errors.New(i18n.T("contractor_error_protocol_profiles_send_the_task_over_stdin", "protocol profiles send the task over stdin"))
+	}
+	cmd := exec.CommandContext(ctx, p.Executable, args...)
+	cmd.Dir = j.folder
+	cmd.WaitDelay = 2 * time.Second
+	configureProcess(cmd)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	cmd.Stderr = writerFunc(func(p []byte) (int, error) { j.mu.Lock(); defer j.mu.Unlock(); return j.diagnostic.Write(p) })
+	var stdin io.WriteCloser
+	if p.Format == "protocol" || p.Format == "claude-sdk" || p.Format == "codex-app-server" {
+		stdin, err = cmd.StdinPipe()
+		if err != nil {
+			_ = stdout.Close()
+			return err
+		}
+	} else if !inArg {
+		cmd.Stdin = strings.NewReader(prompt)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.jobs) >= 64 {
+		var oldest uint64 = ^uint64(0)
+		var expired string
+		for id, candidate := range m.jobs {
+			select {
+			case <-candidate.done:
+				n, _ := strconv.ParseUint(strings.TrimPrefix(id, "contractor-"), 10, 64)
+				if n < oldest {
+					oldest, expired = n, id
+				}
+			default:
+			}
+		}
+		if expired == "" {
+			return errors.New(i18n.T("contractor_error_too_many_running_contractors", "too many running contractors"))
+		}
+		delete(m.jobs, expired)
+	}
+	if err := startContext.Err(); err != nil {
+		_ = stdout.Close()
+		if stdin != nil {
+			_ = stdin.Close()
+		}
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	if m.jobs == nil {
+		m.jobs = make(map[string]*Job)
+	}
+	m.jobs[j.ID] = j
+	if notify != nil {
+		notify(Event{j.ID, "started"})
+	}
+	if p.Format == "protocol" || p.Format == "claude-sdk" {
+		go j.send(ctx, stdin, prompt)
+	}
+	go func() {
+		defer j.cancel()
+		var readErr error
+		server := p.Format == "codex-app-server"
+		if server {
+			readErr = j.codexServer(ctx, stdin, stdout, prompt, notify)
+			_ = stdin.Close()
+		} else {
+			readErr = j.read(stdout, notify)
+		}
+		if readErr != nil || server {
+			_ = cmd.Cancel()
+		}
+		exitErr := cmd.Wait()
+		var status *exec.ExitError
+		blocked := !server && p.PermissionExitCode > 0 && errors.As(exitErr, &status) && status.ExitCode() == p.PermissionExitCode
+		j.mu.Lock()
+		switch {
+		case errors.Is(ctx.Err(), context.DeadlineExceeded):
+			j.state = "timed_out"
+		case ctx.Err() != nil:
+			j.state = "cancelled"
+		case blocked || errors.Is(readErr, errPermissionUnavailable):
+			j.state = "permission_unavailable"
+			_, _ = j.diagnostic.Write([]byte(i18n.T("contractor_permission_unavailable", "Permission required and could not be surfaced.")))
+		case readErr != nil:
+			j.state = "failed"
+			_, _ = j.diagnostic.Write([]byte(readErr.Error()))
+		case j.request != nil:
+			j.state = "permission_unavailable"
+		case j.state == "permission_unavailable" || j.state == "failed":
+		case exitErr != nil && !server:
+			j.state = "failed"
+			_, _ = j.diagnostic.Write([]byte("\n" + exitErr.Error()))
+		case (p.Format == "protocol" || p.Format == "claude-sdk" || server || p.Format == "claude" || p.Format == "codex" || p.Format == "json") && j.state != "result":
+			j.state = "failed"
+			_, _ = j.diagnostic.Write([]byte("\nNo complete structured result."))
+		default:
+			j.state = "completed"
+		}
+		state := j.state
+		j.request = nil
+		close(j.done)
+		j.mu.Unlock()
+		if notify != nil {
+			notify(Event{j.ID, state})
+		}
+	}()
+	return nil
+}
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+func (j *Job) send(ctx context.Context, w io.WriteCloser, prompt string) {
+	defer w.Close()
+	enc := json.NewEncoder(w)
+	if enc.Encode(map[string]string{"type": "task", "prompt": prompt}) != nil {
+		j.cancel()
+		return
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-j.done:
+			return
+		case r := <-j.answer:
+			if enc.Encode(r) != nil {
+				j.cancel()
+				return
+			}
+		}
+	}
+}
+
+func (j *Job) read(r io.Reader, notify func(Event)) error {
+	if j.profile.Format == "text" {
+		_, err := io.Copy(writerFunc(func(p []byte) (int, error) {
+			j.mu.Lock()
+			defer j.mu.Unlock()
+			return j.output.Write(p)
+		}), r)
+		return err
+	}
+	if j.profile.Format == "json" || j.profile.Format == "claude" {
+		data, err := io.ReadAll(io.LimitReader(r, 2<<20+1))
+		if err != nil {
+			return err
+		}
+		if len(data) > 2<<20 {
+			return errors.New(i18n.T("contractor_error_structured_contractor_result_exceeds_the_output_limit", "structured contractor result exceeds the output limit"))
+		}
+		return j.accept(data, notify)
+	}
+	scan := bufio.NewScanner(r)
+	scan.Buffer(make([]byte, 4096), 2<<20)
+	for scan.Scan() {
+		if len(bytes.TrimSpace(scan.Bytes())) == 0 {
+			continue
+		}
+		if err := j.accept(scan.Bytes(), notify); err != nil {
+			return err
+		}
+	}
+	return scan.Err()
+}
+
+func (j *Job) accept(raw []byte, notify func(Event)) error {
+	var msg struct {
+		Type              string                      `json:"type"`
+		Subtype           string                      `json:"subtype"`
+		Text              string                      `json:"text"`
+		Result            json.RawMessage             `json:"result"`
+		Structured        json.RawMessage             `json:"structured_output"`
+		PermissionDenials []json.RawMessage           `json:"permission_denials"`
+		IsError           bool                        `json:"is_error"`
+		Item              struct{ Type, Text string } `json:"item"`
+		Request
+	}
+	if !json.Valid(raw) {
+		return errors.New(i18n.T("contractor_error_invalid_structured_contractor_output", "invalid structured contractor output"))
+	}
+	if j.profile.Format == "json" {
+		j.setResult(string(raw), "result")
+		return nil
+	}
+	if err := json.Unmarshal(raw, &msg); err != nil {
+		return err
+	}
+	switch j.profile.Format {
+	case "codex":
+		if msg.Type == "item.completed" && msg.Item.Type == "agent_message" {
+			j.setResult(msg.Item.Text, "running")
+		}
+		if msg.Type == "turn.completed" {
+			j.setResult("", "result")
+		}
+		if msg.Type == "turn.failed" || msg.Type == "error" {
+			j.setResult("", "failed")
+		}
+	case "claude":
+		if msg.Type != "result" {
+			return errors.New(i18n.T("contractor_error_claude_output_is_missing_its_result_event", "Claude output is missing its result event"))
+		}
+		switch {
+		case len(msg.PermissionDenials) != 0:
+			j.setResult("", "permission_unavailable")
+		case msg.IsError || msg.Subtype != "success":
+			j.setResult("", "failed")
+		default:
+			body := msg.Structured
+			if len(body) == 0 || string(body) == "null" {
+				body = msg.Result
+			}
+			text := string(body)
+			_ = json.Unmarshal(body, &text)
+			j.setResult(text, "result")
+		}
+	case "protocol", "claude-sdk":
+		switch msg.Type {
+		case "progress":
+			return nil
+		case "result":
+			j.setResult(msg.Text, "result")
+		case "error":
+			j.setResult(msg.Text, "failed")
+		case "permission_unavailable":
+			j.setResult(msg.Text, "permission_unavailable")
+		case "request":
+			return j.publishRequest(msg.Request, notify)
+		default:
+			return fmt.Errorf("unknown contractor event %q", msg.Type)
+		}
+	}
+	return nil
+}
+
+func (j *Job) publishRequest(req Request, notify func(Event)) error {
+	if req.ID == "" || len(req.ID) > 128 || (req.Kind != "input" && req.Kind != "approval") {
+		return errors.New(i18n.T("contractor_error_invalid_contractor_request", "invalid contractor request"))
+	}
+	if len(req.Prompt) > 4096 || (req.Kind == "approval" && strings.TrimSpace(req.Prompt) == "") {
+		return errPermissionUnavailable
+	}
+	j.mu.Lock()
+	if j.request != nil || j.seenRequests[req.ID] || len(j.seenRequests) >= 1000 || j.state != "running" {
+		j.mu.Unlock()
+		return errors.New(i18n.T("contractor_error_unexpected_contractor_request", "unexpected contractor request"))
+	}
+	j.request = &req
+	j.seenRequests[req.ID] = true
+	j.mu.Unlock()
+	j.signal()
+	if notify != nil {
+		notify(Event{j.ID, "waiting"})
+	}
+	return nil
+}
+
+func (j *Job) setResult(text, state string) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.state == "failed" || j.state == "permission_unavailable" {
+		return
+	}
+	if text != "" {
+		j.output.Reset()
+		_, _ = j.output.Write([]byte(text))
+	}
+	j.state = state
+}
+
+func (j *Job) signal() {
+	select {
+	case j.signals <- struct{}{}:
+	default:
+	}
+}
+
+func (m *Manager) Find(id string, owner Owner, profile Profile) *Job {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	j := m.jobs[id]
+	if j == nil || !j.owns(owner) || j.profile.Fingerprint("") != profile.Fingerprint("") {
+		return nil
+	}
+	return j
+}
+
+func (j *Job) owns(caller Owner) bool {
+	if caller == j.owner {
+		return true
+	}
+	owner := j.owner
+	owner.Worker = ""
+	return j.background && caller == owner
+}
+
+func (j *Job) Snapshot() Snapshot {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	state := j.state
+	if state == "result" {
+		state = "running"
+	}
+	if j.request != nil {
+		state = "waiting"
+	}
+	snapshot := Snapshot{j.ID, state, j.output.String(), j.diagnostic.String(), j.request}
+	if j.request != nil {
+		req := *j.request
+		req.Prompt = j.redact(req.Prompt)
+		snapshot.Request = &req
+	}
+	snapshot.Output, snapshot.Diagnostic = j.redact(snapshot.Output), j.redact(snapshot.Diagnostic)
+	return snapshot
+}
+
+func (j *Job) Wait(ctx context.Context, wait time.Duration) Snapshot {
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	for {
+		snap := j.Snapshot()
+		if snap.State != "running" {
+			return snap
+		}
+		select {
+		case <-j.done:
+			return j.Snapshot()
+		case <-j.signals:
+		case <-timer.C:
+			return j.Snapshot()
+		case <-ctx.Done():
+			return j.Snapshot()
+		}
+	}
+}
+
+func (j *Job) Reply(id, input string, approve, fromUser bool) error {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	req := j.request
+	if req == nil || req.ID != id {
+		return errors.New(i18n.T("contractor_error_contractor_request_is_no_longer_pending", "contractor request is no longer pending"))
+	}
+	if len(input) > 8192 || (!fromUser && (req.Kind == "approval" || req.Secret)) {
+		return errors.New(i18n.T("contractor_error_this_contractor_request_requires_a_user_response", "this contractor request requires a user response"))
+	}
+	if req.Secret && input != "" {
+		j.secrets = append(j.secrets, input)
+	}
+	j.answer <- reply{ID: id, Type: "reply", Input: input, Approve: approve}
+	j.request = nil
+	return nil
+}
+
+func (j *Job) redact(text string) string {
+	for _, secret := range j.secrets {
+		text = strings.ReplaceAll(text, secret, "[redacted]")
+	}
+	return text
+}
+
+func (j *Job) Stop()                 { j.cancel() }
+func (j *Job) Done() <-chan struct{} { return j.done }
+
+func (m *Manager) Close(match func(Owner, bool) bool) {
+	m.mu.Lock()
+	var closing []*Job
+	for id, j := range m.jobs {
+		if match(j.owner, j.background) {
+			delete(m.jobs, id)
+			closing = append(closing, j)
+			j.Stop()
+		}
+	}
+	m.mu.Unlock()
+	for _, j := range closing {
+		<-j.Done()
+	}
+}

@@ -36,6 +36,7 @@ import (
 	"github.com/rock-lab/fedlite/internal/affect"
 	"github.com/rock-lab/fedlite/internal/compress"
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/contractor"
 	"github.com/rock-lab/fedlite/internal/debuglog"
 	"github.com/rock-lab/fedlite/internal/gitrepo"
 	"github.com/rock-lab/fedlite/internal/i18n"
@@ -305,6 +306,7 @@ func (o *Orchestrator) AbortIfActive() bool {
 }
 
 func (o *Orchestrator) abort(switchingChat, stopBackgroundJobs bool) {
+	scope := o.Sessions.Scope()
 	o.turnLock.Lock()
 	if switchingChat {
 		o.Sessions.Invalidate()
@@ -331,6 +333,7 @@ func (o *Orchestrator) abort(switchingChat, stopBackgroundJobs bool) {
 	o.isCompressing = false
 	o.turnLock.Unlock()
 
+	react.CloseContractors(scope.TeamDir(), scope.CurrentSessionID(), stopBackgroundJobs)
 	if stopBackgroundJobs {
 		tools.CloseAllTerminalSessions()
 	} else {
@@ -835,7 +838,12 @@ func (o *Orchestrator) runAgentTask(ctx context.Context, sm *session.SessionMana
 		logTo(hooks, agent.Name, m)
 	})
 
-	runtime := react.TerminalRuntime{Mode: o.Mode, Notify: func(event tools.BackgroundJobEvent) { o.enqueueJobFollowUp(sm, agent.Name, jobEpoch, event) }}
+	runtime := react.TerminalRuntime{Mode: o.Mode, Notify: func(event tools.BackgroundJobEvent) { o.enqueueJobFollowUp(sm, agent.Name, jobEpoch, event) },
+		ContractorNotify: func(tool string, event contractor.Event) {
+			if event.State != "started" && o.enqueueToolFollowUp(sm, agent.Name, jobEpoch, contractorFollowUp(tool, event)) {
+				go o.dispatchJobFollowUps()
+			}
+		}}
 	res, err := o.Runner.ForSession(sm).WithTerminalRuntime(runtime).RunWithToolInput(o.videoContext(ctx, agent.Name), agent, mode, "", incoming, o.toolInput(ctx, batchID, agent.Name, hooks))
 	if err != nil {
 		o.turnLock.Lock()

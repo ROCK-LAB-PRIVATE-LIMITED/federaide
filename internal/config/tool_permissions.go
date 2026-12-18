@@ -3,6 +3,8 @@ package config
 import (
 	"slices"
 	"strings"
+
+	"github.com/rock-lab/fedlite/internal/contractor"
 )
 
 const MCPToolPrefix = "mcp_"
@@ -23,6 +25,9 @@ func (a AgentConfig) ConfiguredToolPermission(name string) ToolPermission {
 		return ToolSafe
 	}
 	if strings.HasPrefix(name, MCPToolPrefix) && !slices.Contains(a.AllowedMCPTools, name) {
+		return ToolDisabled
+	}
+	if strings.HasPrefix(name, contractor.Prefix) {
 		return ToolDisabled
 	}
 	return ToolDefault

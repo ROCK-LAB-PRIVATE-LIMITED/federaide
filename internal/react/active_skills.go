@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/rock-lab/fedlite/internal/activeskill"
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/contractor"
 	"github.com/rock-lab/fedlite/internal/i18n"
 	"github.com/rock-lab/fedlite/internal/llm"
 )
@@ -149,6 +151,9 @@ func registerActiveSkills(library activeskill.Library, agent config.AgentConfig,
 		return
 	}
 	for _, m := range library.List() {
+		if strings.HasPrefix(m.Name, contractor.Prefix) {
+			continue
+		}
 		name := m.Name
 		if _, exists := reg.entries[name]; exists || name == prepareActiveSkillTool || name == finalizeActiveSkillTool ||
 			name == manageActiveSkillTool || name == fixActiveSkillTool {

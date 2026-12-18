@@ -8,9 +8,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/rock-lab/fedlite/internal/contractor"
 )
 
 var ErrInvalidDispatchIdentity = errors.New("invalid dispatch peer identity")
+var ErrInvalidContractorDispatch = errors.New("invalid contractor dispatch profile")
 
 type BackgroundStatePermissions struct {
 	Memory bool `json:"memory,omitempty"`
@@ -18,8 +21,9 @@ type BackgroundStatePermissions struct {
 }
 
 type IncomingDispatchPolicy struct {
-	Tools []string                   `json:"tools,omitempty"`
-	State BackgroundStatePermissions `json:"state,omitzero"`
+	Tools       []string                   `json:"tools,omitempty"`
+	Contractors map[string]string          `json:"contractors,omitempty"`
+	State       BackgroundStatePermissions `json:"state,omitzero"`
 }
 
 func incomingDispatchKey(teamDir, peer string) string {
@@ -66,6 +70,25 @@ func (k *Keystore) SaveIncomingDispatchPolicy(teamDir, peer, password string, po
 	tools := slices.DeleteFunc(slices.Clone(policy.Tools), func(name string) bool { return strings.TrimSpace(name) == "" })
 	slices.Sort(tools)
 	policy.Tools = slices.Compact(tools)
+	// Bind each approved contractor to the configured profile and fixed folder.
+	policy.Contractors = nil
+	for _, name := range policy.Tools {
+		if !strings.HasPrefix(name, contractor.Prefix) {
+			continue
+		}
+		p, ok := Contractor(name)
+		if !ok || p.Folder == "" {
+			return ErrInvalidContractorDispatch
+		}
+		folder, err := contractor.ResolveFolder(p.Folder, "")
+		if err != nil {
+			return ErrInvalidContractorDispatch
+		}
+		if policy.Contractors == nil {
+			policy.Contractors = make(map[string]string)
+		}
+		policy.Contractors[name] = p.Fingerprint(folder)
+	}
 	key := incomingDispatchKey(teamDir, peer)
 	clear(entries[key])
 	if len(policy.Tools) == 0 && policy.State == (BackgroundStatePermissions{}) {

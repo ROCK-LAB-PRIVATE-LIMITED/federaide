@@ -30,6 +30,8 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+
+	"github.com/rock-lab/fedlite/internal/contractor"
 )
 
 const (
@@ -75,24 +77,25 @@ type SpeechEndpoint struct {
 }
 
 type GlobalSettings struct {
-	STTEndpoint         *SpeechEndpoint    `json:"stt_endpoint,omitempty"`
-	FedVoiceEnabled     bool               `json:"fedvoice_enabled,omitempty"`
-	FedVoiceGuidance    bool               `json:"fedvoice_guidance,omitempty"`
-	FedVoiceServer      string             `json:"fedvoice_server,omitempty"`
-	FedVoiceAccount     string             `json:"fedvoice_account,omitempty"`
-	FedVoiceCertificate string             `json:"fedvoice_certificate,omitempty"`
-	FedVoiceSTTModel    string             `json:"fedvoice_stt_model,omitempty"`
-	FedVoiceSTTEnabled  bool               `json:"fedvoice_stt_enabled,omitempty"`
-	VoiceSTTProvider    string             `json:"voice_stt_provider,omitempty"`
-	VideoFrames         int                `json:"video_frames,omitempty"`
-	ElevenLabsSTTModel  string             `json:"elevenlabs_stt_model,omitempty"`
-	FedVoiceHotword     bool               `json:"fedvoice_hotword,omitempty"`
-	FedVoiceMicDevice   string             `json:"fedvoice_mic_device,omitempty"`
-	FedVoiceSend        bool               `json:"fedvoice_send_on_release,omitempty"`
-	FedVoiceTriggers    map[string]string  `json:"fedvoice_triggers,omitempty"`
-	FedVoiceVAD         map[string]float64 `json:"fedvoice_vad,omitempty"`
-	UILanguage          string             `json:"ui_language,omitempty"`
-	Animation           AnimationSettings  `json:"animation"`
+	Contractors         []contractor.Profile `json:"contractors,omitempty"`
+	STTEndpoint         *SpeechEndpoint      `json:"stt_endpoint,omitempty"`
+	FedVoiceEnabled     bool                 `json:"fedvoice_enabled,omitempty"`
+	FedVoiceGuidance    bool                 `json:"fedvoice_guidance,omitempty"`
+	FedVoiceServer      string               `json:"fedvoice_server,omitempty"`
+	FedVoiceAccount     string               `json:"fedvoice_account,omitempty"`
+	FedVoiceCertificate string               `json:"fedvoice_certificate,omitempty"`
+	FedVoiceSTTModel    string               `json:"fedvoice_stt_model,omitempty"`
+	FedVoiceSTTEnabled  bool                 `json:"fedvoice_stt_enabled,omitempty"`
+	VoiceSTTProvider    string               `json:"voice_stt_provider,omitempty"`
+	VideoFrames         int                  `json:"video_frames,omitempty"`
+	ElevenLabsSTTModel  string               `json:"elevenlabs_stt_model,omitempty"`
+	FedVoiceHotword     bool                 `json:"fedvoice_hotword,omitempty"`
+	FedVoiceMicDevice   string               `json:"fedvoice_mic_device,omitempty"`
+	FedVoiceSend        bool                 `json:"fedvoice_send_on_release,omitempty"`
+	FedVoiceTriggers    map[string]string    `json:"fedvoice_triggers,omitempty"`
+	FedVoiceVAD         map[string]float64   `json:"fedvoice_vad,omitempty"`
+	UILanguage          string               `json:"ui_language,omitempty"`
+	Animation           AnimationSettings    `json:"animation"`
 
 	ActiveTeamDir              string      `json:"active_team_dir"`
 	RegisteredTeams            []TeamEntry `json:"registered_teams"`

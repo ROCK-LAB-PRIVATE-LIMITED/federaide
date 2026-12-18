@@ -8,6 +8,7 @@ import (
 
 	"github.com/rock-lab/fedlite/internal/affect"
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/contractor"
 	"github.com/rock-lab/fedlite/internal/debuglog"
 	"github.com/rock-lab/fedlite/internal/i18n"
 	"github.com/rock-lab/fedlite/internal/react"
@@ -93,9 +94,34 @@ func (o *Orchestrator) runBackgroundChat(ctx context.Context, previous <-chan st
 		state = policy.State
 	}
 	sm := session.NewBackgroundSession(paths, o.DB, o.Agents, o.Memory, state).Scope()
+	defer react.CloseContractors(paths.TeamDir(), sm.CurrentSessionID(), true)
 
 	var lock sync.Mutex
-	var queued []string
+	var queued, callbacks []string
+	jobs := make(map[string]bool)
+	wake := make(chan struct{}, 1)
+	signal := func() {
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
+	}
+	notify := func(tool string, event contractor.Event) {
+		lock.Lock()
+		defer lock.Unlock()
+		if event.State == "started" {
+			jobs[event.ID] = true
+			return
+		}
+		if !jobs[event.ID] || ctx.Err() != nil {
+			return
+		}
+		if event.State != "waiting" {
+			delete(jobs, event.ID)
+		}
+		callbacks = append(callbacks, contractorFollowUp(tool, event))
+		signal()
+	}
 	accepting := previous == nil
 	send := func(text string) bool {
 		lock.Lock()
@@ -104,19 +130,47 @@ func (o *Orchestrator) runBackgroundChat(ctx context.Context, previous <-chan st
 			return false
 		}
 		queued = append(queued, text)
+		signal()
 		return true
 	}
-	take := func(finish bool) []string {
+	take := func() []string {
 		lock.Lock()
 		defer lock.Unlock()
 		messages := queued
 		queued = nil
-		if finish && len(messages) == 0 {
-			accepting = false
-		}
 		return messages
 	}
 
+	next := func(run context.Context) string {
+		for run.Err() == nil {
+			lock.Lock()
+			if len(queued) > 0 {
+				text := strings.Join(queued, "\n")
+				queued = nil
+				lock.Unlock()
+				return text
+			}
+			if len(callbacks) > 0 {
+				text := callbacks[0]
+				callbacks[0] = ""
+				callbacks = callbacks[1:]
+				lock.Unlock()
+				return text
+			}
+			if len(jobs) == 0 {
+				accepting = false
+				lock.Unlock()
+				return ""
+			}
+			lock.Unlock()
+			select {
+			case <-run.Done():
+				return ""
+			case <-wake:
+			}
+		}
+		return ""
+	}
 	hooks := o.Hooks
 	if observer != nil {
 		hooks = observer.OpenBackgroundChat(sm, title, prompt, agentName, previous != nil, send)
@@ -141,7 +195,7 @@ func (o *Orchestrator) runBackgroundChat(ctx context.Context, previous <-chan st
 			observer.StartBackgroundChat(sm)
 		}
 	}
-	runner := react.NewRunner(paths, o.DB, o.Keystore, o.LLMClient, o.Pacer, o.MCP, o.Memory, sm, o.Agents, hooks)
+	runner := react.NewRunner(paths, o.DB, o.Keystore, o.LLMClient, o.Pacer, o.MCP, o.Memory, sm, o.Agents, hooks).WithTerminalRuntime(react.TerminalRuntime{ContractorNotify: notify})
 	if job != nil {
 		runner = runner.ForSchedule(*job)
 	} else {
@@ -164,13 +218,13 @@ func (o *Orchestrator) runBackgroundChat(ctx context.Context, previous <-chan st
 		defer stop()
 	}
 	sm.InitAgentSession(agent, o.Agents.AllAgents())
-	for text := prompt; text != "" && runCtx.Err() == nil; text = strings.Join(take(true), "\n") {
+	for text := prompt; text != "" && runCtx.Err() == nil; text = next(runCtx) {
 		sm.AppendTargetedUserMessage(agent.Name, text)
 		result, err := runner.RunWithToolInput(runCtx, agent, react.ModeSafe, "", text, func(before bool) []string {
 			if before {
 				return nil
 			}
-			return take(false)
+			return take()
 		})
 		if err != nil {
 			if ctx.Err() == nil {

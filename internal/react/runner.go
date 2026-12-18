@@ -960,6 +960,21 @@ func BuildToolRegistry(
 		})
 	}
 
+	for _, profile := range config.Contractors() {
+		name := profile.ToolName()
+		p := profile
+		permit := func(ctx context.Context) bool {
+			current, ok := config.Contractor(name)
+			live, _ := checkTerminal(name)
+			return ctx.Err() == nil && live && ok && current.Fingerprint("") == p.Fingerprint("")
+		}
+		registerTerminal(contractorDefinition(name, false), validateContractorArgs, contractorMutates, func(ctx context.Context, args map[string]any) string {
+			if terminalRuntime.AuthorizeTool != nil && contractorArg(args, "folder") != "" {
+				return i18n.T("contractor_fixed_folder", "This contractor uses the folder approved for the dispatch.")
+			}
+			return runContractor(ctx, p, owner, paths.WorkspaceDir(), ks, hooks, args, permit, terminalRuntime.ContractorNotify)
+		})
+	}
 	registerScheduleProposal(reg, hooks, mode, terminalRuntime.Mode, agent)
 	registerActiveSkills(library, agent, mode, hooks, reg, registerCandidate)
 	return reg

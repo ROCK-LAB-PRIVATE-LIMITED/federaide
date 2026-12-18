@@ -3,11 +3,13 @@ package tui
 import (
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/rock-lab/fedlite/internal/activeskill"
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/contractor"
 	"github.com/rock-lab/fedlite/internal/mesh"
 	"github.com/rock-lab/fedlite/internal/react"
 )
@@ -66,6 +68,12 @@ func (m *Model) loadDispatchPolicy(p *dispatchPolicyPanel, password string, unlo
 func (m *Model) dispatchToolNames(team string, saved []string) []string {
 	names := append(slices.Clone(saved), react.AdditionalDispatchToolNames()...)
 	for _, tool := range m.manageableTools() {
+		if strings.HasPrefix(tool.id, contractor.Prefix) {
+			profile, ok := config.Contractor(tool.id)
+			if !ok || profile.Folder == "" {
+				continue
+			}
+		}
 		if tool.id != "" && tool.id != "background_terminal_job" && tool.id != "resume_background_terminal" {
 			names = append(names, tool.id)
 		}
@@ -100,6 +108,9 @@ func (m *Model) finishDispatchPolicy(result dispatchPolicyResult) tea.Cmd {
 	p.busy = false
 	if result.err != nil {
 		switch {
+		case errors.Is(result.err, config.ErrInvalidContractorDispatch):
+			p.err = uiText("contractor_dispatch_folder_invalid")
+			return p.input.Focus()
 		case errors.Is(result.err, config.ErrKeystoreLocked):
 			return p.promptPassword("unlock")
 		case errors.Is(result.err, config.ErrInvalidMasterPassword):

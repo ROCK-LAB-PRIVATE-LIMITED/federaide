@@ -11,6 +11,7 @@ import (
 
 	"github.com/rock-lab/fedlite/internal/compress"
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/contractor"
 	"github.com/rock-lab/fedlite/internal/i18n"
 	"github.com/rock-lab/fedlite/internal/llm"
 	"github.com/rock-lab/fedlite/internal/session"
@@ -232,7 +233,7 @@ func (parent *ToolRegistry) subagentTools() *ToolRegistry {
 			switch name {
 			case "read", "save_file", "edit_file", "renderpdf", "search_web", "fetch_url", "run_terminal_command", foregroundResumeTool, backgroundJobTool, backgroundResumeTool:
 			default:
-				if !strings.HasPrefix(name, config.MCPToolPrefix) {
+				if !strings.HasPrefix(name, config.MCPToolPrefix) && !strings.HasPrefix(name, contractor.Prefix) {
 					continue
 				}
 			}
@@ -247,6 +248,7 @@ func (parent *ToolRegistry) subagentTools() *ToolRegistry {
 func runSubagent(ctx context.Context, worker *subagentWorker, id, workspace string, agent config.AgentConfig, client *llm.Client, pacer *llm.Pacer, parent *ToolRegistry, hooks Hooks, log func(string)) subagentReport {
 	ctx = tools.WithTerminalOwner(ctx, worker.owner)
 	defer tools.CloseWorkerTerminals(worker.owner)
+	defer CloseContractorWorker(worker.owner)
 	secrets, err := parent.keystore.ManagedSecretFilter(parent.team)
 	fail := func(reason string) subagentReport { return subagentReport{WorkerID: id, Error: secrets.Redact(reason)} }
 	if err != nil {

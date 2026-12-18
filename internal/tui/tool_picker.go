@@ -40,6 +40,12 @@ var externalBuiltinTools = []manageableTool{
 
 func (m *Model) manageableTools() []manageableTool {
 	items := slices.Clone(externalBuiltinTools)
+	if profiles := config.Contractors(); len(profiles) != 0 {
+		items = append(items, manageableTool{label: uiText("contractors_heading"), heading: true})
+		for _, profile := range profiles {
+			items = append(items, manageableTool{id: profile.ToolName(), label: profile.Name})
+		}
+	}
 	if len(config.LoadGlobalSettings().SkillRepositories) > 0 {
 		items = append(items, manageableTool{
 			id: "searchcommonsweskills", label: uiText("common_swe_skills_label"), alwaysSafe: true,

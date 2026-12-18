@@ -72,7 +72,7 @@ func (m *Model) rollInterval() time.Duration {
 	if iphoneMode.Load() {
 		step = m.animation.IPhoneStepMS
 	}
-	return time.Duration(step) * time.Millisecond
+	return time.Duration(max(1, step)) * time.Millisecond
 }
 
 func (m *Model) rollRedrawInterval() time.Duration {

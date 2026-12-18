@@ -180,6 +180,9 @@ func (m *Model) handleSlashCommand(cmdLine string) (tea.Cmd, bool) {
 		return m.showToast(toastSuccess, uiText("deleted")+a.Name), false
 
 	case "/settings":
+		if len(args) > 0 && strings.EqualFold(args[0], "contractors") {
+			return m.handleContractorSettings(strings.TrimSpace(strings.TrimSpace(cmdLine[len(parts[0]):])[len(args[0]):])), false
+		}
 		if len(args) > 0 && strings.EqualFold(args[0], "language") {
 			if len(args) != 2 || !slices.Contains(uiLanguages, strings.ToLower(args[1])) {
 				return m.showToast(toastInfo, fmt.Sprintf(uiText("language_usage"), strings.Join(uiLanguages, ", "))), false

@@ -3,8 +3,10 @@ package react
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/contractor"
 	"github.com/rock-lab/fedlite/internal/i18n"
 	"github.com/rock-lab/fedlite/internal/llm"
 )
@@ -20,7 +22,17 @@ func (r *Runner) incomingDispatchToolNames() []string {
 	if err != nil || r.dispatchPeer == "" {
 		return nil
 	}
-	return policy.Tools
+	return slices.DeleteFunc(policy.Tools, func(name string) bool {
+		if !strings.HasPrefix(name, contractor.Prefix) {
+			return false
+		}
+		profile, ok := config.Contractor(name)
+		if !ok || profile.Folder == "" {
+			return true
+		}
+		folder, err := contractor.ResolveFolder(profile.Folder, "")
+		return err != nil || policy.Contractors[name] != profile.Fingerprint(folder)
+	})
 }
 
 func incomingDispatchAgent(agent config.AgentConfig, allowed []string) config.AgentConfig {
@@ -38,7 +50,7 @@ func (r *Runner) incomingDispatchRegistry(agent config.AgentConfig) *ToolRegistr
 	}
 	// Use a separate tool profile. Privileged calls keep their usual confirmation
 	// in the dispatch chat, regardless of the foreground mode.
-	terminal := TerminalRuntime{AuthorizeTool: func(name string) bool {
+	terminal := TerminalRuntime{ContractorNotify: r.terminalRuntime.ContractorNotify, AuthorizeTool: func(name string) bool {
 		return slices.Contains(r.incomingDispatchToolNames(), name)
 	}}
 	reg := BuildToolRegistry(r.paths, r.keystore, r.client, r.pacer, r.mem, incomingDispatchAgent(agent, allowed),

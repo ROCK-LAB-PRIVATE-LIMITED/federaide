@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"context"
 
+	"github.com/rock-lab/fedlite/internal/contractor"
 	"github.com/rock-lab/fedlite/internal/debuglog"
 	"github.com/rock-lab/fedlite/internal/i18n"
 	"github.com/rock-lab/fedlite/internal/react"
@@ -11,20 +12,37 @@ import (
 )
 
 type jobFollowUp struct {
-	chat  *session.SessionManager
-	agent string
-	event tools.BackgroundJobEvent
+	chat   *session.SessionManager
+	agent  string
+	prompt string
 }
 
 func (o *Orchestrator) enqueueJobFollowUp(chat *session.SessionManager, agent string, epoch uint64, event tools.BackgroundJobEvent) {
+	prompt := i18n.Tf("background_job_event_exit", "Background job %s exited. Check its status or logs and report the outcome.", event.ID)
+	if event.Failed {
+		prompt = i18n.Tf("background_job_event_failure", "Background job %s exited unsuccessfully. Check its status or logs and report the outcome.", event.ID)
+	}
+	if event.NeedsInput {
+		prompt = i18n.Tf("background_job_event_input", "Background job %s may need input. Check its logs and respond appropriately.", event.ID)
+	}
+	if o.enqueueToolFollowUp(chat, agent, epoch, prompt) {
+		o.dispatchJobFollowUps()
+	}
+}
+
+func contractorFollowUp(tool string, event contractor.Event) string {
+	return i18n.Tf("contractor_event", "Contractor job %s reported %s. Use %s with the job ID to check status, collect its result, or handle a pending input or approval request.", event.ID, event.State, tool)
+}
+
+func (o *Orchestrator) enqueueToolFollowUp(chat *session.SessionManager, agent string, epoch uint64, prompt string) bool {
 	o.turnLock.Lock()
 	if epoch != o.jobEventEpoch || !chat.IsCurrent() {
 		o.turnLock.Unlock()
-		return
+		return false
 	}
-	o.jobFollowUps = append(o.jobFollowUps, jobFollowUp{chat, agent, event})
+	o.jobFollowUps = append(o.jobFollowUps, jobFollowUp{chat, agent, prompt})
 	o.turnLock.Unlock()
-	o.dispatchJobFollowUps()
+	return true
 }
 
 func (o *Orchestrator) dispatchJobFollowUps() {
@@ -65,13 +83,5 @@ func (o *Orchestrator) dispatchJobFollowUps() {
 	batch := o.currentBatchID
 	o.runningAgents[agent.Name] = true
 	o.turnLock.Unlock()
-	event := next.event
-	prompt := i18n.Tf("background_job_event_exit", "Background job %s exited. Check its status or logs and report the outcome.", event.ID)
-	if event.Failed {
-		prompt = i18n.Tf("background_job_event_failure", "Background job %s exited unsuccessfully. Check its status or logs and report the outcome.", event.ID)
-	}
-	if event.NeedsInput {
-		prompt = i18n.Tf("background_job_event_input", "Background job %s may need input. Check its logs and respond appropriately.", event.ID)
-	}
-	go o.runAgentTask(ctx, next.chat, react.ScopeHooks(o.Hooks, next.chat), agent, "", batch, turnPrompt{text: prompt})
+	go o.runAgentTask(ctx, next.chat, react.ScopeHooks(o.Hooks, next.chat), agent, "", batch, turnPrompt{text: next.prompt})
 }

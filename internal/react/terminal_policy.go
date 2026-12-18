@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/contractor"
 	"github.com/rock-lab/fedlite/internal/i18n"
 	"github.com/rock-lab/fedlite/internal/llm"
 	"github.com/rock-lab/fedlite/internal/tools"
@@ -19,9 +20,10 @@ const (
 // TerminalRuntime lets the registry check live mode and enqueue job events
 // without retaining the dispatching turn's context.
 type TerminalRuntime struct {
-	Mode          func() OperatingMode
-	Notify        func(tools.BackgroundJobEvent)
-	AuthorizeTool func(string) bool
+	ContractorNotify func(string, contractor.Event)
+	Mode             func() OperatingMode
+	Notify           func(tools.BackgroundJobEvent)
+	AuthorizeTool    func(string) bool
 }
 
 func terminalPolicy(agent config.AgentConfig, mode OperatingMode, tool string) (allowed, confirm bool) {

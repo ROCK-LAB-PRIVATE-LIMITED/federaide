@@ -49,6 +49,7 @@ func (m *Model) openScheduleTools(panel *schedulePanel) tea.Cmd {
 	}
 	m.overlay, m.toolPicker = overlayTools, p
 	paths, manager := m.orch.Paths.Snapshot(), m.orch.MCP
+	paths.SetWorkspaceDir(p.job.panel.draft.Workspace)
 	return func() tea.Msg {
 		return scheduleOptionsMsg{p, react.ScheduledToolOptions(paths, manager, agent.Name)}
 	}
@@ -152,6 +153,7 @@ func (m *Model) editScheduledArguments(p *toolPicker, key tea.KeyMsg) tea.Cmd {
 		}
 		p.saving = true
 		paths, manager := m.orch.Paths.Snapshot(), m.orch.MCP
+		paths.SetWorkspaceDir(p.job.panel.draft.Workspace)
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		p.job.cancel = cancel
 		return func() tea.Msg {

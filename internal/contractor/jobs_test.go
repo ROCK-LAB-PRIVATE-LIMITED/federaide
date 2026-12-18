@@ -1,0 +1,254 @@
+package contractor
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestContractorProcess(t *testing.T) {
+	i := slices.Index(os.Args, "--")
+	if i < 0 || len(os.Args) <= i+1 {
+		return
+	}
+	emit := json.NewEncoder(os.Stdout)
+	scan := bufio.NewScanner(os.Stdin)
+	recv := func() map[string]any {
+		var result map[string]any
+		if !scan.Scan() || json.Unmarshal(scan.Bytes(), &result) != nil {
+			os.Exit(4)
+		}
+		return result
+	}
+	reply := func(event any) {
+		if emit.Encode(event) != nil {
+			os.Exit(5)
+		}
+	}
+	switch os.Args[i+1] {
+	case "text":
+		dir, _ := os.Getwd()
+		_, _ = fmt.Fprintln(os.Stdout, dir)
+		_, _ = fmt.Fprint(os.Stdout, os.Args[i+2])
+	case "protocol":
+		first := recv()
+		if first["prompt"] != "task" {
+			os.Exit(6)
+		}
+		reply(map[string]any{"type": "request", "kind": "input", "id": "input", "prompt": "Token", "secret": true})
+		input := recv()
+		if input["id"] != "input" {
+			os.Exit(7)
+		}
+		reply(map[string]any{"type": "request", "kind": "approval", "id": "approval", "prompt": "Update report"})
+		answer := recv()
+		if answer["id"] != "approval" || answer["approve"] != true {
+			os.Exit(8)
+		}
+		reply(map[string]any{"type": "result", "text": "done " + input["input"].(string)})
+	case "malformed":
+		_, _ = fmt.Fprintln(os.Stdout, "broken JSON")
+	case "unavailable":
+		reply(map[string]any{"type": "request", "kind": "approval", "id": "required", "prompt": strings.Repeat("x", 5000)})
+	case "needs-permission":
+		os.Exit(23)
+	case "hang":
+		time.Sleep(10 * time.Second)
+	case "codex":
+		if recv()["method"] != "initialize" {
+			os.Exit(9)
+		}
+		reply(map[string]any{"id": 1, "result": map[string]any{}})
+		if recv()["method"] != "initialized" || recv()["method"] != "thread/start" {
+			os.Exit(10)
+		}
+		reply(map[string]any{"id": 2, "result": map[string]any{"thread": map[string]any{"id": "thread"}}})
+		if recv()["method"] != "turn/start" {
+			os.Exit(11)
+		}
+		reply(map[string]any{"id": 3, "result": map[string]any{}})
+		reply(map[string]any{"method": "turn/started", "params": map[string]any{"threadId": "thread", "turn": map[string]any{"id": "turn"}}})
+		reply(map[string]any{"id": "approval", "method": "item/commandExecution/requestApproval", "params": map[string]any{"threadId": "thread", "turnId": "turn", "command": "echo report"}})
+		answer := recv()
+		if answer["id"] != "approval" || answer["result"].(map[string]any)["decision"] != "decline" {
+			os.Exit(12)
+		}
+		reply(map[string]any{"method": "item/completed", "params": map[string]any{"threadId": "thread", "turnId": "turn", "item": map[string]any{"type": "agentMessage", "text": "declined"}}})
+		reply(map[string]any{"method": "turn/completed", "params": map[string]any{"threadId": "thread", "turn": map[string]any{"id": "turn", "status": "completed"}}})
+		time.Sleep(10 * time.Second) // The native server normally keeps running.
+	}
+	os.Exit(0)
+}
+
+func helperProfile(t *testing.T, mode, format string, args ...string) Profile {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Profile{Name: "test", Executable: exe, Arguments: append([]string{"-test.run=^TestContractorProcess$", "--", mode}, args...), Format: format, TimeoutSeconds: 8}
+}
+
+func TestTextPreservesWorkingDirectoryAndLiteralPrompt(t *testing.T) {
+	var manager Manager
+	p := helperProfile(t, "text", "text", "{prompt}")
+	folder := t.TempDir()
+	prompt := `spaces, "quotes", $ and ;`
+	j, err := manager.Start(t.Context(), p, Owner{}, folder, prompt, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer j.Stop()
+	got := j.Wait(t.Context(), 5*time.Second)
+	lines := strings.SplitN(got.Output, "\n", 2)
+	resolved, _ := filepath.EvalSymlinks(folder)
+	actual, _ := filepath.EvalSymlinks(lines[0])
+	if got.State != "completed" || len(lines) != 2 || actual != resolved || lines[1] != prompt {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestWaitResumeOwnershipAndCallbacks(t *testing.T) {
+	var manager Manager
+	p := helperProfile(t, "protocol", "protocol")
+	owner := Owner{Team: "team", Chat: "first", Agent: "agent", Worker: "worker"}
+	events := make(chan Event, 8)
+	j, err := manager.Start(t.Context(), p, owner, t.TempDir(), "task", true, func(e Event) { events <- e })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer j.Stop()
+	for _, key := range []Owner{{Team: "team", Chat: "second", Agent: "agent"}, {Team: "team", Chat: "first", Agent: "agent", Worker: "another"}} {
+		if manager.Find(j.ID, key, p) != nil {
+			t.Fatalf("other owner can see the contractor: %+v", key)
+		}
+	}
+	parent := owner
+	parent.Worker = ""
+	if manager.Find(j.ID, parent, p) != j {
+		t.Fatal("owning parent cannot see its worker's detached job")
+	}
+	changed := p
+	changed.TimeoutSeconds++
+	if manager.Find(j.ID, owner, changed) != nil {
+		t.Fatal("changed profile retained access")
+	}
+	got := j.Wait(t.Context(), 5*time.Second)
+	if got.State != "waiting" || got.Request == nil || !got.Request.Secret {
+		t.Fatalf("%+v", got)
+	}
+	if err := j.Reply("input", "private", false, false); err == nil {
+		t.Fatal("model provided a secret")
+	}
+	if err := j.Reply("input", "private", false, true); err != nil {
+		t.Fatal(err)
+	}
+	got = j.Wait(t.Context(), 5*time.Second)
+	if got.State != "waiting" || got.Request == nil || got.Request.Kind != "approval" {
+		t.Fatalf("%+v", got)
+	}
+	if err := j.Reply("approval", "", true, false); err == nil {
+		t.Fatal("model approved a request")
+	}
+	if err := j.Reply("approval", "", true, true); err != nil {
+		t.Fatal(err)
+	}
+	got = j.Wait(t.Context(), 5*time.Second)
+	if got.State != "completed" || got.Output != "done [redacted]" {
+		t.Fatalf("%+v", got)
+	}
+	for _, state := range []string{"started", "waiting", "waiting", "completed"} {
+		select {
+		case event := <-events:
+			if event.State != state || event.ID != j.ID {
+				t.Fatalf("want %s, got %+v", state, event)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("lost contractor callback")
+		}
+	}
+}
+
+func TestCodexApprovalRoundTrip(t *testing.T) {
+	var m Manager
+	p := helperProfile(t, "codex", "codex-app-server")
+	j, err := m.Start(t.Context(), p, Owner{}, t.TempDir(), "task", false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer j.Stop()
+	first := j.Wait(t.Context(), 5*time.Second)
+	if first.State != "waiting" || first.Request == nil || first.Request.Kind != "approval" || !strings.Contains(first.Request.Prompt, "echo report") {
+		t.Fatalf("%+v", first)
+	}
+	if err := j.Reply(first.Request.ID, "", false, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := j.Wait(t.Context(), 5*time.Second); got.State != "completed" || got.Output != "declined" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestContractorFailsClosedAndCleansUp(t *testing.T) {
+	for _, tc := range []struct {
+		mode, format, state string
+		timeout             int
+	}{
+		{"malformed", "protocol", "failed", 8},
+		{"unavailable", "protocol", "permission_unavailable", 8},
+		{"hang", "text", "timed_out", 1},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			p := helperProfile(t, tc.mode, tc.format)
+			p.TimeoutSeconds = tc.timeout
+			var m Manager
+			j, err := m.Start(t.Context(), p, Owner{}, t.TempDir(), "task", false, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer j.Stop()
+			if got := j.Wait(t.Context(), 5*time.Second); got.State != tc.state || got.Request != nil {
+				t.Fatalf("%+v", got)
+			}
+		})
+	}
+	var m Manager
+	blocked := helperProfile(t, "needs-permission", "text")
+	blocked.PermissionExitCode = 23
+	denied, err := m.Start(t.Context(), blocked, Owner{}, t.TempDir(), "task", false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := denied.Wait(t.Context(), 5*time.Second); got.State != "permission_unavailable" {
+		t.Fatalf("%+v", got)
+	}
+	p := helperProfile(t, "hang", "text")
+	j, err := m.Start(t.Context(), p, Owner{Chat: "chat"}, t.TempDir(), "task", false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := j.Wait(t.Context(), time.Millisecond); got.State != "running" {
+		t.Fatalf("%+v", got)
+	}
+	m.Close(func(owner Owner, _ bool) bool { return owner.Chat == "chat" })
+	if got := j.Wait(t.Context(), 5*time.Second); got.State != "cancelled" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestApprovedFolderRejectsSymlinkEscape(t *testing.T) {
+	dir := t.TempDir()
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(dir, "shortcut")); err != nil {
+		t.Skip(err)
+	}
+	if _, err := ResolveFolder(dir, "shortcut"); err == nil {
+		t.Fatal("accepted an out-of-scope working directory")
+	}
+}

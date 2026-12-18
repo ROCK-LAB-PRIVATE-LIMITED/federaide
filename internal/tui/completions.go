@@ -100,6 +100,10 @@ func globalSettingNodes(gs config.GlobalSettings) []cmdNode {
 			)
 		}
 	}
+	nodes = append(nodes, cmdNode{Name: "contractors", Desc: uiText("contractors_heading"), AutoGo: true, Children: []cmdNode{
+		{Name: "set", Desc: uiText("contractor_settings_set"), NeedsArg: true},
+		{Name: "remove", Desc: uiText("contractor_settings_remove"), NeedsArg: true},
+	}})
 	return nodes
 }
 
@@ -133,6 +137,9 @@ func agentToolListChildren(ctx CompletionContext) []cmdNode {
 				seen[t] = true
 				out = append(out, cmdNode{Name: t, Desc: uiText("built_in_tool"), AutoGo: true})
 			}
+		}
+		for _, p := range config.Contractors() {
+			out = append(out, cmdNode{Name: p.ToolName(), Desc: uiText("contractors_heading"), AutoGo: true})
 		}
 		for _, t := range ctx.MCPTools {
 			if !seen[t] {

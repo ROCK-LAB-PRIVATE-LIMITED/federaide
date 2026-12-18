@@ -16,6 +16,7 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/rock-lab/fedlite/internal/activeskill"
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/contractor"
 	"github.com/rock-lab/fedlite/internal/i18n"
 	"github.com/rock-lab/fedlite/internal/llm"
 	"github.com/rock-lab/fedlite/internal/mcp"
@@ -55,6 +56,10 @@ func ScheduledToolOptions(paths *config.Paths, manager *mcp.Manager, agent strin
 		}
 		options = append(options, option)
 	}
+	for _, p := range config.Contractors() {
+		options = append(options, ScheduledToolOption{ID: p.ToolName(), Label: p.Name, Group: i18n.T("contractors_heading", "Contractors"),
+			Template: `{"prompt":""}`, Inputs: "prompt / allow_dynamic_prompt", FixedArguments: true})
+	}
 	library := activeskill.Library{Team: paths.TeamDir(), Agent: agent}
 	for _, skill := range library.List() {
 		template, _ := json.Marshal(skill.TestInput)
@@ -89,6 +94,19 @@ func ScheduledGrant(ctx context.Context, paths *config.Paths, manager *mcp.Manag
 			return config.ScheduleToolGrant{}, invalidScheduledArguments()
 		}
 		fingerprint = fmt.Sprintf("%x", sha256.Sum256([]byte("fetch_url/v1")))
+	case strings.HasPrefix(name, contractor.Prefix):
+		if len(args) != 1 || (strings.TrimSpace(contractorArg(args, "prompt")) == "" && args["allow_dynamic_prompt"] != true) {
+			return config.ScheduleToolGrant{}, invalidScheduledArguments()
+		}
+		p, ok := config.Contractor(name)
+		if !ok {
+			return config.ScheduleToolGrant{}, invalidScheduledArguments()
+		}
+		folder, err := scheduledContractorFolder(paths, p)
+		if err != nil {
+			return config.ScheduleToolGrant{}, err
+		}
+		fingerprint = p.Fingerprint(folder)
 	case name == "send_team_dispatch":
 		target, _ := args["target_team"].(string)
 		instruction, _ := args["instruction"].(string)
@@ -330,6 +348,10 @@ func (r *Runner) scheduledRegistry() (*ToolRegistry, error) {
 	for _, name := range r.scheduled.Tools {
 		grant, ok := r.scheduled.ExternalTools[name]
 		if !ok || reg.entries[name].BoundToLLM {
+			continue
+		}
+		if strings.HasPrefix(name, contractor.Prefix) {
+			r.registerScheduledContractor(register, agent, name, grant)
 			continue
 		}
 		if name != "fetch_url" && name != "send_team_dispatch" && !strings.HasPrefix(name, scheduledSkillPrefix) && !strings.HasPrefix(name, config.MCPToolPrefix) {
