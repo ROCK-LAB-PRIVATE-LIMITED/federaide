@@ -10,6 +10,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/react"
 )
 
@@ -67,6 +68,34 @@ func (m *Model) rollLine(slot, text string, width int, once bool) string {
 	return view + strings.Repeat(" ", max(0, width-ansi.StringWidth(view)))
 }
 
+// rollShortcuts treats the label and separator as a continuous strip.
+func (m *Model) rollShortcuts(text string, width int) string {
+	if width <= 0 {
+		return ""
+	}
+	if ansi.StringWidth(text) <= width {
+		return text
+	}
+	const slot = "shortcuts"
+	track, ok := m.rollingLines[slot]
+	if !ok || track.text != text {
+		track = rollingLine{text: text, started: m.rollNow}
+		if m.rollingLines == nil {
+			m.rollingLines = make(map[string]rollingLine)
+		}
+		m.rollingLines[slot] = track
+	}
+	strip := text + m.sty.StatusHelpSep.Render(" · ")
+	columns := ansi.StringWidth(strip)
+	left := int(max(0, m.rollNow.Sub(track.started)) / m.rollInterval() % time.Duration(columns))
+	if m.animation.ShortcutDirection == config.ShortcutScrollLeftToRight && left != 0 {
+		left = columns - left
+	}
+	view := ansi.Cut(strip+text, left, left+width)
+	m.rollVisible = true
+	return view + strings.Repeat(" ", max(0, width-ansi.StringWidth(view)))
+}
+
 func (m *Model) rollInterval() time.Duration {
 	step := m.animation.StepMS
 	if iphoneMode.Load() {
@@ -113,7 +142,8 @@ func (m *Model) ensureRollTick(probe bool) tea.Cmd {
 		return nil
 	}
 	_, waveDelay := m.composerWave(now)
-	if !probe && !m.rollVisible && waveDelay == 0 {
+	flair := m.brand.flairActive(now)
+	if !probe && !m.rollVisible && waveDelay == 0 && !flair {
 		return nil
 	}
 	interval := m.rollRedrawInterval()
@@ -121,6 +151,9 @@ func (m *Model) ensureRollTick(probe bool) tea.Cmd {
 		interval = downloadFrameInterval()
 	} else if waveDelay > 0 && !probe && !m.rollVisible && len(m.providerRetries) == 0 {
 		interval = min(waveDelay, composerWaveInterval)
+	}
+	if flair {
+		interval = min(interval, AnimFrameInterval)
 	}
 	if len(m.providerRetries) != 0 {
 		interval = min(interval, time.Second)

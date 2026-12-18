@@ -35,10 +35,19 @@ func (p animationParameter) parse(raw string) (int, error) {
 	return n, nil
 }
 
+const shortcutDirectionKey = "shortcut_direction"
+
+func shortcutScrollDirections() []huh.Option[string] {
+	return []huh.Option[string]{
+		huh.NewOption(uiText("animation_shortcuts_right_to_left"), config.ShortcutScrollRightToLeft),
+		huh.NewOption(uiText("animation_shortcuts_left_to_right"), config.ShortcutScrollLeftToRight),
+	}
+}
+
 func (sf *settingsFormState) animationGroup(a config.AnimationSettings, title string) *huh.Group {
 	params := animationParameters(&a)
 	sf.animationValues = make([]string, len(params))
-	fields := make([]huh.Field, 0, len(params))
+	fields := make([]huh.Field, 0, len(params)+1)
 	for i, p := range params {
 		sf.animationValues[i] = strconv.Itoa(*p.value)
 		fields = append(fields, huh.NewInput().Title(p.title+" (ms)").Value(&sf.animationValues[i]).
@@ -47,6 +56,9 @@ func (sf *settingsFormState) animationGroup(a config.AnimationSettings, title st
 				return err
 			}))
 	}
+	sf.shortcutDirection = a.ShortcutDirection
+	fields = append(fields, huh.NewSelect[string]().Title(uiText("animation_shortcut_direction")).
+		Options(shortcutScrollDirections()...).Value(&sf.shortcutDirection))
 	return huh.NewGroup(fields...).Title(title)
 }
 
@@ -58,6 +70,7 @@ func (sf *settingsFormState) applyAnimationValues(a *config.AnimationSettings) e
 		}
 		*p.value = n
 	}
+	a.ShortcutDirection = sf.shortcutDirection
 	return nil
 }
 
@@ -77,7 +90,7 @@ func (m *Model) saveAnimationSettings(gs config.GlobalSettings, message string) 
 	return m.showToast(toastSuccess, message)
 }
 
-const animationSettingsUsage = "/settings animation <key> <ms>"
+const animationSettingsUsage = "/settings animation <key> <value>"
 
 func formatAnimationSettings(a config.AnimationSettings) string {
 	var summary strings.Builder
@@ -85,6 +98,7 @@ func formatAnimationSettings(a config.AnimationSettings) string {
 	for _, p := range animationParameters(&a) {
 		fmt.Fprintf(&summary, uiText("s_d_ms"), p.key, *p.value)
 	}
+	fmt.Fprintf(&summary, "\n%s = %s", shortcutDirectionKey, a.ShortcutDirection)
 	summary.WriteString("\n\n" + animationSettingsUsage)
 	return summary.String()
 }
@@ -105,6 +119,18 @@ func (m *Model) handleAnimationSettings(args []string) tea.Cmd {
 	}
 	if len(args) > 2 {
 		return m.showToast(toastError, uiText("usage")+animationSettingsUsage)
+	}
+	if strings.EqualFold(args[0], shortcutDirectionKey) {
+		if len(args) == 1 {
+			m.appendLog(uiText("settings"), fmt.Sprintf(uiText("animation_shortcuts_current"), gs.Animation.ShortcutDirection))
+			return nil
+		}
+		direction := strings.ToLower(args[1])
+		if direction != config.ShortcutScrollRightToLeft && direction != config.ShortcutScrollLeftToRight {
+			return m.showToast(toastError, uiText("animation_shortcuts_invalid"))
+		}
+		gs.Animation.ShortcutDirection = direction
+		return m.saveAnimationSettings(gs, uiText("saved_animation_parameters"))
 	}
 	for _, p := range animationParameters(&gs.Animation) {
 		if !strings.EqualFold(p.key, args[0]) {

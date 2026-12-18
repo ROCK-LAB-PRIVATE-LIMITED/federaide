@@ -43,6 +43,7 @@ type micKeyHold struct {
 	last       time.Time
 	releasedAt time.Time
 	enhanced   bool
+	toggle     bool
 	generation uint64
 }
 
@@ -133,9 +134,13 @@ func waitMic(ctx context.Context, previous <-chan struct{}) bool {
 	return ctx.Err() == nil
 }
 
+func (m *Model) hotwordEnabled(gs config.GlobalSettings) bool {
+	return gs.VoiceSTTProvider != elevenlabs.Provider && (m.micTest || gs.FedVoiceSTTEnabled && gs.FedVoiceHotword)
+}
+
 func (m *Model) holdMic(key tea.KeyType, enhanced, repeat bool) tea.Cmd {
 	held := &m.micHold
-	if held.key != 0 {
+	if held.key != 0 && (!held.toggle || held.key == key) {
 		if held.key == key {
 			held.last = time.Now()
 			held.releasedAt = time.Time{}
@@ -150,6 +155,22 @@ func (m *Model) holdMic(key tea.KeyType, enhanced, repeat bool) tea.Cmd {
 		return nil
 	}
 	gs := sttSettings(config.LoadGlobalSettings())
+	if m.hotwordEnabled(gs) {
+		*held = micKeyHold{key: key, last: time.Now(), enhanced: enhanced, toggle: true, generation: held.generation + 1}
+		var release tea.Cmd
+		if !enhanced {
+			release = voiceReleaseAfter(held.generation, directRelease)
+		}
+		if m.hotwordMuted || m.mic.paused {
+			m.hotwordMuted, m.mic.paused = false, false
+			m.syncLayout()
+			return tea.Batch(release, m.maybeWakeword())
+		}
+		m.hotwordMuted = true
+		m.stopMic()
+		m.syncLayout()
+		return release
+	}
 	if !gs.FedVoiceSTTEnabled && !m.micTest {
 		return m.showToast(toastInfo, uiText("voice_stt_disabled"))
 	}
@@ -227,6 +248,10 @@ func (m *Model) releaseMicKey(key tea.KeyType) tea.Cmd {
 	if held.key != key {
 		return nil
 	}
+	if held.toggle {
+		*held = micKeyHold{generation: held.generation + 1}
+		return nil
+	}
 	held.releasedAt = time.Now()
 	held.generation++
 	return voiceReleaseAfter(held.generation, releaseGrace)
@@ -296,13 +321,14 @@ func (m *Model) handleMicTest(args []string) tea.Cmd {
 
 func (m *Model) maybeWakeword() tea.Cmd {
 	if iphoneMode.Load() || m.mode != modeChat || m.overlay != overlayNone ||
-		m.mic.phase != "" || m.micHold.key != 0 || m.mic.paused || m.voice.cancel != nil || m.voicePreview || m.orch.Keystore.NeedsUnlock() {
+		m.mic.phase != "" || m.micHold.key != 0 && !m.micHold.toggle || m.mic.paused || m.voice.cancel != nil || m.voicePreview || m.orch.Keystore.NeedsUnlock() {
 		return nil
 	}
 	global := config.LoadGlobalSettings()
 	gs := sttSettings(global)
 	eleven := gs.VoiceSTTProvider == elevenlabs.Provider
-	if !m.micTest && (eleven || !gs.FedVoiceSTTEnabled || !gs.FedVoiceHotword) {
+	hotword := m.hotwordEnabled(gs)
+	if hotword && m.hotwordMuted || !m.micTest && !hotword {
 		return nil
 	}
 	ctx := m.beginMic("connecting")
@@ -761,16 +787,17 @@ func (m *Model) voiceStatus() string {
 		return ""
 	}
 	var icons string
-	if agentVoiceEnabled(m.orch.ActiveAgent(), config.LoadGlobalSettings()) {
+	settings := config.LoadGlobalSettings()
+	if agentVoiceEnabled(m.orch.ActiveAgent(), settings) {
 		icons = " 🔈"
 	}
 	if (m.voice.cancel != nil && !m.voice.waiting) || m.voicePreview {
 		icons = " 🔊"
 	}
-	return icons + m.microphoneStatus()
+	return icons + m.microphoneStatus(m.hotwordEnabled(settings))
 }
 
-func (m *Model) microphoneStatus() string {
+func (m *Model) microphoneStatus(hotword bool) string {
 	var icon string
 	color := m.sty.Palette.Info
 	switch m.mic.phase {
@@ -778,9 +805,17 @@ func (m *Model) microphoneStatus() string {
 		icon = "🎤"
 		color = m.sty.Palette.Success
 	case "hotword":
-		icon = "🎙︎"
+		icon = "🎙️"
 		if m.mic.dictating {
 			color = m.sty.Palette.Success
+		}
+	default:
+		if hotword {
+			icon = "🎙️…"
+			if m.hotwordMuted || m.mic.paused {
+				icon = "🎙️×"
+				color = m.sty.Palette.FgMoreSubtle
+			}
 		}
 	}
 	var status string

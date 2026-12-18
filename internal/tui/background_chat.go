@@ -361,8 +361,8 @@ func (m *Model) backgroundKey(key tea.KeyMsg) (tea.Cmd, bool) {
 			}
 			return nil, true
 		case "enter":
-			if chat.inputVisible && !chat.done {
-				chat.submit()
+			if chat.inputVisible && !chat.done && chat.submit() {
+				m.flashUserBanner()
 			}
 			return nil, true
 		case "ctrl+c":
@@ -405,7 +405,7 @@ func (m *Model) backgroundKey(key tea.KeyMsg) (tea.Cmd, bool) {
 	return tea.Batch(cmd, updateCmd), true
 }
 
-func (c *backgroundChat) submit() {
+func (c *backgroundChat) submit() bool {
 	input := c.composer()
 	if request, ok := c.request.(termInputReqMsg); ok {
 		text := input.Value()
@@ -416,14 +416,14 @@ func (c *backgroundChat) submit() {
 		request.replyCh <- termInputReply{action: "send", input: text}
 		input.Reset()
 		c.request = nil
-		return
+		return true
 	}
 	text := strings.TrimSpace(input.Value())
 	if text == "" {
 		if req, ok := c.request.(clarifyReqMsg); ok && len(req.options) > 0 {
 			text = req.options[c.clarifyCursor]
 		} else {
-			return
+			return false
 		}
 	}
 	choice, comment, _ := strings.Cut(text, " ")
@@ -435,11 +435,11 @@ func (c *backgroundChat) submit() {
 			request.replyCh <- confirmReply{approved: choice == "y" || choice == "yes", comment: comment}
 		case "snooze":
 			if request.toolName != "scheduled_run" {
-				return
+				return false
 			}
 			request.replyCh <- confirmReply{comment: "snooze"}
 		default:
-			return
+			return false
 		}
 	case clarifyReqMsg:
 		if selected, err := strconv.Atoi(strings.TrimSpace(input.Value())); err == nil && selected > 0 && selected <= len(request.options) {
@@ -451,17 +451,18 @@ func (c *backgroundChat) submit() {
 		case "y", "yes", "n", "no":
 			request.replyCh <- choice == "y" || choice == "yes"
 		default:
-			return
+			return false
 		}
 	default:
 		if !c.send(text) {
-			return
+			return false
 		}
 		c.add(&UserMsgItem{Author: uiText("background_chat_you"), Text: text, Timestamp: time.Now()})
 	}
 	c.request = nil
 	input.Reset()
 	c.scroll = 0
+	return true
 }
 
 func (m *Model) renderBackgroundChat(chat *backgroundChat) string {

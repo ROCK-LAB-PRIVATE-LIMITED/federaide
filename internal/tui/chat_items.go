@@ -920,26 +920,68 @@ func (s *SystemLogItem) Render(sty Styles, width int, _ bool) string {
 
 // --- Banner Item ---
 
+const brandFlairDuration = 650 * time.Millisecond
+
+type brandFlair struct {
+	color string
+	start time.Time
+}
+
 type brandLine struct {
 	cachedOut   string
 	cachedWidth int
 	cachedTheme string
+	flairs      []brandFlair
 }
 
-func (b *brandLine) render(sty Styles, width int) string {
-	if b.cachedOut != "" && b.cachedWidth == width && b.cachedTheme == sty.ThemeName {
-		return b.cachedOut
+func (b *brandLine) flairActive(now time.Time) bool {
+	return len(b.flairs) > 0 && now.Before(b.flairs[len(b.flairs)-1].start.Add(brandFlairDuration))
+}
+
+func (b *brandLine) flash(color string, now time.Time) {
+	b.discardFinishedFlairs(now)
+	if n := len(b.flairs); n > 0 {
+		now = b.flairs[n-1].start.Add(brandFlairDuration)
 	}
+	b.flairs = append(b.flairs, brandFlair{color: color, start: now})
+}
+
+func (b *brandLine) discardFinishedFlairs(now time.Time) {
+	for len(b.flairs) > 0 && !now.Before(b.flairs[0].start.Add(brandFlairDuration)) {
+		b.flairs[0] = brandFlair{}
+		b.flairs = b.flairs[1:]
+	}
+}
+
+func (b *brandLine) render(sty Styles, width int, now time.Time) string {
 	w := max(1, width)
 	label := "FED-LITE " + fedlite.Version()
-	out := TruncateANSI(RenderGradient(label, sty.Palette.Primary, sty.Palette.Secondary), w, "…")
-	if remaining := w - len(label); remaining > 0 {
-		out += RenderGradient(" "+strings.Repeat("╱", remaining-1), sty.Palette.Secondary, sty.Palette.Accent)
+	if b.cachedOut == "" || b.cachedWidth != width || b.cachedTheme != sty.ThemeName {
+		out := TruncateANSI(RenderGradient(label, sty.Palette.Primary, sty.Palette.Secondary), w, "…")
+		if remaining := w - len(label); remaining > 0 {
+			out += RenderGradient(" "+strings.Repeat("╱", remaining-1), sty.Palette.Secondary, sty.Palette.Accent)
+		}
+		b.cachedOut, b.cachedWidth, b.cachedTheme = out, width, sty.ThemeName
 	}
-	b.cachedOut = out
-	b.cachedWidth = width
-	b.cachedTheme = sty.ThemeName
-	return out
+	b.discardFinishedFlairs(now)
+	start := len(label) + 1
+	count := w - start
+	if len(b.flairs) == 0 || count <= 0 || now.Before(b.flairs[0].start) {
+		return b.cachedOut
+	}
+	flair := b.flairs[0]
+	span := max(1, count/4)
+	head := 1 + int(now.Sub(flair.start).Milliseconds()*int64(count+span-1)/brandFlairDuration.Milliseconds())
+	left, right := start+max(0, head-span), start+min(count, head)
+	if left >= right {
+		return b.cachedOut
+	}
+	style := lipgloss.NewStyle().Foreground(lipgloss.Color(flair.color))
+	hot := max(left, right-max(1, span/3))
+	return ansi.Cut(b.cachedOut, 0, left) +
+		style.Render(strings.Repeat("╱", hot-left)) +
+		style.Bold(true).Render(strings.Repeat("╱", right-hot)) +
+		ansi.Cut(b.cachedOut, right, w)
 }
 
 type BannerItem struct {

@@ -315,7 +315,7 @@ Usage: /settings ","
   /delete_agent <name>   Delete an agent
   /select <name>         Switch active agent (or press Ctrl+G)
   /settings [list|k v]   Open global settings modal or inspect/set <key> <value> directly
-  /settings animation [key ms]  Inspect or set text animation timings
+  /settings animation [key value]  Inspect or set text animation options
   /width [20-100]        Set chat block width percentage (default 80%)
   /align [mode]          Cycle or set alignment (user_right|agents_right|both_left|both_right)
   /mcp                  Manage MCP servers and refresh tools
@@ -355,7 +355,7 @@ Usage: /settings ","
   /delete_agent <name>   একটি এজেন্ট মুছুন
   /select <name>         সক্রিয় এজেন্ট বদলান (অথবা Ctrl+G চাপুন)
   /settings [list|k v]   গ্লোবাল সেটিংস মডাল খুলুন বা সরাসরি <key> <value> দেখুন/সেট করুন
-  /settings animation [key ms]  টেক্সট অ্যানিমেশনের সময় দেখুন বা সেট করুন
+  /settings animation [key value]  টেক্সট অ্যানিমেশনের সময় দেখুন বা সেট করুন
   /width [20-100]        চ্যাট ব্লকের প্রস্থ শতাংশ সেট করুন (ডিফল্ট 80%)
   /align [mode]          বিন্যাস বদলান বা সেট করুন (user_right|agents_right|both_left|both_right)
   /mcp                  MCP সার্ভার JSON সম্পাদনা করে টুল রিফ্রেশ করুন
@@ -394,7 +394,7 @@ Usage: /settings ","
   /delete_agent <name>   एक एजेंट हटाएँ
   /select <name>         सक्रिय एजेंट बदलें (या Ctrl+G दबाएँ)
   /settings [list|k v]   वैश्विक सेटिंग्स मोडल खोलें या सीधे <key> <value> देखें/सेट करें
-  /settings animation [key ms]  टेक्स्ट ऐनिमेशन समय देखें या सेट करें
+  /settings animation [key value]  टेक्स्ट ऐनिमेशन समय देखें या सेट करें
   /width [20-100]        चैट ब्लॉक की चौड़ाई का प्रतिशत सेट करें (डिफ़ॉल्ट 80%)
   /align [mode]          संरेखण बदलें या सेट करें (user_right|agents_right|both_left|both_right)
   /mcp                  MCP सर्वर JSON संपादित करें और टूल रीफ़्रेश करें
@@ -1611,7 +1611,7 @@ Subcommands: list | create <name> [dir] | switch <name> | delete <name> [purge] 
 "voice_mic_error","Microphone capture failed","মাইক্রোফোনে রেকর্ডিং ব্যর্থ হয়েছে","माइक्रोफ़ोन रिकॉर्डिंग विफल रही"
 "voice_mictest","Test microphone, dictation, and wakewords without editing the chat","চ্যাট না বদলে মাইক্রোফোন, কথার লেখা ও জাগানোর শব্দ পরীক্ষা করুন","चैट बदले बिना माइक्रोफ़ोन, डिक्टेशन और जागृति शब्द जाँचें"
 "voice_mictest_title","Microphone test","মাইক্রোফোন পরীক্ষা","माइक्रोफ़ोन परीक्षण"
-"voice_mictest_info","Whisper %s · Start %s · Stop %s · Send %s · Delete %s · Invoke %s <agent> · Device %q · Energy %.3f · Silence %.1fs · Pre-roll %.1fs · Minimum %.1fs · F12 or Ctrl+R to talk · /mictest stop to close","Whisper %s · শুরু %s · থামুন %s · পাঠান %s · মুছুন %s · ডাকুন %s <agent> · ডিভাইস %q · শক্তি %.3f · নীরবতা %.1fs · আগের শব্দ %.1fs · ন্যূনতম %.1fs · F12 বা Ctrl+R ধরে বলুন · বন্ধ করতে /mictest stop","Whisper %s · शुरू %s · रोकें %s · भेजें %s · हटाएँ %s · बुलाएँ %s <agent> · उपकरण %q · ऊर्जा %.3f · मौन %.1fs · प्री-रोल %.1fs · न्यूनतम %.1fs · बोलने के लिए F12 या Ctrl+R दबाएँ · बंद करने के लिए /mictest stop"
+"voice_mictest_info","Whisper %s · Start %s · Stop %s · Send %s · Delete %s · Invoke %s <agent> · Device %q · Energy %.3f · Silence %.1fs · Pre-roll %.1fs · Minimum %.1fs · F12 or Ctrl+R to toggle the mic · /mictest stop to close","",""
 "voice_mictest_start","Start or agent wakeword detected.","শুরুর বা এজেন্টের জাগানোর শব্দ শনাক্ত হয়েছে।","शुरू करने या एजेंट का जागृति शब्द मिला।"
 "voice_mictest_stop","Stop wakeword detected.","থামার শব্দ শনাক্ত হয়েছে।","रोकने का जागृति शब्द मिला।"
 "voice_mictest_send","Send wakeword detected.","পাঠানোর শব্দ শনাক্ত হয়েছে।","भेजने का जागृति शब्द मिला।"
@@ -1922,3 +1922,8 @@ Remaining output:
 "schedule_propose_invalid_repeat","Choose once, hourly, daily, weekly, monthly, or annually.","",""
 "schedule_propose_review","Ctrl+S to save with your keyring password. The agent resumes after you save or cancel.","",""
 "schedule_propose_saved","Schedule saved. The scheduler will handle the due run in a separate background chat.","",""
+"animation_shortcut_direction","Bottom shortcut scroll direction","",""
+"animation_shortcuts_right_to_left","Right to left","",""
+"animation_shortcuts_left_to_right","Left to right","",""
+"animation_shortcuts_current","Bottom shortcut scroll direction is %s.","",""
+"animation_shortcuts_invalid","Choose right_to_left or left_to_right.","",""

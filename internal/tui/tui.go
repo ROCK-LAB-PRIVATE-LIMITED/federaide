@@ -172,6 +172,7 @@ type Model struct {
 	voicePreview       bool
 	mic                micCapture
 	micHold            micKeyHold
+	hotwordMuted       bool
 	voiceWaitSpinner   int
 	sttSpinner         int
 	micCaptureDone     <-chan struct{}
@@ -880,6 +881,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if chat := m.backgroundChatFor(event.session); chat != nil && !chat.done {
 				chat.receive(m.sty, event.msg)
 				voiceCmd := m.backgroundVoice(event.session, event.msg)
+				if turn, ok := event.msg.(turnEndMsg); ok {
+					m.flashAgentBanner(turn.agent)
+					voiceCmd = tea.Batch(voiceCmd, m.ensureRollTick(false))
+				}
 				if m.iphoneBackgroundView().chat == chat {
 					return m, tea.Batch(voiceCmd, m.flushBackgroundUpdate(chat))
 				}
@@ -908,6 +913,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	msg = normalizeTerminalKey(msg, m.overlay == overlayIDE || m.overlay == overlayHighlight || colorPicker)
 	if msg == nil {
 		return m, nil
+	}
+	if key, ok := msg.(microphonePressKey); ok && (m.mode != modeChat || m.overlay != overlayNone || m.activeBackgroundChat() != nil) {
+		msg = tea.KeyMsg{Type: key.key}
 	}
 	if key, ok := msg.(tea.KeyMsg); ok && key.Type == tea.KeyCtrlB && !key.Alt && !key.Paste && (inIDE || canOpenIDE) {
 		msg = openIDEShortcutMsg{}
@@ -1222,7 +1230,8 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.ide == s && m.overlay == overlayIDE {
 				m.closeIDE()
 			}
-			m.appendUserPrompt(msg.message)
+			item := m.appendUserPrompt(msg.message)
+			m.brand.flash(item.Color, time.Now())
 			m.wasBusy = true
 			m.idleTicks = 0
 			return m, m.dismissErrorToast()
@@ -1623,6 +1632,7 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case turnEndMsg:
+		m.flashAgentBanner(msg.agent)
 		m.finalizeActiveAI(msg.agent)
 		delete(m.agentTurns, msg.agent)
 		m.syncLayout()
@@ -2905,6 +2915,7 @@ func (m *Model) handleSubmit(raw string) (tea.Cmd, bool) {
 			}
 		}
 		req.replyCh <- rep
+		m.flashUserBanner()
 		m.popNextInteractiveReq()
 		return nil, false
 
@@ -2920,6 +2931,7 @@ func (m *Model) handleSubmit(raw string) (tea.Cmd, bool) {
 			tc.StartedAt = time.Now()
 		}
 		req.replyCh <- termInputReply{action: "send", input: raw}
+		m.flashUserBanner()
 		m.popNextInteractiveReq()
 		return nil, false
 
@@ -2928,6 +2940,7 @@ func (m *Model) handleSubmit(raw string) (tea.Cmd, bool) {
 		lower := strings.ToLower(trimmed)
 		acc := (lower == "" || lower == "y" || lower == "yes")
 		req.replyCh <- acc
+		m.flashUserBanner()
 		m.popNextInteractiveReq()
 		return nil, false
 
@@ -2952,6 +2965,7 @@ func (m *Model) handleSubmit(raw string) (tea.Cmd, bool) {
 			}
 		}
 		req.replyCh <- ans
+		m.flashUserBanner()
 		m.popNextInteractiveReq()
 		return nil, false
 
@@ -3006,6 +3020,7 @@ func (m *Model) handleChatSubmit(displayRaw string, pasted []pasteBlock) (tea.Cm
 		m.appendLog(uiText("system"), uiText("error_214")+err.Error())
 		return m.showToast(toastError, err.Error()), false
 	}
+	m.brand.flash(item.Color, time.Now())
 	m.wasBusy = true
 	m.idleTicks = 0
 	return m.dismissErrorToast(), false
@@ -3014,6 +3029,27 @@ func (m *Model) handleChatSubmit(displayRaw string, pasted []pasteBlock) (tea.Cm
 type promptDisplayMsg struct {
 	item *UserMsgItem
 	text string
+}
+
+func (m *Model) flashAgentBanner(agent string) {
+	color := ""
+	if item := m.activeAI[agent]; item != nil {
+		color = item.AgentColor
+	} else if m.orch != nil && m.orch.Agents != nil {
+		color, _ = m.agentMeta(agent)
+	}
+	if color == "" || color == "39" {
+		color = m.sty.Palette.Accent
+	}
+	m.brand.flash(color, time.Now())
+}
+
+func (m *Model) flashUserBanner() {
+	color := config.LoadGlobalSettings().UserColor
+	if color == "" {
+		color = m.sty.Palette.Primary
+	}
+	m.brand.flash(color, time.Now())
 }
 
 func (m *Model) appendUserPrompt(text string) *UserMsgItem {
@@ -3199,9 +3235,9 @@ func (m *Model) renderHeader() string {
 
 	rule := m.sty.Divider.Render(strings.Repeat("─", max(1, w-1)))
 	if m.chatViewport != nil {
-		return m.brand.render(m.sty, w) + "\n" + headerBody + "\n" + rule
+		return m.brand.render(m.sty, w, m.rollNow) + "\n" + headerBody + "\n" + rule
 	}
-	return rule + "\n" + headerBody + "\n" + m.brand.render(m.sty, w)
+	return rule + "\n" + headerBody + "\n" + m.brand.render(m.sty, w, m.rollNow)
 }
 
 const composerWaveInterval = 200 * time.Millisecond
@@ -3295,7 +3331,7 @@ func (m *Model) renderBottomArea() string {
 			parts = append(parts, m.renderOnboardingCard(m.onb, m.activeInputValue(), w, m.height))
 			if m.onb.step == onbStepColor {
 				if m.chatViewport == nil {
-					parts = append(parts, m.brand.render(m.sty, m.width))
+					parts = append(parts, m.brand.render(m.sty, m.width, m.rollNow))
 				}
 				return m.bottomWithActivity(parts, w, status)
 			}
@@ -3370,7 +3406,7 @@ func (m *Model) renderBottomArea() string {
 	}
 	prefix := modeBadge + m.voiceStatus() + "  "
 	shortcuts := strings.Join(hStr, m.sty.StatusHelpSep.Render(" · "))
-	parts = append(parts, prefix+m.rollLine("shortcuts", shortcuts, min(w, m.width)-ansi.StringWidth(prefix), false))
+	parts = append(parts, prefix+m.rollShortcuts(shortcuts, min(w, m.width)-ansi.StringWidth(prefix)))
 	if m.chatViewport == nil {
 		parts = append(parts, m.renderHeader())
 	}

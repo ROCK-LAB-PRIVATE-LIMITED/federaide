@@ -79,6 +79,12 @@ func globalSettingNodes(gs config.GlobalSettings) []cmdNode {
 		animationNodes = append(animationNodes, cmdNode{Name: p.key, Desc: p.title + " (cur: " + cur + ")", NeedsArg: true, Children: settingValueHint("<ms>", cur)})
 	}
 
+	var directions []cmdNode
+	for _, direction := range shortcutScrollDirections() {
+		directions = append(directions, cmdNode{Name: direction.Value, Desc: direction.Key, AutoGo: true})
+	}
+	animationNodes = append(animationNodes, cmdNode{Name: shortcutDirectionKey, Desc: uiText("animation_shortcut_direction"), NeedsArg: true, Children: directions})
+
 	for _, spec := range globalSettingSpecs {
 		var node cmdNode
 		if spec.limit != nil {

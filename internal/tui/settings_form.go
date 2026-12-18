@@ -33,10 +33,11 @@ import (
 )
 
 type settingsFormState struct {
-	form            *huh.Form
-	animationOnly   bool
-	animationValues []string
-	voiceTriggers   []string
+	form              *huh.Form
+	animationOnly     bool
+	animationValues   []string
+	shortcutDirection string
+	voiceTriggers     []string
 
 	userName             string
 	userColor            string

@@ -282,9 +282,9 @@ func TestMicrophoneStatusShowsDictationColorAndIndependentSTTSpinner(t *testing.
 	lipgloss.SetColorProfile(termenv.TrueColor)
 	t.Cleanup(func() { lipgloss.SetColorProfile(profile) })
 	m := Model{sty: LoadTheme("kitt"), mic: micCapture{phase: "hotword", level: new(micMeter)}}
-	standby := m.microphoneStatus()
+	standby := m.microphoneStatus(true)
 	m.mic.dictating = true
-	dictating := m.microphoneStatus()
+	dictating := m.microphoneStatus(true)
 	if standby == dictating || ansi.Strip(standby) != ansi.Strip(dictating) {
 		t.Fatalf("starting dictation should change only the mic color, got %q / %q", standby, dictating)
 	}
@@ -292,11 +292,11 @@ func TestMicrophoneStatusShowsDictationColorAndIndependentSTTSpinner(t *testing.
 	m.mic.dictating, m.mic.transcribing = false, true
 	m.sttSpinner, m.voiceWaitSpinner = 2, 5
 	frame := brailleFrames[m.sttSpinner]
-	if got := ansi.Strip(m.microphoneStatus()); got != ansi.Strip(standby)+" "+frame {
+	if got := ansi.Strip(m.microphoneStatus(true)); got != ansi.Strip(standby)+" "+frame {
 		t.Fatalf("expected an STT spinner next to the hotword meter, got %q", got)
 	}
 	m.mic.phase = "transcribing"
-	if got := ansi.Strip(m.microphoneStatus()); got != " 🎤 "+frame {
+	if got := ansi.Strip(m.microphoneStatus(true)); got != " 🎤 "+frame {
 		t.Fatalf("expected the STT spinner to replace the hold-to-talk meter, got %q", got)
 	}
 }
@@ -354,5 +354,47 @@ func TestElevenLabsTeamKeyWorksForDictationAndPlayback(t *testing.T) {
 	agent.VoiceTTSEndpoint = "https://example.test"
 	if _, err := elevenLabsSpeechKey(keys, agent, settings, team); !errors.Is(err, config.ErrSecretNotFound) {
 		t.Fatal("the team key would be sent to a custom endpoint")
+	}
+}
+
+func TestHotwordMicToggleIgnoresKeyRepeatsAndShowsMute(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	previousPhoneMode := iphoneMode.Swap(false)
+	t.Cleanup(func() { iphoneMode.Store(previousPhoneMode) })
+	settings := config.DefaultGlobalSettings()
+	settings.FedVoiceSTTEnabled, settings.FedVoiceHotword = true, true
+	if err := config.SaveGlobalSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	paths := config.NewPaths(home)
+	keys := config.NewKeystore(paths, false)
+	if err := keys.Unlock("password"); err != nil {
+		t.Fatal(err)
+	}
+	capture, stop := context.WithCancel(t.Context())
+	defer stop()
+	m := Model{sty: LoadTheme("kitt"), orch: &orchestrator.Orchestrator{Keystore: keys},
+		mic: micCapture{phase: "hotword", cancel: stop}}
+	if got := ansi.Strip(m.microphoneStatus(true)); got != " 🎙️" {
+		t.Fatalf("expected the emoji microphone while listening: %q", got)
+	}
+	m.holdMic(tea.KeyF12, true, false)
+	if capture.Err() == nil || !m.hotwordMuted || ansi.Strip(m.microphoneStatus(true)) != " 🎙️×" {
+		t.Fatal("F12 did not stop capture and show the muted icon")
+	}
+	m.holdMic(tea.KeyF12, true, true)
+	if !m.hotwordMuted {
+		t.Fatal("a repeated press toggled the microphone again")
+	}
+	if m.maybeWakeword() != nil {
+		t.Fatal("muted microphone tried to restart automatically")
+	}
+	m.releaseMicKey(tea.KeyF12)
+	m.voicePreview = true // Keep the hardware idle while exercising the toggle.
+	m.holdMic(tea.KeyCtrlR, true, false)
+	if m.hotwordMuted || ansi.Strip(m.microphoneStatus(true)) != " 🎙️…" {
+		t.Fatal("Ctrl+R did not unmute and show the pending mic icon")
 	}
 }
