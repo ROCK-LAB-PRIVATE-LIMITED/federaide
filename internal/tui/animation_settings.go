@@ -12,27 +12,38 @@ import (
 )
 
 type animationParameter struct {
-	key, title string
-	value      *int
-	minimum    int
+	key, title       string
+	value            *int
+	minimum, maximum int
+	count            bool
 }
 
 func animationParameters(a *config.AnimationSettings) []animationParameter {
 	return []animationParameter{
-		{"start_delay_ms", uiText("animation_start_delay"), &a.StartDelayMS, 0},
-		{"step_ms", uiText("animation_column_duration"), &a.StepMS, 1},
-		{"iphone_step_ms", uiText("animation_iphone_duration"), &a.IPhoneStepMS, 1},
-		{"repeat_delay_ms", uiText("animation_pause"), &a.RepeatDelayMS, 0},
-		{"composer_pause_ms", uiText("animation_composer_pause"), &a.ComposerPauseMS, 1},
+		{"start_delay_ms", uiText("animation_start_delay"), &a.StartDelayMS, 0, config.MaxAnimationMillis, false},
+		{"step_ms", uiText("animation_column_duration"), &a.StepMS, 1, config.MaxAnimationMillis, false},
+		{"iphone_step_ms", uiText("animation_iphone_duration"), &a.IPhoneStepMS, 1, config.MaxAnimationMillis, false},
+		{"repeat_delay_ms", uiText("animation_pause"), &a.RepeatDelayMS, 0, config.MaxAnimationMillis, false},
+		{"composer_pause_ms", uiText("animation_composer_pause"), &a.ComposerPauseMS, 1, config.MaxAnimationMillis, false},
+		{"flourish_duration_ms", uiText("animation_flourish_duration"), &a.FlourishDurationMS, 1, config.MaxAnimationMillis, false},
+		{"flourish_repeats", uiText("animation_flourish_repeats"), &a.FlourishRepeats, 1, config.MaxFlourishRepeats, true},
+		{"flourish_pause_ms", uiText("animation_flourish_pause"), &a.FlourishPauseMS, 0, config.MaxAnimationMillis, false},
 	}
 }
 
 func (p animationParameter) parse(raw string) (int, error) {
 	n, err := strconv.Atoi(strings.TrimSpace(raw))
-	if err != nil || n < p.minimum || n > config.MaxAnimationMillis {
-		return 0, fmt.Errorf(uiText("enter_a_whole_number_from_d_to"), p.minimum, config.MaxAnimationMillis)
+	if err != nil || n < p.minimum || n > p.maximum {
+		return 0, fmt.Errorf(uiText("enter_a_whole_number_from_d_to"), p.minimum, p.maximum)
 	}
 	return n, nil
+}
+
+func (p animationParameter) displayValue() string {
+	if p.count {
+		return strconv.Itoa(*p.value)
+	}
+	return fmt.Sprintf(uiText("d_ms"), *p.value)
 }
 
 const shortcutDirectionKey = "shortcut_direction"
@@ -50,7 +61,11 @@ func (sf *settingsFormState) animationGroup(a config.AnimationSettings, title st
 	fields := make([]huh.Field, 0, len(params)+1)
 	for i, p := range params {
 		sf.animationValues[i] = strconv.Itoa(*p.value)
-		fields = append(fields, huh.NewInput().Title(p.title+" (ms)").Value(&sf.animationValues[i]).
+		title := p.title
+		if !p.count {
+			title += " (ms)"
+		}
+		fields = append(fields, huh.NewInput().Title(title).Value(&sf.animationValues[i]).
 			Validate(func(raw string) error {
 				_, err := p.parse(raw)
 				return err
@@ -90,13 +105,13 @@ func (m *Model) saveAnimationSettings(gs config.GlobalSettings, message string) 
 	return m.showToast(toastSuccess, message)
 }
 
-const animationSettingsUsage = "/settings animation <key> <value>"
+const animationSettingsUsage = "/animations <key> <value>"
 
 func formatAnimationSettings(a config.AnimationSettings) string {
 	var summary strings.Builder
 	summary.WriteString(uiText("animation_parameters"))
 	for _, p := range animationParameters(&a) {
-		fmt.Fprintf(&summary, uiText("s_d_ms"), p.key, *p.value)
+		fmt.Fprintf(&summary, "\n%s = %s", p.key, p.displayValue())
 	}
 	fmt.Fprintf(&summary, "\n%s = %s", shortcutDirectionKey, a.ShortcutDirection)
 	summary.WriteString("\n\n" + animationSettingsUsage)
@@ -137,7 +152,7 @@ func (m *Model) handleAnimationSettings(args []string) tea.Cmd {
 			continue
 		}
 		if len(args) == 1 {
-			m.appendLog(uiText("settings"), fmt.Sprintf(uiText("s_d_ms_settings_animation"), p.key, *p.value, p.key))
+			m.appendLog(uiText("settings"), fmt.Sprintf(uiText("animation_value_and_command"), p.key, p.displayValue(), p.key))
 			return nil
 		}
 		n, err := p.parse(args[1])
@@ -145,7 +160,7 @@ func (m *Model) handleAnimationSettings(args []string) tea.Cmd {
 			return m.showToast(toastError, p.key+" "+err.Error())
 		}
 		*p.value = n
-		return m.saveAnimationSettings(gs, fmt.Sprintf(uiText("updated_s_d_ms"), p.key, n))
+		return m.saveAnimationSettings(gs, fmt.Sprintf(uiText("animation_value_updated"), p.key, p.displayValue()))
 	}
 	return m.showToast(toastError, uiText("unknown_animation_parameter")+args[0])
 }

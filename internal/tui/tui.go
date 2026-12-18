@@ -881,10 +881,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if chat := m.backgroundChatFor(event.session); chat != nil && !chat.done {
 				chat.receive(m.sty, event.msg)
 				voiceCmd := m.backgroundVoice(event.session, event.msg)
-				if turn, ok := event.msg.(turnEndMsg); ok {
-					m.flashAgentBanner(turn.agent)
-					voiceCmd = tea.Batch(voiceCmd, m.ensureRollTick(false))
+				switch entry := event.msg.(type) {
+				case turnEndMsg:
+					m.flashAgentBanner(entry.agent, "", false)
+				case toolCallMsg:
+					m.flashAgentBanner(entry.agent, entry.color, true)
 				}
+				voiceCmd = tea.Batch(voiceCmd, m.ensureRollTick(false))
 				if m.iphoneBackgroundView().chat == chat {
 					return m, tea.Batch(voiceCmd, m.flushBackgroundUpdate(chat))
 				}
@@ -1231,7 +1234,7 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.closeIDE()
 			}
 			item := m.appendUserPrompt(msg.message)
-			m.brand.flash(item.Color, time.Now())
+			m.flashBanner(item.Color)
 			m.wasBusy = true
 			m.idleTicks = 0
 			return m, m.dismissErrorToast()
@@ -1632,7 +1635,7 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case turnEndMsg:
-		m.flashAgentBanner(msg.agent)
+		m.flashAgentBanner(msg.agent, "", false)
 		m.finalizeActiveAI(msg.agent)
 		delete(m.agentTurns, msg.agent)
 		m.syncLayout()
@@ -1675,6 +1678,7 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 
 	case toolCallMsg:
+		m.flashAgentBanner(msg.agent, msg.color, true)
 		m.finalizeActiveAI(msg.agent)
 		queued := m.hasActiveTool(msg.agent)
 		tc := NewToolCallItem(m.sty, msg.agent, msg.color, msg.toolName, msg.args, queued)
@@ -1751,6 +1755,9 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case confirmReqMsg:
+		if m.resolveModeConfirmation(msg) {
+			return m, nil
+		}
 		msg, detail := showContractorApprovalDetails(msg)
 		if detail != "" {
 			m.appendLog(msg.agent, detail)
@@ -2110,11 +2117,8 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 
 		case "ctrl+t":
-			if m.mode == modeChat {
-				newMode := m.orch.CycleMode()
-				m.refreshPromptAndSuggestions()
-				m.syncLayout()
-				return m, m.showToast(toastInfo, uiText("mode")+friendlyMode(newMode))
+			if m.mode == modeChat || m.mode == modeConfirm {
+				return m, m.cycleToolMode()
 			}
 
 		case "ctrl+g":
@@ -2719,6 +2723,46 @@ func styleComposerInputs(p ThemePalette, input *textarea.Model, password *textin
 	password.Cursor.Style = text
 }
 
+func (m *Model) cycleToolMode() tea.Cmd {
+	newMode := m.orch.CycleMode()
+	m.pendingReqs = slices.DeleteFunc(m.pendingReqs, func(req any) bool {
+		confirm, ok := req.(confirmReqMsg)
+		return ok && m.resolveModeConfirmation(confirm)
+	})
+	if confirm, ok := m.activeReq.(confirmReqMsg); ok && m.resolveModeConfirmation(confirm) {
+		m.input.Reset()
+		m.popNextInteractiveReq()
+	}
+	m.refreshPromptAndSuggestions()
+	m.syncLayout()
+	return m.showToast(toastInfo, uiText("mode")+friendlyMode(newMode))
+}
+
+func (m *Model) resolveModeConfirmation(req confirmReqMsg) bool {
+	if req.policy == nil {
+		return false
+	}
+	allowed, required := req.policy()
+	if allowed && required {
+		return false
+	}
+	if turn := m.agentTurns[req.agent]; turn != nil && !turn.waitStarted.IsZero() {
+		turn.waitDuration += time.Since(turn.waitStarted)
+		turn.waitStarted = time.Time{}
+	}
+	if tool := m.activeToolForAgent(req.agent, req.toolName); tool != nil {
+		if allowed {
+			tool.Status = ToolStatusRunning
+			tool.StartedAt = time.Now()
+		} else {
+			tool.Status = ToolStatusCanceled
+			tool.FinishedAt = time.Now()
+		}
+	}
+	req.replyCh <- confirmReply{modeResolved: true}
+	return true
+}
+
 func (m *Model) popNextInteractiveReq() {
 	if len(m.pendingReqs) == 0 {
 		m.activeReq = nil
@@ -2915,7 +2959,6 @@ func (m *Model) handleSubmit(raw string) (tea.Cmd, bool) {
 			}
 		}
 		req.replyCh <- rep
-		m.flashUserBanner()
 		m.popNextInteractiveReq()
 		return nil, false
 
@@ -2931,7 +2974,6 @@ func (m *Model) handleSubmit(raw string) (tea.Cmd, bool) {
 			tc.StartedAt = time.Now()
 		}
 		req.replyCh <- termInputReply{action: "send", input: raw}
-		m.flashUserBanner()
 		m.popNextInteractiveReq()
 		return nil, false
 
@@ -2940,7 +2982,6 @@ func (m *Model) handleSubmit(raw string) (tea.Cmd, bool) {
 		lower := strings.ToLower(trimmed)
 		acc := (lower == "" || lower == "y" || lower == "yes")
 		req.replyCh <- acc
-		m.flashUserBanner()
 		m.popNextInteractiveReq()
 		return nil, false
 
@@ -3020,7 +3061,7 @@ func (m *Model) handleChatSubmit(displayRaw string, pasted []pasteBlock) (tea.Cm
 		m.appendLog(uiText("system"), uiText("error_214")+err.Error())
 		return m.showToast(toastError, err.Error()), false
 	}
-	m.brand.flash(item.Color, time.Now())
+	m.flashBanner(item.Color)
 	m.wasBusy = true
 	m.idleTicks = 0
 	return m.dismissErrorToast(), false
@@ -3031,9 +3072,8 @@ type promptDisplayMsg struct {
 	text string
 }
 
-func (m *Model) flashAgentBanner(agent string) {
-	color := ""
-	if item := m.activeAI[agent]; item != nil {
+func (m *Model) flashAgentBanner(agent, color string, toolCall bool) {
+	if item := m.activeAI[agent]; (color == "" || color == "39") && item != nil {
 		color = item.AgentColor
 	}
 	if (color == "" || color == "39") && m.orch != nil && m.orch.Agents != nil {
@@ -3042,7 +3082,18 @@ func (m *Model) flashAgentBanner(agent string) {
 	if color == "" || color == "39" {
 		color = m.sty.Palette.Accent
 	}
-	m.brand.flash(color, time.Now())
+	now := time.Now()
+	if toolCall && slices.ContainsFunc(m.brand.flairs, func(flair brandFlair) bool {
+		return flair.color == color && flair.active(now)
+	}) {
+		return
+	}
+	m.flashBanner(color)
+}
+
+func (m *Model) flashBanner(color string) {
+	duration, pause, repeats := m.animation.Flourish()
+	m.brand.flash(color, time.Now(), time.Duration(duration)*time.Millisecond, time.Duration(pause)*time.Millisecond, repeats)
 }
 
 func (m *Model) flashUserBanner() {
@@ -3050,7 +3101,7 @@ func (m *Model) flashUserBanner() {
 	if color == "" {
 		color = m.sty.Palette.Primary
 	}
-	m.brand.flash(color, time.Now())
+	m.flashBanner(color)
 }
 
 func (m *Model) appendUserPrompt(text string) *UserMsgItem {

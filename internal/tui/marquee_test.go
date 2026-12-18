@@ -8,6 +8,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/orchestrator"
 )
 
 func TestShortcutsScrollAcrossTheWrapWithoutPausing(t *testing.T) {
@@ -37,11 +38,14 @@ func TestBrandFlairUsesEachColorAndRestoresTheTheme(t *testing.T) {
 	var brand brandLine
 	sty, start := LoadTheme("kitt"), time.Now()
 	const width = 72
+	const sweep = 900 * time.Millisecond
 	idle := brand.render(sty, width, start)
-	brand.flash("#123456", start)
-	brand.flash("#FEDCBA", start)
-	first := brand.render(sty, width, start.Add(brandFlairDuration/2))
-	second := brand.render(sty, width, start.Add(brandFlairDuration+brandFlairDuration/2))
+	brand.flash("#123456", start, sweep, 0, 1)
+	brand.flash("#FEDCBA", start, sweep, 0, 1)
+	brand.render(sty, width, start)
+	first := brand.render(sty, width, start.Add(sweep/2))
+	brand.render(sty, width, start.Add(sweep))
+	second := brand.render(sty, width, start.Add(sweep+sweep/2))
 	for _, frame := range []struct{ output, color string }{{first, "18;52;86"}, {second, "254;220;186"}} {
 		if !strings.Contains(frame.output, frame.color) || ansi.Strip(frame.output) != ansi.Strip(idle) {
 			t.Fatalf("flair did not preserve the banner text and geometry: %q", frame.output)
@@ -61,7 +65,7 @@ func TestBrandFlairUsesEachColorAndRestoresTheTheme(t *testing.T) {
 	if len(changed) < 5 {
 		t.Fatal("the pulse did not blend through intermediate colors")
 	}
-	end := start.Add(2 * brandFlairDuration)
+	end := start.Add(2 * sweep)
 	if brand.flairActive(end) || brand.render(sty, width, end) != idle {
 		t.Fatal("banner did not return to the base theme after the last color")
 	}
@@ -101,5 +105,78 @@ func TestShortcutDirectionSettingScrollsLeftToRightAndPersists(t *testing.T) {
 	form.shortcutDirection = config.ShortcutScrollRightToLeft
 	if err := form.applyAnimationValues(&m.animation); err != nil || m.animation.ShortcutDirection != config.ShortcutScrollRightToLeft {
 		t.Fatalf("animation form did not apply direction: %v", err)
+	}
+}
+
+func TestBrandFlairRepeatsAtConfiguredSpeedAndInterval(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	m := Model{sty: LoadTheme("kitt"), animation: config.LoadGlobalSettings().Animation}
+	if m.animation.FlourishRepeats != 3 {
+		t.Fatal("expected three sweeps by default")
+	}
+	m.handleSlashCommand("/animations flourish_duration_ms 420")
+	m.handleSlashCommand("/animations flourish_pause_ms 60")
+	m.handleSlashCommand("/animations flourish_repeats 4")
+	if duration, pause, repeats := config.LoadGlobalSettings().Animation.Flourish(); duration != 420 || pause != 60 || repeats != 4 {
+		t.Fatalf("unexpected persisted flourish settings: %d %d %d", duration, pause, repeats)
+	}
+	m.flashBanner("#123456")
+	const sweep = 420 * time.Millisecond
+	const cycle = 480 * time.Millisecond
+	const width = 72
+	start := time.Now()
+	idle := m.brand.render(m.sty, width, start)
+	for repeat := time.Duration(0); repeat < 4; repeat++ {
+		m.brand.render(m.sty, width, start.Add(repeat*cycle))
+		if frame := m.brand.render(m.sty, width, start.Add(repeat*cycle+sweep/2)); frame == idle {
+			t.Fatalf("missing sweep %d", repeat+1)
+		}
+		if frame := m.brand.render(m.sty, width, start.Add(repeat*cycle+sweep)); frame != idle {
+			t.Fatalf("missing pause after sweep %d", repeat+1)
+		}
+	}
+	if m.brand.flairActive(start.Add(3*cycle + sweep)) {
+		t.Fatal("flourish kept running past its final sweep")
+	}
+}
+
+func TestToolCallBannerUsesCallingAgentsColor(t *testing.T) {
+	m := Model{sty: LoadTheme("kitt"), orch: &orchestrator.Orchestrator{}, activeTools: make(map[string][]*ToolCallItem),
+		activeAI: map[string]*AIMsgItem{"Rita": {AgentColor: "#AABBCC", Streaming: true}}}
+	m.updateInner(toolCallMsg{agent: "Rita", color: "#123456", toolName: "search_web"})
+	if len(m.brand.flairs) != 1 || m.brand.flairs[0].color != "#123456" {
+		t.Fatalf("tool call did not use its own agent color: %+v", m.brand.flairs)
+	}
+	m.updateInner(toolCallMsg{agent: "Rita", color: "#123456", toolName: "fetch_url"})
+	if len(m.brand.flairs) != 1 {
+		t.Fatal("a rapid same-color tool call queued a duplicate sweep sequence")
+	}
+	m.updateInner(turnEndMsg{agent: "Rita"})
+	if len(m.brand.flairs) != 2 {
+		t.Fatal("a tool sweep suppressed the end-of-turn sweep")
+	}
+}
+
+func TestAgentFlairWaitsForTheIPhoneBannerToDraw(t *testing.T) {
+	var brand brandLine
+	const width = 72
+	const sweep = 500 * time.Millisecond
+	sty, eventTime := LoadTheme("kitt"), time.Now()
+	brand.flash("#123456", eventTime, sweep, 0, 3)
+	later := eventTime.Add(8 * time.Second)
+	if !brand.flairActive(later) {
+		t.Fatal("the undrawn flourish expired while the banner was hidden")
+	}
+	idle := brand.render(sty, width, later)
+	for i := range 3 {
+		// Leave more than a whole sweep between repaint opportunities.
+		start := later.Add(time.Duration(i) * 2 * time.Second)
+		brand.render(sty, width, start)
+		frame := start.Add(sweep / 2)
+		if brand.render(sty, width, frame) == idle {
+			t.Fatalf("missing visible sweep %d after the delayed redraw", i+1)
+		}
 	}
 }

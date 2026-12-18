@@ -70,13 +70,11 @@ var builtinToolNames = []string{
 	"visual_computer_operation", "send_file_to_telegram",
 }
 
-func globalSettingNodes(gs config.GlobalSettings) []cmdNode {
-	schema := affect.LoadAffectSchema(false)
-	nodes := make([]cmdNode, 0, 2+len(globalSettingSpecs))
+func animationSettingNodes(gs config.GlobalSettings) []cmdNode {
 	animationNodes := []cmdNode{{Name: "list", Desc: uiText("show_current_animation_timings"), AutoGo: true}}
 	for _, p := range animationParameters(&gs.Animation) {
-		cur := fmt.Sprintf(uiText("d_ms"), *p.value)
-		animationNodes = append(animationNodes, cmdNode{Name: p.key, Desc: p.title + " (cur: " + cur + ")", NeedsArg: true, Children: settingValueHint("<ms>", cur)})
+		cur := p.displayValue()
+		animationNodes = append(animationNodes, cmdNode{Name: p.key, Desc: p.title + " (cur: " + cur + ")", NeedsArg: true, Children: settingValueHint("<value>", cur)})
 	}
 
 	var directions []cmdNode
@@ -84,6 +82,13 @@ func globalSettingNodes(gs config.GlobalSettings) []cmdNode {
 		directions = append(directions, cmdNode{Name: direction.Value, Desc: direction.Key, AutoGo: true})
 	}
 	animationNodes = append(animationNodes, cmdNode{Name: shortcutDirectionKey, Desc: uiText("animation_shortcut_direction"), NeedsArg: true, Children: directions})
+
+	return animationNodes
+}
+
+func globalSettingNodes(gs config.GlobalSettings) []cmdNode {
+	schema := affect.LoadAffectSchema(false)
+	nodes := make([]cmdNode, 0, 2+len(globalSettingSpecs))
 
 	for _, spec := range globalSettingSpecs {
 		var node cmdNode
@@ -102,7 +107,7 @@ func globalSettingNodes(gs config.GlobalSettings) []cmdNode {
 		if spec.key == "language" {
 			nodes = append(nodes,
 				cmdNode{Name: "list", Desc: uiText("show_all_global_settings_and"), AutoGo: true},
-				cmdNode{Name: "animation", Desc: uiText("scrolling_text_timings"), AutoGo: true, Children: animationNodes},
+				cmdNode{Name: "animation", Desc: uiText("scrolling_text_timings"), AutoGo: true, Children: animationSettingNodes(gs)},
 			)
 		}
 	}
@@ -194,6 +199,7 @@ func buildSlashCommandTree(ctx CompletionContext) []cmdNode {
 		}},
 		{Name: "/agents", Desc: uiText("interactive_agent_switcher_editor"), AutoGo: true},
 		{Name: "/sessions", Desc: uiText("browse_and_load_saved_sessions"), AutoGo: true},
+		{Name: "/animations", Desc: uiText("animation_parameters"), AutoGo: true, Children: animationSettingNodes(config.LoadGlobalSettings())},
 		{Name: "/schedule", Desc: uiText("schedule_title"), AutoGo: true},
 		{Name: "/background", Desc: uiText("background_manager_title"), AutoGo: true},
 		{Name: "/dispatch_permissions", Desc: uiText("dispatch_policy_title"), AutoGo: true},

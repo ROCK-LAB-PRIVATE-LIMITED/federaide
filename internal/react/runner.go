@@ -78,6 +78,7 @@ type ToolEntry struct {
 	Def                  llm.ToolDefinition
 	BoundToLLM           bool
 	RequiresConfirmation bool
+	livePermission       func() (allowed, required bool)
 	IsInternal           bool
 	Execute              func(ctx context.Context, args map[string]any) string
 }
@@ -127,7 +128,7 @@ func BuildToolRegistry(
 	if sm != nil {
 		owner.Conversation = sm.CurrentSessionID()
 	}
-	checkTerminal := func(name string) (bool, bool) {
+	checkToolPermission := func(name string) (bool, bool) {
 		if sm != nil && !sm.IsCurrent() {
 			return false, false
 		}
@@ -164,7 +165,7 @@ func BuildToolRegistry(
 				return terminalPermissionError()
 			}
 			if _, paging := args["output_id"]; terminal && paging {
-				if live, _ := checkTerminal(name); !live {
+				if live, _ := checkToolPermission(name); !live {
 					return terminalPermissionError()
 				}
 				return readTerminalOutput(name, args, tools.TerminalOwnerFrom(terminalContext(ctx, owner)))
@@ -172,7 +173,7 @@ func BuildToolRegistry(
 			if reason := validate(args); reason != "" {
 				return reason
 			}
-			live, confirm := checkTerminal(name)
+			live, confirm := checkToolPermission(name)
 			if !live {
 				return terminalPermissionError()
 			}
@@ -180,13 +181,16 @@ func BuildToolRegistry(
 			approved := false
 			if confirm && mutates(args) {
 				entry := ToolEntry{Def: def}
+				if terminalRuntime.Mode != nil {
+					entry.livePermission = func() (bool, bool) { return checkToolPermission(name) }
+				}
 				if reason := entry.confirm(ctx, hooks, agent.Name, args, paths.WorkspaceDir()); reason != "" {
 					return reason
 				}
 				approved = true
 			}
 			authorize := func() bool {
-				live, confirm := checkTerminal(name)
+				live, confirm := checkToolPermission(name)
 				return ctx.Err() == nil && live && (!confirm || !mutates(args) || approved)
 			}
 			if !authorize() {
@@ -894,12 +898,16 @@ func BuildToolRegistry(
 		}
 
 		if allowed {
-			reg.entries[name] = ToolEntry{
+			entry := ToolEntry{
 				Def:                  def,
 				BoundToLLM:           true,
 				RequiresConfirmation: reqConfirm,
 				Execute:              execFn,
 			}
+			if highPriv && terminalRuntime.Mode != nil {
+				entry.livePermission = func() (bool, bool) { return checkToolPermission(name) }
+			}
+			reg.entries[name] = entry
 			reg.llmDefs = append(reg.llmDefs, def)
 		}
 	}
@@ -981,7 +989,7 @@ func BuildToolRegistry(
 		p := profile
 		permit := func(ctx context.Context) bool {
 			current, ok := config.Contractor(name)
-			live, _ := checkTerminal(name)
+			live, _ := checkToolPermission(name)
 			return ctx.Err() == nil && live && ok && current.Fingerprint("") == p.Fingerprint("")
 		}
 		registerTerminal(contractorDefinition(name, false), validateContractorArgs, contractorMutates, func(ctx context.Context, args map[string]any) string {
@@ -992,7 +1000,7 @@ func BuildToolRegistry(
 		})
 	}
 	registerScheduleProposal(reg, hooks, mode, terminalRuntime.Mode, agent)
-	registerActiveSkills(library, agent, mode, hooks, reg, registerCandidate)
+	registerActiveSkills(library, agent, mode, hooks, terminalRuntime.Mode, checkToolPermission, reg, registerCandidate)
 	return reg
 }
 
@@ -1575,12 +1583,12 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 							rawOut = fmt.Sprintf("Error: Tool '%s' is not registered.", tName)
 							return
 						}
-						if entry.RequiresConfirmation {
+						if entry.RequiresConfirmation || entry.livePermission != nil {
 							if reason := entry.confirm(ctx, r.hooks, agent.Name, parsedArgs, r.paths.WorkspaceDir()); reason != "" {
 								rawOut = reason
 								return
 							}
-							if emotionsActive {
+							if emotionsActive && entry.RequiresConfirmation {
 								affect.ApplyTelemetryEvent(r.paths, agent, "user_confirm_approved", 1.0, true, noAffect, r.sm.CurrentSessionID(), nil, "User", allAgents)
 							}
 						}

@@ -194,6 +194,15 @@ func takeSubagentSlot(ctx context.Context, slots chan struct{}) bool {
 	}
 }
 
+type confirmationPolicyKey struct{}
+
+// ToolConfirmationPolicy is present only for confirmations governed by a live
+// foreground permission mode. Required approvals have no policy override.
+func ToolConfirmationPolicy(ctx context.Context) func() (allowed, required bool) {
+	policy, _ := ctx.Value(confirmationPolicyKey{}).(func() (bool, bool))
+	return policy
+}
+
 func (entry ToolEntry) confirm(ctx context.Context, hooks Hooks, label string, args map[string]any, workspace string) string {
 	name := entry.Def.Function.Name
 	if name == "edit_file" {
@@ -202,6 +211,16 @@ func (entry ToolEntry) confirm(ctx context.Context, hooks Hooks, label string, a
 		if _, _, _, reason := tools.ValidateEditFile(workspace, fp, search); reason != "" {
 			return reason
 		}
+	}
+	if entry.livePermission != nil {
+		allowed, required := entry.livePermission()
+		if !allowed || ctx.Err() != nil {
+			return i18n.T("tool_permission_changed", "Error: Tool permission changed or the action was cancelled.")
+		}
+		if !required {
+			return ""
+		}
+		ctx = context.WithValue(ctx, confirmationPolicyKey{}, entry.livePermission)
 	}
 	if hooks == nil {
 		return "Error: Tool execution requires user confirmation."
@@ -225,6 +244,12 @@ func (entry ToolEntry) confirm(ctx context.Context, hooks Hooks, label string, a
 	ok, comment := hooks.ConfirmToolExecution(ctx, label, name, args)
 	if ctx.Err() != nil {
 		return "Error: Tool execution aborted by user."
+	}
+	if entry.livePermission != nil {
+		allowed, _ := entry.livePermission()
+		if !allowed {
+			return i18n.T("tool_permission_changed", "Error: Tool permission changed or the action was cancelled.")
+		}
 	}
 	if !ok {
 		msg := fmt.Sprintf("Error: Tool execution of '%s' was rejected by the user.", name)
@@ -380,7 +405,7 @@ func runSubagent(ctx context.Context, worker *subagentWorker, id, workspace stri
 			default:
 				arguments = secrets.RedactArguments(arguments)
 				progress(SubagentTool, name, remaining)
-				if entry.RequiresConfirmation {
+				if entry.RequiresConfirmation || entry.livePermission != nil {
 					output = entry.confirm(ctx, hooks, "Subagent", arguments, workspace)
 				}
 				if output == "" {

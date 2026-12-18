@@ -300,6 +300,9 @@ func renderConfirmCard(sty Styles, req confirmReqMsg, width int) string {
 
 	}
 	hint := sty.DialogHint.Render(uiText("type_y_to_allow_n"))
+	if req.policy != nil {
+		hint += "\n" + sty.DialogHint.Render(uiText("tool_approval_mode_shortcut"))
+	}
 	if contractorDetails != "" {
 		label := "contractor_expand_approval"
 		if req.detailsShown {

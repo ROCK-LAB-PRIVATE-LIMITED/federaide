@@ -361,8 +361,12 @@ func (m *Model) backgroundKey(key tea.KeyMsg) (tea.Cmd, bool) {
 			}
 			return nil, true
 		case "enter":
-			if chat.inputVisible && !chat.done && chat.submit() {
-				m.flashUserBanner()
+			if chat.inputVisible && !chat.done {
+				_, clarifying := chat.request.(clarifyReqMsg)
+				userMessage := chat.request == nil || clarifying
+				if chat.submit() && userMessage {
+					m.flashUserBanner()
+				}
 			}
 			return nil, true
 		case "ctrl+c":
@@ -503,10 +507,14 @@ func (m *Model) renderBackgroundChat(chat *backgroundChat) string {
 	if len(bottom) >= h {
 		return strings.Join(bottom[len(bottom)-h:], "\n")
 	}
-	if iphoneMode.Load() {
-		return m.renderInlineChat(chat.items, chat.expanded, &chat.nativeChatScrollback, append([]string{header}, bottom...), w)
+	top := []string{header}
+	if h-len(bottom) > 2 {
+		top = append(top, m.brand.render(m.sty, w, m.rollNow))
 	}
-	room := max(0, h-1-len(bottom))
+	if iphoneMode.Load() {
+		return m.renderInlineChat(chat.items, chat.expanded, &chat.nativeChatScrollback, append(top, bottom...), w)
+	}
+	room := max(0, h-len(top)-len(bottom))
 	var lines []string
 	for _, item := range chat.items {
 		body := item.Render(m.sty, w, chat.expanded)
@@ -518,5 +526,5 @@ func (m *Model) renderBackgroundChat(chat *backgroundChat) string {
 	chat.scroll = min(chat.scroll, max(0, len(lines)-room))
 	end := max(0, len(lines)-chat.scroll)
 	visible := lines[max(0, end-room):end]
-	return strings.Join(append(append([]string{header}, visible...), bottom...), "\n")
+	return strings.Join(append(append(top, visible...), bottom...), "\n")
 }

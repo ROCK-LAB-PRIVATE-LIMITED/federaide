@@ -92,8 +92,9 @@ type toolErrorMsg struct {
 }
 
 type confirmReply struct {
-	approved bool
-	comment  string
+	approved     bool
+	comment      string
+	modeResolved bool
 }
 
 type confirmReqMsg struct {
@@ -101,6 +102,7 @@ type confirmReqMsg struct {
 	agent        string
 	toolName     string
 	args         map[string]any
+	policy       func() (allowed, required bool)
 	replyCh      chan confirmReply
 }
 
@@ -316,18 +318,33 @@ func (h *Hooks) OnToolError(agentName, color, toolName, errMsg string) {
 }
 
 func (h *Hooks) ConfirmToolExecution(ctx context.Context, agentName, toolName string, args map[string]any) (bool, string) {
-	ch := make(chan confirmReply, 1)
-	h.send(confirmReqMsg{
-		agent:    agentName,
-		toolName: toolName,
-		args:     args,
-		replyCh:  ch,
-	})
-	select {
-	case <-ctx.Done():
-		return false, ""
-	case r := <-ch:
-		return r.approved, r.comment
+	var policy func() (bool, bool)
+	if !h.background {
+		policy = react.ToolConfirmationPolicy(ctx)
+	}
+	for {
+		if ctx.Err() != nil {
+			return false, ""
+		}
+		if policy != nil {
+			allowed, required := policy()
+			if !allowed || !required {
+				return allowed, ""
+			}
+		}
+		ch := make(chan confirmReply, 1)
+		if !h.send(confirmReqMsg{agent: agentName, toolName: toolName, args: args, policy: policy, replyCh: ch}) {
+			return false, ""
+		}
+		select {
+		case <-ctx.Done():
+			return false, ""
+		case reply := <-ch:
+			if policy == nil || !reply.modeResolved {
+				return reply.approved, reply.comment
+			}
+			// Recheck in case the mode changed again before the tool resumed.
+		}
 	}
 }
 

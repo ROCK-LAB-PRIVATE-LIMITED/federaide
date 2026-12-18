@@ -142,7 +142,7 @@ func (m *Model) ensureRollTick(probe bool) tea.Cmd {
 		return nil
 	}
 	_, waveDelay := m.composerWave(now)
-	flair := m.brand.flairActive(now)
+	flair := m.overlay == overlayNone && m.brand.flairActive(now)
 	if !probe && !m.rollVisible && waveDelay == 0 && !flair {
 		return nil
 	}

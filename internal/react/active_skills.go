@@ -29,6 +29,7 @@ func ActiveSkillManagementTools() []string {
 type activeSkillRegistration func(string, llm.ToolDefinition, bool, func(context.Context, map[string]any) string)
 
 func registerActiveSkills(library activeskill.Library, agent config.AgentConfig, mode OperatingMode, hooks Hooks,
+	liveMode func() OperatingMode, checkPermission func(string) (bool, bool),
 	reg *ToolRegistry, register activeSkillRegistration) {
 	define := func(name, description string, required []string, fields map[string]string) llm.ToolDefinition {
 		props := make(map[string]any, len(fields))
@@ -129,11 +130,23 @@ func registerActiveSkills(library activeskill.Library, agent config.AgentConfig,
 		}), false, func(ctx context.Context, args map[string]any) string {
 		action := text(args, "action")
 		if action != "list" && action != "read" {
-			if mode == ModeSafe {
+			currentMode := mode
+			if liveMode != nil {
+				currentMode = liveMode()
+			}
+			if currentMode == ModeSafe {
 				return i18n.T("active_skill_safe", "Active skill execution and changes require SEMI-AUTO or FULL-AUTO mode.")
 			}
-			if mode == ModeSemiAuto {
+			if currentMode == ModeSemiAuto || liveMode != nil {
 				entry := ToolEntry{Def: llm.ToolDefinition{Function: llm.FunctionDefinition{Name: fix}}, RequiresConfirmation: true}
+				if liveMode != nil {
+					entry.livePermission = func() (bool, bool) {
+						if liveMode() == ModeSafe {
+							return false, false
+						}
+						return checkPermission(fix)
+					}
+				}
 				if reason := entry.confirm(ctx, hooks, agent.Name, args, library.Workspace); reason != "" {
 					return reason
 				}

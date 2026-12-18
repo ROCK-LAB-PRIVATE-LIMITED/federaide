@@ -920,7 +920,6 @@ func (s *SystemLogItem) Render(sty Styles, width int, _ bool) string {
 
 // --- Banner Item ---
 
-const brandFlairDuration = 900 * time.Millisecond
 const brandColorScale = 256
 
 type brandRGB [3]int
@@ -954,8 +953,15 @@ func (c brandRGB) appendStripe(out *strings.Builder) {
 }
 
 type brandFlair struct {
-	color string
-	start time.Time
+	color        string
+	start        time.Time
+	sweep, cycle time.Duration
+	remaining    int
+	painted      bool
+}
+
+func (f brandFlair) active(now time.Time) bool {
+	return f.remaining > 1 || !f.painted || now.Sub(f.start) < f.sweep
 }
 
 type brandLine struct {
@@ -968,19 +974,17 @@ type brandLine struct {
 }
 
 func (b *brandLine) flairActive(now time.Time) bool {
-	return len(b.flairs) > 0 && now.Before(b.flairs[len(b.flairs)-1].start.Add(brandFlairDuration))
+	return len(b.flairs) > 0 && b.flairs[len(b.flairs)-1].active(now)
 }
 
-func (b *brandLine) flash(color string, now time.Time) {
+func (b *brandLine) flash(color string, now time.Time, sweep, pause time.Duration, repeats int) {
 	b.discardFinishedFlairs(now)
-	if n := len(b.flairs); n > 0 {
-		now = b.flairs[n-1].start.Add(brandFlairDuration)
-	}
-	b.flairs = append(b.flairs, brandFlair{color: color, start: now})
+	cycle := sweep + pause
+	b.flairs = append(b.flairs, brandFlair{color: color, remaining: repeats, sweep: sweep, cycle: cycle})
 }
 
 func (b *brandLine) discardFinishedFlairs(now time.Time) {
-	for len(b.flairs) > 0 && !now.Before(b.flairs[0].start.Add(brandFlairDuration)) {
+	for len(b.flairs) > 0 && !b.flairs[0].active(now) {
 		b.flairs[0] = brandFlair{}
 		b.flairs = b.flairs[1:]
 	}
@@ -991,17 +995,29 @@ func (b *brandLine) render(sty Styles, width int, now time.Time) string {
 		b.cache(sty, width)
 	}
 	b.discardFinishedFlairs(now)
-	if len(b.flairs) == 0 || len(b.stripes) == 0 || now.Before(b.flairs[0].start) {
+	if len(b.flairs) == 0 || len(b.stripes) == 0 {
 		return b.cachedOut
 	}
 
-	flair := b.flairs[0]
+	flair := &b.flairs[0]
+	// A native scrollback repaint can delay frames on iPhone. Advance one
+	// sweep at a time so an unseen sweep cannot expire in the queue.
+	elapsed := now.Sub(flair.start)
+	if flair.start.IsZero() || (!flair.painted && elapsed >= flair.sweep) || elapsed >= flair.cycle {
+		if flair.painted {
+			flair.remaining--
+		}
+		flair.start, flair.painted, elapsed = now, false, 0
+	}
+	if elapsed >= flair.sweep {
+		return b.cachedOut
+	}
 	target := brandColor(flair.color, b.stripes[len(b.stripes)-1])
 	// Move the pulse center in sub-column units and ease both edges to zero.
 	// Keep frame calculations integer-only for iPhone/iSH's soft-float build.
 	radius := max(2, len(b.stripes)/4) * brandColorScale
 	travel := int64((len(b.stripes)-1)*brandColorScale + 2*radius)
-	center := int(now.Sub(flair.start).Microseconds()*travel/brandFlairDuration.Microseconds()) - radius
+	center := int(elapsed.Microseconds()*travel/flair.sweep.Microseconds()) - radius
 	var out strings.Builder
 	out.Grow(len(b.cachedOut))
 	out.WriteString(b.prefix)
@@ -1011,6 +1027,7 @@ func (b *brandLine) render(sty Styles, width int, now time.Time) string {
 		distance = max(distance, -distance)
 		fade := max(0, brandColorScale-distance*brandColorScale/radius)
 		weight := fade * fade * (3*brandColorScale - 2*fade) / (brandColorScale * brandColorScale)
+		flair.painted = flair.painted || weight >= brandColorScale/4
 		base.blend(target, weight).appendStripe(&out)
 	}
 	out.WriteString("\x1b[39;22m")
