@@ -15,6 +15,7 @@ import (
 type contractorThreadResult struct {
 	config.SavedContractorThread
 	UpdatedSecondsAgo *int64 `json:"updated_seconds_ago,omitempty"`
+	UpdatedSource     string `json:"updated_source,omitempty"`
 }
 
 func decodeContractorThreads(tool, value string) ([]contractorThreadResult, bool) {
@@ -62,6 +63,9 @@ func contractorThreadLines(sty Styles, threads []contractorThreadResult, width i
 	}
 	for _, thread := range threads {
 		heading := oneLine(contractor.SafeText(thread.Reference)) + " · " + contractorUpdateLabel(thread.UpdatedSecondsAgo)
+		if thread.UpdatedSource == "file_mtime" {
+			heading += " · " + uiText("contractor_updated_file_time")
+		}
 		lines = append(lines, chatLine{text: heading, style: sty.DialogHint, width: width})
 		lines = appendContractorPreview(lines, sty, thread.Folder, width, 1, expanded)
 	}

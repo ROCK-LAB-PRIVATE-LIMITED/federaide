@@ -32,9 +32,10 @@ func TestContractorThreadListShowsKnownAndUnknownActivity(t *testing.T) {
 	sty := LoadTheme("kitt")
 	item := NewToolCallItem(sty, "Rita", "", "contractor_codex", nil, false)
 	item.Status = ToolStatusSuccess
-	item.Summary = `[{"resume_ref":"thread-1","folder":"/work","updated_seconds_ago":0},{"resume_ref":"thread-2","folder":"/old"}]`
+	item.Summary = `[{"resume_ref":"thread-1","folder":"/work","updated_seconds_ago":0,"updated_source":"file_mtime"},{"resume_ref":"thread-2","folder":"/old"}]`
 	result := item.Render(sty, 100, false)
-	if !strings.Contains(result, "Updated just now") || !strings.Contains(result, "Last update unknown") || strings.Contains(result, "resume_ref") {
+	if !strings.Contains(result, "Updated just now") || !strings.Contains(result, "Estimated from file time") ||
+		!strings.Contains(result, "Last update unknown") || strings.Contains(result, "resume_ref") {
 		t.Fatalf("unexpected thread list %q", result)
 	}
 }

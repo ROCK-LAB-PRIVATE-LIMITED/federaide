@@ -177,15 +177,34 @@ func runContractor(ctx context.Context, profile contractor.Profile, owner tools.
 		if err != nil {
 			return fail(err)
 		}
+		missing := make(map[string]contractor.Thread)
+		localThreads := make([]contractor.Thread, 0, len(threads))
+		for _, entry := range threads {
+			if !entry.UpdatedAt.IsZero() {
+				continue
+			}
+			thread, err := ks.ContractorThread(owner.Team, owner.Agent, entry.Reference)
+			if err == nil && thread.Tool == profile.ToolName() {
+				missing[entry.Reference] = thread
+				localThreads = append(localThreads, thread)
+			}
+		}
+		fileTimes := contractor.LocalTranscriptTimes(ctx, profile.Format, localThreads)
 		type reportedThread struct {
 			config.SavedContractorThread
 			UpdatedSecondsAgo *int64 `json:"updated_seconds_ago,omitempty"`
+			UpdatedSource     string `json:"updated_source,omitempty"`
 		}
 		reported := make([]reportedThread, 0, len(threads))
 		now := time.Now()
 		for _, thread := range threads {
+			source := ""
+			if at := fileTimes[missing[thread.Reference]]; !at.IsZero() {
+				thread.UpdatedAt = at
+				source = "file_mtime"
+			}
 			thread.Folder = ks.RedactManagedText(owner.Team, contractor.SafeText(thread.Folder))
-			reported = append(reported, reportedThread{thread, contractor.SecondsSinceUpdate(now, thread.UpdatedAt)})
+			reported = append(reported, reportedThread{thread, contractor.SecondsSinceUpdate(now, thread.UpdatedAt), source})
 		}
 		data, _ := json.Marshal(reported)
 		return string(data)

@@ -1993,3 +1993,4 @@ Remaining output:
 "contractor_updated_now","Updated just now","এইমাত্র হালনাগাদ হয়েছে","अभी अपडेट हुआ"
 "contractor_updated_ago","Updated %s ago","%s আগে হালনাগাদ হয়েছে","%s पहले अपडेट हुआ"
 "contractor_no_saved_threads","No saved contractor sessions.","কোনো সংরক্ষিত কন্ট্রাক্টর সেশন নেই।","कोई सहेजा गया कॉन्ट्रैक्टर सत्र नहीं है।"
+"contractor_updated_file_time","Estimated from file time","ফাইলের সময় থেকে অনুমান","फ़ाइल के समय से अनुमानित"

@@ -29,6 +29,60 @@ func (h *contractorScheduleHooks) ProposeSchedule(ctx context.Context, _, prompt
 	return ok
 }
 
+func TestLegacyContractorThreadReportEstimatesFileTime(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", home)
+	folder := t.TempDir()
+	paths := config.NewPaths(folder)
+	ks := config.NewKeystore(paths, false)
+	if err := ks.Unlock("password"); err != nil {
+		t.Fatal(err)
+	}
+	profile := contractor.Profile{Name: "claude", Format: "claude-cli"}
+	owner := tools.TerminalOwner{Team: paths.TeamDir(), Agent: "Rita"}
+	thread := contractor.Thread{Tool: profile.ToolName(), SessionID: "12345678-1234-1234-1234-123456789abc", Folder: folder}
+	if _, err := ks.RememberContractorThread(owner.Team, owner.Agent, thread, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(home, "projects", "project", thread.SessionID+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("private transcript"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	modified := time.Now().Add(-2 * time.Minute).Truncate(time.Second)
+	if err := os.Chtimes(path, modified, modified); err != nil {
+		t.Fatal(err)
+	}
+	report := func() string {
+		return runContractor(t.Context(), profile, owner, folder, ks, nil, map[string]any{"action": "threads"},
+			func(context.Context) bool { return true }, nil, func() bool { return false })
+	}
+	result := report()
+	if !strings.Contains(result, `"updated_source":"file_mtime"`) ||
+		!strings.Contains(result, `"updated_seconds_ago":`) ||
+		strings.Contains(result, "private transcript") || strings.Contains(result, thread.SessionID) {
+		t.Fatalf("legacy report did not return only an estimated timestamp: %s", result)
+	}
+	saved, err := ks.RecentContractorThreads(owner.Team, owner.Agent, profile.ToolName())
+	if err != nil || len(saved) != 1 || !saved[0].UpdatedAt.IsZero() {
+		t.Fatalf("estimate replaced the stored observation: %+v (%v)", saved, err)
+	}
+	recorded := modified.Add(-time.Hour)
+	if _, err := ks.RememberContractorThread(owner.Team, owner.Agent, thread, recorded); err != nil {
+		t.Fatal(err)
+	}
+	result = report()
+	var observed []config.SavedContractorThread
+	if err := json.Unmarshal([]byte(result), &observed); err != nil || len(observed) != 1 ||
+		!observed[0].UpdatedAt.Equal(recorded) || strings.Contains(result, "file_mtime") {
+		t.Fatalf("file time overrode the actual observation: %s (%v)", result, err)
+	}
+}
+
 func TestRateLimitedContractorCanResumeFromNewChatAndScheduledRun(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
