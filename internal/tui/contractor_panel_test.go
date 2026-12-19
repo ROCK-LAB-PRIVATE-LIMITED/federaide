@@ -116,8 +116,25 @@ func TestContractorListDeletesOnlyAfterConfirmation(t *testing.T) {
 	if err := config.SaveGlobalSettings(settings); err != nil {
 		t.Fatal(err)
 	}
-	panel := &contractorPanel{profiles: config.ConfiguredContractors(), listCursor: 1}
-	model := &Model{contractorPanel: panel, overlay: overlayContractors}
+	panel := &contractorPanel{profiles: config.ConfiguredContractors()}
+	model := &Model{contractorPanel: panel, overlay: overlayContractors, sty: LoadTheme("kitt")}
+	if !strings.Contains(model.renderContractors(80, 18), uiText("contractor_delete_action")) {
+		t.Fatal("the manager did not show Delete contractor")
+	}
+	model.contractorKey(tea.KeyMsg{Type: tea.KeyDown})
+	model.contractorKey(tea.KeyMsg{Type: tea.KeyEnter})
+	if !panel.deletePicker || panel.deleteProfile != nil {
+		t.Fatal("Delete should open a profile picker")
+	}
+	model.contractorKey(tea.KeyMsg{Type: tea.KeyEnter})
+	if panel.deleteProfile == nil || panel.deleteProfile.Name != "invalid" {
+		t.Fatal("the picker did not open confirmation for the selected profile")
+	}
+	model.contractorKey(tea.KeyMsg{Type: tea.KeyEsc})
+	model.contractorKey(tea.KeyMsg{Type: tea.KeyEsc})
+	if panel.deletePicker || panel.deleteProfile != nil || len(config.ConfiguredContractors()) != 2 {
+		t.Fatal("escaping the picker or confirmation removed a contractor")
+	}
 	model.contractorKey(tea.KeyMsg{Type: tea.KeyCtrlD})
 	if panel.deleteProfile == nil || panel.deleteProfile.Name != "invalid" {
 		t.Fatal("saved invalid profile was missing from the delete flow")
@@ -131,5 +148,36 @@ func TestContractorListDeletesOnlyAfterConfirmation(t *testing.T) {
 	model.contractorKey(tea.KeyMsg{Type: tea.KeyEnter})
 	if got := config.ConfiguredContractors(); len(got) != 1 || got[0].Name != "other" || len(panel.profiles) != 1 {
 		t.Fatalf("list did not refresh after deleting just the selected profile: %+v", got)
+	}
+}
+
+func TestContractorDeleteCommandCompletesAndRequiresConfirmation(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	settings := config.LoadGlobalSettings()
+	settings.Contractors = []contractor.Profile{{Name: "repair_me", Format: "unsupported"}}
+	if err := config.SaveGlobalSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	_, commands := ComputeCompletions("/contractors ", CompletionContext{})
+	if !slices.ContainsFunc(commands, func(candidate CompletionCandidate) bool { return strings.TrimSpace(candidate.Insert) == "delete" }) {
+		t.Fatal("Delete is missing from command completion")
+	}
+	_, names := ComputeCompletions("/contractors delete ", CompletionContext{})
+	if !slices.ContainsFunc(names, func(candidate CompletionCandidate) bool { return candidate.Insert == "repair_me" }) {
+		t.Fatal("an invalid saved profile was missing from delete completion")
+	}
+	model := &Model{orch: &orchestrator.Orchestrator{Paths: config.NewPaths(home)}}
+	model.contractorCommand([]string{"delete", "repair_me"})
+	panel := model.contractorPanel
+	if panel == nil || panel.deleteProfile == nil || panel.deleteProfile.Name != "repair_me" ||
+		panel.deleteCursor != 0 || len(config.ConfiguredContractors()) != 1 {
+		t.Fatal("the named command did not open a safe confirmation")
+	}
+	model.contractorKey(tea.KeyMsg{Type: tea.KeyDown})
+	model.contractorKey(tea.KeyMsg{Type: tea.KeyEnter})
+	if len(config.ConfiguredContractors()) != 0 {
+		t.Fatal("the confirmed removal did not delete the profile")
 	}
 }

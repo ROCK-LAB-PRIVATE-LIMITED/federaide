@@ -44,11 +44,15 @@ var contractorLabels = [...]string{
 var contractorApprovalModes = []string{contractor.ApprovalAsk, contractor.ApprovalDefer, contractor.ApprovalStop, contractor.ApprovalYOLO}
 var contractorApprovalViews = []string{contractor.ApprovalCompact, contractor.ApprovalFull}
 
+const contractorProfileRow = 2 // Add and Delete precede the saved profiles.
+
 type contractorPanel struct {
 	profiles           []contractor.Profile
 	draft              *contractor.Profile
 	deleteProfile      *contractor.Profile
 	deleteCursor       int
+	deletePicker       bool
+	deleteIndex        int
 	original           string
 	home               string
 	step               contractorStep
@@ -73,12 +77,18 @@ func (m *Model) contractorCommand(args []string) tea.Cmd {
 	case len(args) == 0 || len(args) == 1 && args[0] == "list":
 	case len(args) == 1 && args[0] == "add":
 		p.draft = &contractor.Profile{}
-	case len(args) == 2 && args[0] == "edit":
+	case len(args) == 1 && args[0] == "delete":
+		p.pickContractorToDelete()
+	case len(args) == 2 && (args[0] == "edit" || args[0] == "delete"):
 		index := slices.IndexFunc(p.profiles, func(profile contractor.Profile) bool { return profile.Name == args[1] })
 		if index < 0 {
 			return m.showToast(toastError, uiText("contractor_settings_missing"))
 		}
-		p.edit(index)
+		if args[0] == "delete" {
+			p.confirmContractorDelete(index)
+		} else {
+			p.edit(index)
+		}
 	default:
 		return m.showToast(toastInfo, uiText("contractor_manager_usage"))
 	}
@@ -90,11 +100,40 @@ func (m *Model) contractorCommand(args []string) tea.Cmd {
 func (p *contractorPanel) edit(index int) {
 	profile := p.profiles[index]
 	profile.Arguments = slices.Clone(profile.Arguments)
-	p.listCursor = index + 1
+	p.listCursor = index + contractorProfileRow
+	p.step, p.err = contractorFormat, ""
 	p.draft, p.original = &profile, profile.Fingerprint("")
 	p.cursor = max(0, slices.IndexFunc(contractorPresets, func(preset contractor.SetupPreset) bool {
 		return preset.Format == profile.Format
 	}))
+}
+
+func (p *contractorPanel) add() {
+	p.draft = &contractor.Profile{}
+	p.step, p.cursor, p.err = contractorFormat, 0, ""
+}
+
+func (p *contractorPanel) pickContractorToDelete() {
+	if len(p.profiles) == 0 {
+		p.err = uiText("no_items_found")
+		return
+	}
+	p.deletePicker, p.deleteIndex, p.err = true, 0, ""
+}
+
+func (p *contractorPanel) confirmContractorDelete(index int) {
+	if index < 0 || index >= len(p.profiles) {
+		return
+	}
+	p.listCursor = index + contractorProfileRow
+	p.deleteProfile, p.deleteCursor, p.err = &p.profiles[index], 0, ""
+}
+
+func (p *contractorPanel) lastListRow() int {
+	if len(p.profiles) == 0 {
+		return 0
+	}
+	return len(p.profiles) + contractorProfileRow - 1
 }
 
 func (p *contractorPanel) move(step contractorStep) tea.Cmd {
@@ -178,7 +217,23 @@ func (m *Model) contractorKey(key tea.KeyMsg) tea.Cmd {
 			profile := p.deleteProfile
 			p.deleteProfile = nil
 			if p.deleteCursor == 1 {
+				p.deletePicker = false
 				return m.deleteContractor(p, *profile)
+			}
+		}
+		return nil
+	}
+	if p.deletePicker {
+		if !key.Paste {
+			switch key.String() {
+			case "esc":
+				p.deletePicker = false
+			case "up", "k":
+				p.deleteIndex = max(0, p.deleteIndex-1)
+			case "down", "j":
+				p.deleteIndex = min(len(p.profiles)-1, p.deleteIndex+1)
+			case "enter":
+				p.confirmContractorDelete(p.deleteIndex)
 			}
 		}
 		return nil
@@ -194,21 +249,20 @@ func (m *Model) contractorKey(key tea.KeyMsg) tea.Cmd {
 		case "up", "k":
 			p.listCursor = max(0, p.listCursor-1)
 		case "down", "j":
-			p.listCursor = min(len(p.profiles), p.listCursor+1)
+			p.listCursor = min(p.lastListRow(), p.listCursor+1)
 		case "enter":
-			if p.listCursor > 0 {
-				p.edit(p.listCursor - 1)
-				return nil
+			switch p.listCursor {
+			case 0:
+				p.add()
+			case 1:
+				p.pickContractorToDelete()
+			default:
+				p.edit(p.listCursor - contractorProfileRow)
 			}
-			p.draft = &contractor.Profile{}
 		case "a":
-			p.draft = &contractor.Profile{}
-		case "ctrl+d", "delete":
-			if p.listCursor > 0 && p.listCursor <= len(p.profiles) {
-				p.deleteProfile = &p.profiles[p.listCursor-1]
-				p.deleteCursor = 0
-				p.err = ""
-			}
+			p.add()
+		case "ctrl+d", "delete", "d":
+			p.confirmContractorDelete(p.listCursor - contractorProfileRow)
 		}
 		return nil
 	}
@@ -414,7 +468,7 @@ func (m *Model) finishContractorTest(result contractorTestResult) tea.Cmd {
 	}
 	name := p.draft.Name
 	p.profiles, p.draft, p.original = config.ConfiguredContractors(), nil, ""
-	p.listCursor = 1 + slices.IndexFunc(p.profiles, func(profile contractor.Profile) bool { return profile.Name == name })
+	p.listCursor = contractorProfileRow + slices.IndexFunc(p.profiles, func(profile contractor.Profile) bool { return profile.Name == name })
 	return m.showToast(toastSuccess, uiText("contractor_probe_saved"))
 }
 
@@ -438,7 +492,7 @@ func (p *contractorPanel) reviewRows() []string {
 func (m *Model) deleteContractor(panel *contractorPanel, profile contractor.Profile) tea.Cmd {
 	err := config.DeleteContractor(profile.Name, profile.Fingerprint(""))
 	panel.profiles = config.ConfiguredContractors()
-	panel.listCursor = min(panel.listCursor, len(panel.profiles))
+	panel.listCursor = min(panel.listCursor, panel.lastListRow())
 	switch {
 	case errors.Is(err, config.ErrContractorProfileChanged):
 		panel.err = uiText("contractor_profile_changed")
@@ -461,9 +515,18 @@ func (m *Model) renderContractors(w, h int) string {
 	var rows []string
 	detail, footer, cursor := p.err, uiText("contractor_manager_controls"), p.listCursor
 	if p.draft == nil {
-		rows = append(rows, uiText("contractor_add"))
+		if !p.deletePicker {
+			rows = append(rows, uiText("contractor_add"))
+			if len(p.profiles) > 0 {
+				rows = append(rows, uiText("contractor_delete_action"))
+			}
+		}
 		for _, profile := range p.profiles {
-			rows = append(rows, profile.Name+" · "+profile.Executable+" · "+profile.Format)
+			rows = append(rows, contractorIdentity(profile.Name, profile.Harness())+" · "+profile.Executable)
+		}
+		if p.deletePicker {
+			return m.renderOverlayModal(uiText("contractor_delete_action"), uiText("contractor_delete_pick"), rows,
+				p.deleteIndex, uiText("contractor_format_controls"), w, h)
 		}
 		return m.renderOverlayModal(uiText("contractors_heading"), detail, rows, cursor, footer, w, h)
 	}

@@ -200,6 +200,15 @@ func buildSlashCommandTree(ctx CompletionContext) []cmdNode {
 				}
 				return names
 			}},
+			{Name: "delete", Desc: uiText("contractor_delete_action"), AutoGo: true, Dynamic: func(_ CompletionContext, _ []string, _ string) []cmdNode {
+				var names []cmdNode
+				for _, p := range config.ConfiguredContractors() {
+					if p.Name != "" {
+						names = append(names, cmdNode{Name: p.Name, AutoGo: true})
+					}
+				}
+				return names
+			}},
 		}},
 		{Name: "/agents", Desc: uiText("interactive_agent_switcher_editor"), AutoGo: true},
 		{Name: "/sessions", Desc: uiText("browse_and_load_saved_sessions"), AutoGo: true},

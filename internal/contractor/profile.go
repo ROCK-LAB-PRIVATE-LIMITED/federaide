@@ -33,6 +33,31 @@ type Profile struct {
 
 func (p Profile) ToolName() string { return Prefix + p.Name }
 
+// Harness identifies the CLI family independently of the user-defined profile name.
+func (p Profile) Harness() string {
+	switch p.Format {
+	case "codex", "codex-app-server":
+		return "codex"
+	case "claude", "claude-cli", "claude-sdk":
+		return "claude"
+	case "hermes":
+		return "hermes"
+	}
+	executable := strings.ToLower(filepath.Base(p.Executable))
+	switch filepath.Ext(executable) {
+	case ".exe", ".cmd", ".bat":
+		executable = strings.TrimSuffix(executable, filepath.Ext(executable))
+	}
+	switch executable {
+	case "codex", "claude", "hermes":
+		return executable
+	}
+	if p.Format == "acp" {
+		return "acp"
+	}
+	return "custom"
+}
+
 const (
 	ApprovalAsk     = "ask"
 	ApprovalDefer   = "defer"

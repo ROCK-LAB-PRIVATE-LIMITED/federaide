@@ -11,7 +11,7 @@ import (
 func TestContractorResultUsesCompactStatusAndExpandableOutput(t *testing.T) {
 	output := strings.Repeat("report line\n", 30) + "last line"
 	age := int64(120)
-	wire, _ := json.Marshal(contractor.Snapshot{ID: "contractor-7", State: "completed", Output: output, UpdatedSecondsAgo: &age})
+	wire, _ := json.Marshal(contractor.Snapshot{ID: "contractor-7", State: "completed", Contractor: "research", Harness: "hermes", Output: output, UpdatedSecondsAgo: &age})
 	sty := LoadTheme("kitt")
 	item := NewToolCallItem(sty, "Rita", "", "contractor_codex", nil, false)
 	item.Summary, item.Status = string(wire), ToolStatusSuccess
@@ -23,8 +23,8 @@ func TestContractorResultUsesCompactStatusAndExpandableOutput(t *testing.T) {
 	if !strings.Contains(expanded, "last line") || strings.Contains(expanded, "job_id") {
 		t.Fatalf("unexpected expanded output %q", expanded)
 	}
-	if !strings.Contains(compact, "Updated 2m ago") {
-		t.Fatalf("compact report omitted the update age: %q", compact)
+	if !strings.Contains(compact, "Updated 2m ago") || !strings.Contains(compact, "research · Hermes") {
+		t.Fatalf("compact report omitted the harness or update age: %q", compact)
 	}
 }
 
@@ -32,9 +32,10 @@ func TestContractorThreadListShowsKnownAndUnknownActivity(t *testing.T) {
 	sty := LoadTheme("kitt")
 	item := NewToolCallItem(sty, "Rita", "", "contractor_codex", nil, false)
 	item.Status = ToolStatusSuccess
-	item.Summary = `[{"resume_ref":"thread-1","folder":"/work","updated_seconds_ago":0,"updated_source":"file_mtime"},{"resume_ref":"thread-2","folder":"/old"}]`
+	item.Summary = `[{"resume_ref":"thread-1","folder":"/work","contractor":"research","harness":"claude","updated_seconds_ago":0,"updated_source":"file_mtime"},{"resume_ref":"thread-2","folder":"/old","contractor":"retired"}]`
 	result := item.Render(sty, 100, false)
 	if !strings.Contains(result, "Updated just now") || !strings.Contains(result, "Estimated from file time") ||
+		!strings.Contains(result, "research · Claude Code") || !strings.Contains(result, "retired · Unknown harness") ||
 		!strings.Contains(result, "Last update unknown") || strings.Contains(result, "resume_ref") {
 		t.Fatalf("unexpected thread list %q", result)
 	}

@@ -14,8 +14,25 @@ import (
 
 type contractorThreadResult struct {
 	config.SavedContractorThread
+	Contractor        string `json:"contractor,omitempty"`
 	UpdatedSecondsAgo *int64 `json:"updated_seconds_ago,omitempty"`
 	UpdatedSource     string `json:"updated_source,omitempty"`
+}
+
+func contractorIdentity(name, harness string) string {
+	if name == "" && harness == "" {
+		return ""
+	}
+	switch harness {
+	case "codex", "claude", "hermes", "acp", "custom":
+	default:
+		harness = "unknown"
+	}
+	label := uiText("contractor_harness_" + harness)
+	if name == "" || strings.EqualFold(name, label) {
+		return label
+	}
+	return oneLine(contractor.SafeText(name)) + " · " + label
 }
 
 func decodeContractorThreads(tool, value string) ([]contractorThreadResult, bool) {
@@ -62,11 +79,15 @@ func contractorThreadLines(sty Styles, threads []contractorThreadResult, width i
 		lines = append(lines, chatLine{text: uiText("contractor_result_expand"), style: sty.DialogHint, width: width})
 	}
 	for _, thread := range threads {
-		heading := oneLine(contractor.SafeText(thread.Reference)) + " · " + contractorUpdateLabel(thread.UpdatedSecondsAgo)
+		heading := contractorUpdateLabel(thread.UpdatedSecondsAgo)
+		if identity := contractorIdentity(thread.Contractor, thread.Harness); identity != "" {
+			heading = identity + " · " + heading
+		}
 		if thread.UpdatedSource == "file_mtime" {
 			heading += " · " + uiText("contractor_updated_file_time")
 		}
 		lines = append(lines, chatLine{text: heading, style: sty.DialogHint, width: width})
+		lines = append(lines, chatLine{text: oneLine(contractor.SafeText(thread.Reference)), style: sty.DialogHint, width: width})
 		lines = appendContractorPreview(lines, sty, thread.Folder, width, 1, expanded)
 	}
 	return lines
@@ -87,6 +108,9 @@ func decodeContractorResult(tool, value string) (contractor.Snapshot, bool) {
 func contractorResultLines(sty Styles, result contractor.Snapshot, width int, expanded bool) []chatLine {
 	label := uiText("contractor_state_" + result.State)
 	header := fmt.Sprintf("%s · %s", label, result.ID)
+	if identity := contractorIdentity(result.Contractor, result.Harness); identity != "" {
+		header = identity + " · " + header
+	}
 	if result.Request != nil {
 		header += " · " + fmt.Sprintf(uiText("contractor_result_request"), result.Request.ID)
 	}

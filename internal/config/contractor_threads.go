@@ -22,6 +22,7 @@ type ContractorResume struct {
 type SavedContractorThread struct {
 	Reference string    `json:"resume_ref"`
 	Folder    string    `json:"folder"`
+	Harness   string    `json:"harness,omitempty"`
 	UpdatedAt time.Time `json:"updated_at,omitzero"`
 }
 
@@ -59,7 +60,7 @@ func validThreadReference(ref string) bool {
 	return ok && len(value) == 32 && err == nil
 }
 
-func (k *Keystore) RememberContractorThread(team, agent string, thread contractor.Thread, updatedAt time.Time) (string, error) {
+func (k *Keystore) RememberContractorThread(team, agent string, thread contractor.Thread, updatedAt time.Time, harness string) (string, error) {
 	raw, err := json.Marshal(thread)
 	if err != nil {
 		return "", err
@@ -82,12 +83,22 @@ func (k *Keystore) RememberContractorThread(team, agent string, thread contracto
 		return ref, nil
 	}
 	for _, item := range threads {
-		if item.Reference == ref && !updatedAt.After(item.UpdatedAt) {
+		if item.Reference != ref {
+			continue
+		}
+		if !updatedAt.After(item.UpdatedAt) && (item.Harness != "" || harness == "") {
 			return ref, nil
 		}
+		if harness == "" {
+			harness = item.Harness
+		}
+		if item.UpdatedAt.After(updatedAt) {
+			updatedAt = item.UpdatedAt
+		}
+		break
 	}
 	threads = slices.DeleteFunc(threads, func(item SavedContractorThread) bool { return item.Reference == ref })
-	threads = append([]SavedContractorThread{{Reference: ref, Folder: thread.Folder, UpdatedAt: updatedAt}}, threads...)
+	threads = append([]SavedContractorThread{{Reference: ref, Folder: thread.Folder, Harness: harness, UpdatedAt: updatedAt}}, threads...)
 	slices.SortStableFunc(threads, func(a, b SavedContractorThread) int {
 		return b.UpdatedAt.Compare(a.UpdatedAt)
 	})

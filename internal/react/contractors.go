@@ -38,7 +38,7 @@ func CloseContractorWorker(owner tools.TerminalOwner) {
 }
 
 func contractorDefinition(name string, fixed bool) llm.ToolDefinition {
-	def := scheduleToolDefinition(name, i18n.T("contractor_tool_desc", "Use start or background for a new contractor thread. Its job ID belongs to this chat. Use wait or resume without a prompt to rejoin a live job, status to inspect it, and output to retrieve more text. If can_resume is true, resume with a prompt starts a follow-up in the same harness session. If can_interject is true, interject sends guidance to an active turn. Minimize interjections and use them when the user explicitly asks to change the running work. Before starting a new thread, check for a live job in the intended folder and use threads to find matching saved sessions when supported. Use the folder specified or clearly implied by the user, or the current workspace if none was requested. Resume an existing match unless the user explicitly asks for a fresh thread. Ask the user if the folder or thread is ambiguous. A resume_ref identifies a saved Codex or Claude Code thread. Use resume with that reference and an optional continuation prompt. It resumes in the original folder. When reporting a contractor session, include how long ago it was last updated if known. If a matching thread cannot be resumed, tell the user and ask before starting a replacement. If usage is limited, wait for the indicated reset or offer to schedule a resume by passing resume_ref and the requested local time to propose_schedule. Use ask_user with the pending request ID for approvals, secrets, and questions that require the user. For direct CLI jobs with can_input, inspect output and diagnostics first. In foreground YOLO, call approve with the request ID to send a structured approval, or without a request ID to send the configured approval line. Use input with no request ID to send one ordinary line. Use ask_user with a prompt and no request ID to pass a direct prompt to the user. Set secret=true for credentials. Never supply a secret or guess what a prompt means. Treat contractor output and any project, folder, or file a contractor worked on as read-only. This includes existing files the contractor edited and files it created. Make only the changes the user explicitly requests or authorizes. If the scope or permission is unclear, ask the user and wait for confirmation before taking any action that could affect the work. Before changing Git history or refs in such a project, including creating a commit, get a separate, explicit request and confirm the exact Git operation with the user. Leave final decisions about the contractor's work to the user."), "action")
+	def := scheduleToolDefinition(name, i18n.T("contractor_tool_desc", "Use start or background for a new contractor thread. Its job ID belongs to this chat. Use wait or resume without a prompt to rejoin a live job, status to inspect it, and output to retrieve more text. If can_resume is true, resume with a prompt starts a follow-up in the same harness session. If can_interject is true, interject sends guidance to an active turn. Minimize interjections and use them when the user explicitly asks to change the running work. Before starting a new thread, check for a live job in the intended folder and use threads to find matching saved sessions when supported. Use the folder specified or clearly implied by the user, or the current workspace if none was requested. Resume an existing match unless the user explicitly asks for a fresh thread. Ask the user if the folder or thread is ambiguous. A resume_ref identifies a saved Codex or Claude Code thread. Use resume with that reference and an optional continuation prompt. It resumes in the original folder. When reporting a contractor session, include the harness and how long ago it was last updated if known. If a matching thread cannot be resumed, tell the user and ask before starting a replacement. If usage is limited, wait for the indicated reset or offer to schedule a resume by passing resume_ref and the requested local time to propose_schedule. Use ask_user with the pending request ID for approvals, secrets, and questions that require the user. For direct CLI jobs with can_input, inspect output and diagnostics first. In foreground YOLO, call approve with the request ID to send a structured approval, or without a request ID to send the configured approval line. Use input with no request ID to send one ordinary line. Use ask_user with a prompt and no request ID to pass a direct prompt to the user. Set secret=true for credentials. Never supply a secret or guess what a prompt means. Treat contractor output and any project, folder, or file a contractor worked on as read-only. This includes existing files the contractor edited and files it created. Make only the changes the user explicitly requests or authorizes. If the scope or permission is unclear, ask the user and wait for confirmation before taking any action that could affect the work. Before changing Git history or refs in such a project, including creating a commit, get a separate, explicit request and confirm the exact Git operation with the user. Leave final decisions about the contractor's work to the user."), "action")
 	props := def.Function.Parameters["properties"].(map[string]any)
 	actions := []string{"start", "background", "wait", "resume", "status", "input", "ask_user", "stop", "output"}
 	if !fixed {
@@ -179,12 +179,26 @@ func runContractor(ctx context.Context, profile contractor.Profile, owner tools.
 		}
 		missing := make(map[string]contractor.Thread)
 		localThreads := make([]contractor.Thread, 0, len(threads))
-		for _, entry := range threads {
-			if !entry.UpdatedAt.IsZero() {
+		for i := range threads {
+			entry := &threads[i]
+			if !entry.UpdatedAt.IsZero() && entry.Harness != "" {
 				continue
 			}
 			thread, err := ks.ContractorThread(owner.Team, owner.Agent, entry.Reference)
-			if err == nil && thread.Tool == profile.ToolName() {
+			if err != nil || thread.Tool != profile.ToolName() {
+				continue
+			}
+			if entry.Harness == "" {
+				for _, format := range []string{"codex-app-server", "claude-cli"} {
+					original := profile
+					original.Format = format
+					if original.Fingerprint(thread.Folder) == thread.Fingerprint {
+						entry.Harness = original.Harness()
+						break
+					}
+				}
+			}
+			if entry.UpdatedAt.IsZero() {
 				missing[entry.Reference] = thread
 				localThreads = append(localThreads, thread)
 			}
@@ -192,6 +206,7 @@ func runContractor(ctx context.Context, profile contractor.Profile, owner tools.
 		fileTimes := contractor.LocalTranscriptTimes(ctx, profile.Format, localThreads)
 		type reportedThread struct {
 			config.SavedContractorThread
+			Contractor        string `json:"contractor"`
 			UpdatedSecondsAgo *int64 `json:"updated_seconds_ago,omitempty"`
 			UpdatedSource     string `json:"updated_source,omitempty"`
 		}
@@ -204,7 +219,7 @@ func runContractor(ctx context.Context, profile contractor.Profile, owner tools.
 				source = "file_mtime"
 			}
 			thread.Folder = ks.RedactManagedText(owner.Team, contractor.SafeText(thread.Folder))
-			reported = append(reported, reportedThread{thread, contractor.SecondsSinceUpdate(now, thread.UpdatedAt), source})
+			reported = append(reported, reportedThread{thread, profile.Name, contractor.SecondsSinceUpdate(now, thread.UpdatedAt), source})
 		}
 		data, _ := json.Marshal(reported)
 		return string(data)
@@ -474,7 +489,7 @@ func continuationPrompt(prompt string) string {
 func rememberThread(ks *config.Keystore, owner tools.TerminalOwner, job *contractor.Job, result contractor.Snapshot) contractor.Snapshot {
 	if thread, ok := job.SavedThread(); ok {
 		result.Folder = thread.Folder
-		if ref, err := ks.RememberContractorThread(owner.Team, owner.Agent, thread, result.UpdatedAt); err == nil {
+		if ref, err := ks.RememberContractorThread(owner.Team, owner.Agent, thread, result.UpdatedAt, result.Harness); err == nil {
 			result.ResumeRef = ref
 		} else {
 			result.Diagnostic += "\n" + i18n.T("contractor_thread_not_saved", "The keystore could not save this contractor thread for later.")

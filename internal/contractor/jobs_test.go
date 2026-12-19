@@ -291,6 +291,21 @@ func TestTextPreservesWorkingDirectoryAndLiteralPrompt(t *testing.T) {
 	}
 }
 
+func TestContractorHarnessNamesAreIndependentOfTheProfileName(t *testing.T) {
+	for _, test := range []struct{ format, executable, want string }{
+		{"codex-app-server", "company-codex-wrapper", "codex"},
+		{"claude-cli", "company-claude-wrapper", "claude"},
+		{"acp", "hermes", "hermes"},
+		{"acp", "custom-acp", "acp"},
+		{"text", "custom-cli", "custom"},
+	} {
+		profile := Profile{Name: "research", Format: test.format, Executable: test.executable}
+		if got := profile.Harness(); got != test.want {
+			t.Errorf("%s %s reported %q, want %q", test.format, test.executable, got, test.want)
+		}
+	}
+}
+
 func TestWaitResumeOwnershipAndCallbacks(t *testing.T) {
 	var manager Manager
 	p := helperProfile(t, "protocol", "protocol")

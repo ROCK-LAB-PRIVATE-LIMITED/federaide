@@ -42,8 +42,8 @@ func TestLegacyContractorThreadReportEstimatesFileTime(t *testing.T) {
 	}
 	profile := contractor.Profile{Name: "claude", Format: "claude-cli"}
 	owner := tools.TerminalOwner{Team: paths.TeamDir(), Agent: "Rita"}
-	thread := contractor.Thread{Tool: profile.ToolName(), SessionID: "12345678-1234-1234-1234-123456789abc", Folder: folder}
-	if _, err := ks.RememberContractorThread(owner.Team, owner.Agent, thread, time.Time{}); err != nil {
+	thread := contractor.Thread{Tool: profile.ToolName(), SessionID: "12345678-1234-1234-1234-123456789abc", Folder: folder, Fingerprint: profile.Fingerprint(folder)}
+	if _, err := ks.RememberContractorThread(owner.Team, owner.Agent, thread, time.Time{}, ""); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(home, "projects", "project", thread.SessionID+".jsonl")
@@ -64,6 +64,8 @@ func TestLegacyContractorThreadReportEstimatesFileTime(t *testing.T) {
 	result := report()
 	if !strings.Contains(result, `"updated_source":"file_mtime"`) ||
 		!strings.Contains(result, `"updated_seconds_ago":`) ||
+		!strings.Contains(result, `"harness":"claude"`) ||
+		!strings.Contains(result, `"contractor":"claude"`) ||
 		strings.Contains(result, "private transcript") || strings.Contains(result, thread.SessionID) {
 		t.Fatalf("legacy report did not return only an estimated timestamp: %s", result)
 	}
@@ -72,7 +74,7 @@ func TestLegacyContractorThreadReportEstimatesFileTime(t *testing.T) {
 		t.Fatalf("estimate replaced the stored observation: %+v (%v)", saved, err)
 	}
 	recorded := modified.Add(-time.Hour)
-	if _, err := ks.RememberContractorThread(owner.Team, owner.Agent, thread, recorded); err != nil {
+	if _, err := ks.RememberContractorThread(owner.Team, owner.Agent, thread, recorded, ""); err != nil {
 		t.Fatal(err)
 	}
 	result = report()
@@ -144,7 +146,8 @@ func TestRateLimitedContractorCanResumeFromNewChatAndScheduledRun(t *testing.T) 
 	var recent []config.SavedContractorThread
 	if err := json.Unmarshal([]byte(list), &recent); err != nil || len(recent) != 1 ||
 		recent[0].Reference != first.ResumeRef || recent[0].Folder != folder ||
-		!recent[0].UpdatedAt.Equal(first.UpdatedAt) || !strings.Contains(list, `"updated_seconds_ago":`) {
+		!recent[0].UpdatedAt.Equal(first.UpdatedAt) || recent[0].Harness != "codex" ||
+		!strings.Contains(list, `"updated_seconds_ago":`) {
 		t.Fatalf("new chat could not find the saved thread: %s (%v)", list, err)
 	}
 	defer CloseContractors(owner.Team, owner.Conversation, true)
@@ -156,7 +159,7 @@ func TestRateLimitedContractorCanResumeFromNewChatAndScheduledRun(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := reopened.RememberContractorThread(owner.Team, owner.Agent, thread, first.UpdatedAt); err != nil {
+	if _, err := reopened.RememberContractorThread(owner.Team, owner.Agent, thread, first.UpdatedAt, first.Harness); err != nil {
 		t.Fatal(err)
 	}
 	recent, err = reopened.RecentContractorThreads(owner.Team, owner.Agent, profile.ToolName())

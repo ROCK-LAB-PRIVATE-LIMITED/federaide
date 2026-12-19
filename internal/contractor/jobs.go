@@ -45,6 +45,8 @@ type Snapshot struct {
 	Page              *OutputPage `json:"page,omitempty"`
 	ID                string      `json:"job_id"`
 	State             string      `json:"state"`
+	Contractor        string      `json:"contractor,omitempty"`
+	Harness           string      `json:"harness,omitempty"`
 	Output            string      `json:"output,omitempty"`
 	Diagnostic        string      `json:"diagnostic,omitempty"`
 	CanResume         bool        `json:"can_resume,omitempty"`
@@ -611,6 +613,7 @@ func (j *Job) Snapshot() Snapshot {
 		state = "waiting"
 	}
 	snapshot := Snapshot{ID: j.ID, State: state, Output: j.output.String(), Diagnostic: j.diagnostic.String(), Request: j.request, UsageLimit: j.usageLimit,
+		Contractor: j.profile.Name, Harness: j.profile.Harness(),
 		UpdatedAt: j.updatedAt, UpdatedSecondsAgo: SecondsSinceUpdate(time.Now(), j.updatedAt),
 		CanResume: j.canResumeLocked(), CanInput: j.canInputLocked(), CanInterject: j.interject != nil && j.state == "running" && j.request == nil}
 	if j.request != nil {
