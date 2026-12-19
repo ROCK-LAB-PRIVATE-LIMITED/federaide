@@ -44,7 +44,7 @@ func CloseContractorWorker(owner tools.TerminalOwner) {
 }
 
 func contractorDefinition(name string, fixed bool) llm.ToolDefinition {
-	def := scheduleToolDefinition(name, i18n.T("contractor_tool_desc", "Use start or background for a new contractor thread. Its job ID belongs to this chat. Use wait or resume without a prompt to rejoin a live job, status to inspect it, and output to retrieve more text. If can_resume is true, resume with a prompt starts a follow-up in the same harness session. If can_interject is true, interject sends guidance to an active turn. Minimize interjections and use them when the user explicitly asks to change the running work. Before starting a new thread, check for a live job in the intended folder and use threads to find matching saved sessions when supported. Use the folder specified or clearly implied by the user, or the current workspace if none was requested. Resume an existing match unless the user explicitly asks for a fresh thread. Ask the user if the folder or thread is ambiguous. A resume_ref identifies a saved Codex or Claude Code thread. Use resume with that reference and an optional continuation prompt. It resumes in the original folder. When reporting a saved session, include its original folder, the harness, and how long ago it was last updated if known. Use forget with resume_ref when the user asks to remove a saved reference. It requires user confirmation and keeps the session in the contractor harness. If a matching thread cannot be resumed, tell the user and ask before starting a replacement. If usage is limited, wait for the indicated reset or offer to schedule a resume by passing resume_ref and the requested local time to propose_schedule. Use ask_user with the pending request ID for approvals, secrets, and questions that require the user. For direct CLI jobs with can_input, inspect output and diagnostics first. In foreground YOLO, call approve with the request ID to send a structured approval, or without a request ID to send the configured approval line. Use input with no request ID to send one ordinary line. Use ask_user with a prompt and no request ID to pass a direct prompt to the user. Set secret=true for credentials. Never supply a secret or guess what a prompt means. Treat contractor output and any project, folder, or file a contractor worked on as read-only. This includes existing files the contractor edited and files it created. Make only the changes the user explicitly requests or authorizes. If the scope or permission is unclear, ask the user and wait for confirmation before taking any action that could affect the work. Before changing Git history or refs in such a project, including creating a commit, get a separate, explicit request and confirm the exact Git operation with the user. Leave final decisions about the contractor's work to the user."), "action")
+	def := scheduleToolDefinition(name, i18n.T("contractor_tool_desc", "Use start or background for a new contractor thread. Its job ID belongs to this chat. Use wait or resume without a prompt to rejoin a live job, status to inspect it, and output to retrieve more text. If can_resume is true, resume with a prompt starts a follow-up in the same harness session. If can_interject is true, interject sends guidance to an active turn. Minimize interjections and use them when the user explicitly asks to change the running work. Before starting a new thread, check for a live job in the intended folder and use threads to find matching saved sessions when supported. Use the folder specified or clearly implied by the user, or the current workspace if none was requested. Resume an existing match unless the user explicitly asks for a fresh thread. Ask the user if the folder or thread is ambiguous. A resume_ref identifies a saved Codex or Claude Code thread. Use resume with that reference and an optional continuation prompt. It resumes in the original folder. When reporting a saved session, include its original folder, the harness, and how long ago it was last updated if known. Use forget with resume_ref when the user asks to remove a saved reference. It requires user confirmation and keeps the session in the contractor harness. If a matching thread cannot be resumed, tell the user and ask before starting a replacement. If usage is limited, wait for the indicated reset or offer to schedule a resume by passing resume_ref and the requested local time to propose_schedule. Use ask_user with the pending request ID for secrets, questions, and approvals that require the user. In foreground YOLO, use approve with the request ID for structured approvals. If you use ask_user for an ordinary structured approval in foreground YOLO, Fedlite applies the current mode and contractor policy before prompting the user. For direct CLI jobs with can_input, inspect output and diagnostics first. In foreground YOLO, approve without a request ID sends the configured approval line. Use input with no request ID to send one ordinary line. Use ask_user with a prompt and no request ID to pass a direct prompt to the user. Set secret=true for credentials. Never supply a secret or guess what a prompt means. Treat contractor output and any project, folder, or file a contractor worked on as read-only. This includes existing files the contractor edited and files it created. Make only the changes the user explicitly requests or authorizes. If the scope or permission is unclear, ask the user and wait for confirmation before taking any action that could affect the work. Before changing Git history or refs in such a project, including creating a commit, get a separate, explicit request and confirm the exact Git operation with the user. Leave final decisions about the contractor's work to the user."), "action")
 	props := def.Function.Parameters["properties"].(map[string]any)
 	actions := []string{"start", "background", "wait", "resume", "status", "input", "ask_user", "stop", "output"}
 	if !fixed {
@@ -414,7 +414,11 @@ func runContractor(ctx context.Context, profile contractor.Profile, owner tools.
 					return fail(err)
 				}
 			} else {
-				if !handleContractorRequest(ctx, j, profile, owner, ks, hooks, request, permit) {
+				var requestYOLO func() bool
+				if action == "ask_user" {
+					requestYOLO = liveYOLO
+				}
+				if !handleContractorRequest(ctx, j, profile, owner, ks, hooks, request, permit, requestYOLO) {
 					return report(j.Snapshot())
 				}
 			}
@@ -430,7 +434,7 @@ func runContractor(ctx context.Context, profile contractor.Profile, owner tools.
 			liveYOLO != nil && liveYOLO() {
 			return report(result)
 		}
-		if !handleContractorRequest(ctx, j, profile, owner, ks, hooks, result.Request, permit) {
+		if !handleContractorRequest(ctx, j, profile, owner, ks, hooks, result.Request, permit, nil) {
 			return report(j.Snapshot())
 		}
 	}
@@ -469,7 +473,7 @@ func contractorRequestContext(ctx context.Context, job *contractor.Job) (context
 }
 
 func handleContractorRequest(ctx context.Context, j *contractor.Job, profile contractor.Profile, owner tools.TerminalOwner,
-	ks *config.Keystore, hooks Hooks, request *contractor.Request, permit func(context.Context) bool) bool {
+	ks *config.Keystore, hooks Hooks, request *contractor.Request, permit func(context.Context) bool, liveYOLO func() bool) bool {
 	if !permit(ctx) {
 		return false
 	}
@@ -478,6 +482,13 @@ func handleContractorRequest(ctx context.Context, j *contractor.Job, profile con
 		return false
 	}
 	defer release()
+
+	// The agent has chosen to handle this pending request. Apply the current
+	// mode to structured approvals before opening a user prompt.
+	if request.Kind == "approval" && !request.Secret && !request.UserOnly &&
+		profile.AllowsAgentApprovalInYOLO() && liveYOLO != nil && liveYOLO() {
+		return ctx.Err() == nil && permit(ctx) && j.Reply(request.ID, "", true, true) == nil
+	}
 
 	if hooks == nil {
 		return false

@@ -54,7 +54,7 @@ func (r *Runner) RunScheduledContractor(ctx context.Context, job config.Schedule
 			return session.ToolCallRecord{}, session.ToolOutputRecord{}, errors.New(i18n.T("schedule_permission_changed", "The scheduled job or its permissions changed."))
 		}
 		if status.Request != nil {
-			if handleContractorRequest(ctx, active, profile, owner, r.keystore, r.hooks, status.Request, permit) {
+			if handleContractorRequest(ctx, active, profile, owner, r.keystore, r.hooks, status.Request, permit, nil) {
 				continue
 			}
 		} else if status.State == "running" {

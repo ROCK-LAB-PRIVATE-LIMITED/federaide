@@ -231,13 +231,14 @@ func TestContractorAskAndYOLOHandleMultipleRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, test := range []struct {
-		name, mode string
-		live       bool
-		approvals  int
+		name, mode, action string
+		live, leaveYOLO    bool
+		approvals          int
 	}{
-		{"ask_in_yolo", contractor.ApprovalAsk, true, 0},
-		{"yolo_opted_in", contractor.ApprovalYOLO, true, 0},
-		{"yolo_not_active", contractor.ApprovalYOLO, false, 1},
+		{"ask_in_yolo", contractor.ApprovalAsk, "ask_user", true, false, 1},
+		{"yolo_opted_in", contractor.ApprovalYOLO, "approve", true, false, 1},
+		{"left_yolo_before_reply", contractor.ApprovalAsk, "ask_user", true, true, 2},
+		{"yolo_not_active", contractor.ApprovalYOLO, "", false, false, 2},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Setenv("FEDLITE_REQUEST_CHILD", "1")
@@ -249,9 +250,10 @@ func TestContractorAskAndYOLOHandleMultipleRequests(t *testing.T) {
 			owner := tools.TerminalOwner{Team: paths.TeamDir(), Conversation: test.name, Agent: "Rita"}
 			defer CloseContractors(owner.Team, owner.Conversation, true)
 			hooks := &contractorRequestHooks{}
+			live := test.live
 			run := func(args map[string]any) string {
 				return runContractor(t.Context(), profile, owner, dir, ks, hooks, args,
-					func(context.Context) bool { return true }, nil, func() bool { return test.live })
+					func(context.Context) bool { return true }, nil, func() bool { return live })
 			}
 			raw := run(map[string]any{"action": "start", "prompt": "test"})
 			var result contractor.Snapshot
@@ -260,7 +262,8 @@ func TestContractorAskAndYOLOHandleMultipleRequests(t *testing.T) {
 					result.Request.Kind != "approval" || hooks.approvals != 0 {
 					t.Fatalf("agent did not receive the pending approval: %s (err=%v)", raw, err)
 				}
-				raw = run(map[string]any{"action": "approve", "job_id": result.ID, "request_id": result.Request.ID})
+				live = !test.leaveYOLO
+				raw = run(map[string]any{"action": test.action, "job_id": result.ID, "request_id": result.Request.ID})
 			}
 			if err := json.Unmarshal([]byte(raw), &result); err != nil || result.State != "completed" || hooks.inputs != 1 || hooks.approvals != test.approvals {
 				t.Fatalf("approvals=%d inputs=%d result=%s error=%v", hooks.approvals, hooks.inputs, raw, err)
@@ -285,6 +288,11 @@ func TestContractorRequestChild(t *testing.T) {
 	}
 	fmt.Println(`{"type":"request","id":"approve","kind":"approval","prompt":"Permission?"}`)
 	var approval struct{ Approve bool }
+	if decoder.Decode(&approval) != nil || !approval.Approve {
+		os.Exit(1)
+	}
+	fmt.Println(`{"type":"request","id":"user-approve","kind":"approval","prompt":"User-only permission?","user_only":true}`)
+	approval.Approve = false
 	if decoder.Decode(&approval) != nil || !approval.Approve {
 		os.Exit(1)
 	}
