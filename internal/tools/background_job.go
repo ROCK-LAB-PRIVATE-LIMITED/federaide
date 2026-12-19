@@ -1,7 +1,6 @@
 package tools
 
 import (
-	"bytes"
 	"context"
 	"strings"
 	"time"
@@ -26,10 +25,10 @@ func StartBackgroundJob(ctx context.Context, workspace, team, command string, no
 
 func (s *terminalSession) backgroundOutput() (string, uint64, time.Time, bool, bool) {
 	s.mu.Lock()
-	raw := bytes.Clone(s.rawBuf.Bytes())
+	excerpt := s.capture.excerptFrom(0)
 	version, last, exited, stopped := s.outputVersion, s.lastOutputAt, s.exited, s.stopped
 	s.mu.Unlock()
-	return s.scrubSecrets(cleanTerminalBytes(raw)), version, last, exited, stopped
+	return s.scrubSecrets(excerpt.text()), version, last, exited, stopped
 }
 
 // Silence alone is not a request for input. PTY applications have no generic
@@ -75,7 +74,11 @@ func (s *terminalSession) checkBackgroundPrompt() bool {
 	if !newOutput {
 		return false
 	}
-	out, version, last, exited, stopped := s.backgroundOutput()
+	s.mu.Lock()
+	raw, _ := s.capture.recent(s.inputOffset, 4096)
+	version, last, exited, stopped := s.outputVersion, s.lastOutputAt, s.exited, s.stopped
+	s.mu.Unlock()
+	out := cleanTerminalBytes(raw)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if exited || stopped || s.closed || version != s.outputVersion || time.Since(last) < 500*time.Millisecond {
@@ -85,7 +88,7 @@ func (s *terminalSession) checkBackgroundPrompt() bool {
 	if isPasswordPromptText(out) && s.requiresSecretLocked() {
 		s.lastWasPassword = true
 	}
-	return backgroundPrompt(out) && s.inputOffset < int64(s.rawBuf.Len())
+	return backgroundPrompt(out) && s.inputOffset < s.capture.length
 }
 
 func ownedBackgroundTerminal(ctx context.Context, id string) *terminalSession {

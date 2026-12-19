@@ -30,8 +30,10 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	gopty "github.com/aymanbagabas/go-pty"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/rock-lab/fedlite/internal/debuglog"
 	"github.com/rock-lab/fedlite/internal/i18n"
 )
@@ -41,11 +43,6 @@ import (
 type TerminalPromptCallback func(sessionID, command, promptTail string, isSecret bool) (action string, input string)
 
 var (
-	ansiOSCRe     = regexp.MustCompile(`\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)`)
-	ansiCSIRe     = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]`)
-	ansiEscRe     = regexp.MustCompile(`\x1b[@-Z\\-_]`)
-	ansiCharsetRe = regexp.MustCompile(`\x1b[()*+./][0-9A-Za-z]`)
-
 	passPromptRe     = regexp.MustCompile(`(?i)(?:password|passphrase|pin\s*:|verification code|one-time|otp\b|sudo\]|\[sudo\])`)
 	promptKeywordRe  = regexp.MustCompile(`(?i)(?:enter|input|select|choose|confirm|proceed|continue|overwrite|replace|delete|install|username|login|token|secret|key|y/n|yes/no|press enter|press return|hit enter|any key)`)
 	choicePromptRe   = regexp.MustCompile(`(?i)(?:\[[yn]/[yn]\]|\([yn]/[yn]\)|\[yes/no\]|\(yes/no\))\s*:?\s*$`)
@@ -75,7 +72,7 @@ type terminalSession struct {
 	pty             gopty.Pty
 	cmd             *gopty.Cmd
 	mu              sync.Mutex
-	rawBuf          bytes.Buffer
+	capture         terminalCapture
 	readOffset      int64
 	inputOffset     int64
 	lastOutputAt    time.Time
@@ -162,13 +159,9 @@ func (s *terminalSession) unregister() {
 }
 
 func cleanTerminalBytes(raw []byte) string {
-	s := string(raw)
-	s = ansiOSCRe.ReplaceAllString(s, "")
-	s = ansiCSIRe.ReplaceAllString(s, "")
-	s = ansiCharsetRe.ReplaceAllString(s, "")
-	s = ansiEscRe.ReplaceAllString(s, "")
+	s := strings.ToValidUTF8(ansi.Strip(string(raw)), "")
 	s = strings.Map(func(r rune) rune {
-		if (r < 0x20 && r != '\n' && r != '\r' && r != '\t') || r == 0x7f {
+		if unicode.IsControl(r) && r != '\n' && r != '\r' && r != '\t' {
 			return -1
 		}
 		return r
@@ -284,12 +277,17 @@ func (s *terminalSession) signalOutput() {
 func (s *terminalSession) readLoop() {
 	defer close(s.readerDone)
 	defer debuglog.RecoverWorker("pty.readLoop:" + s.id)
+	defer func() {
+		s.mu.Lock()
+		s.capture.ingest(nil, true)
+		s.mu.Unlock()
+	}()
 	buf := make([]byte, 4096)
 	for {
 		n, err := s.pty.Read(buf)
 		if n > 0 {
 			s.mu.Lock()
-			s.rawBuf.Write(buf[:n])
+			s.capture.ingest(buf[:n], false)
 			s.outputVersion++
 			s.lastOutputAt = time.Now()
 			s.mu.Unlock()
@@ -344,16 +342,14 @@ func (s *terminalSession) scrubSecrets(text string) string {
 
 func (s *terminalSession) unreadCleaned() (cleaned string, snapshotLen int64, lastOut time.Time, exited bool, exitErr error) {
 	s.mu.Lock()
-	rawAll := s.rawBuf.Bytes()
-	start := s.readOffset
-	slice := bytes.Clone(rawAll[start:])
-	snapshotLen = int64(len(rawAll))
+	excerpt := s.capture.excerptFrom(s.readOffset)
+	snapshotLen = s.capture.length
 	lastOut = s.lastOutputAt
 	exited = s.exited
 	exitErr = s.exitErr
 	s.mu.Unlock()
 
-	cleaned = s.scrubSecrets(cleanTerminalBytes(slice))
+	cleaned = s.scrubSecrets(excerpt.text())
 	return cleaned, snapshotLen, lastOut, exited, exitErr
 }
 
@@ -371,11 +367,7 @@ func (s *terminalSession) requiresSecretLocked() bool {
 	if s.lastWasPassword {
 		return true
 	}
-	start := s.inputOffset
-	raw := s.rawBuf.Bytes()[start:]
-	if n := len(raw); n > 4096 {
-		raw = raw[n-4096:]
-	}
+	raw, _ := s.capture.recent(s.inputOffset, 4096)
 	return isPasswordPromptText(cleanTerminalBytes(raw))
 }
 
@@ -393,7 +385,7 @@ func (s *terminalSession) writeInput(data []byte, secret string, unmasked bool) 
 		s.secrets = append(s.secrets, secret)
 	}
 	s.lastWasPassword = secret != "" && len(data) > 0 && data[len(data)-1] != '\n' && data[len(data)-1] != '\r'
-	s.inputOffset = int64(s.rawBuf.Len())
+	s.inputOffset = s.capture.length
 	s.lastOutputAt = time.Now()
 	s.mu.Unlock()
 	_, err := s.pty.Write(data)
@@ -459,15 +451,23 @@ func (s *terminalSession) runUntilPausedOrExit(ctx context.Context, logFn func(s
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 
-	flushLogs := func() {
-		if logFn == nil {
+	var lastLogEmit time.Time
+	flushLogs := func(force bool) {
+		if logFn == nil || (!force && time.Since(lastLogEmit) < 100*time.Millisecond) {
 			return
 		}
 		s.mu.Lock()
-		rawAll := s.rawBuf.Bytes()
-		delta := bytes.Clone(rawAll[lastLoggedOffset:])
+		delta, offset := s.capture.recent(lastLoggedOffset, terminalLiveBytes)
 		s.mu.Unlock()
 
+		if offset > lastLoggedOffset {
+			// Begin at the next complete line after a clipped live prefix.
+			if first := bytes.IndexByte(delta, '\n'); first >= 0 {
+				delta = delta[first+1:]
+				offset += int64(first + 1)
+			}
+			lastLoggedOffset = offset
+		}
 		if len(delta) == 0 {
 			return
 		}
@@ -476,12 +476,11 @@ func (s *terminalSession) runUntilPausedOrExit(ctx context.Context, logFn func(s
 			return
 		}
 		chunk := s.scrubSecrets(cleanTerminalBytes(delta[:lastNL+1]))
-		lastLoggedOffset += int64(lastNL + 1)
-		for _, ln := range strings.Split(strings.TrimRight(chunk, "\n"), "\n") {
-			clean := b64JunkRe.ReplaceAllString(strings.TrimRight(ln, "\r\n"), "<base64_chunk_omitted>")
-			if clean != "" {
-				logFn(clean)
-			}
+		lastLoggedOffset = offset + int64(lastNL+1)
+		clean := b64JunkRe.ReplaceAllString(tailLines(chunk, 10), "<base64_chunk_omitted>")
+		if clean != "" {
+			lastLogEmit = time.Now()
+			logFn(clean)
 		}
 	}
 
@@ -494,23 +493,28 @@ func (s *terminalSession) runUntilPausedOrExit(ctx context.Context, logFn func(s
 			return i18n.T("terminal_operation_cancelled", "Terminal operation cancelled.")
 
 		case <-s.procDone:
-			flushLogs()
+			flushLogs(true)
 			out, snapLen, _, _, exitErr := s.unreadCleaned()
 			s.markRead(snapLen)
 			if logFn != nil {
-				if tail := tailLines(out, 2); tail != "" && !strings.HasSuffix(out, "\n") {
-					logFn(tail)
+				if tail := tailLines(out[max(0, len(out)-terminalLiveBytes):], 2); tail != "" && !strings.HasSuffix(out, "\n") {
+					logFn(strings.ToValidUTF8(tail, ""))
 				}
 			}
 			return s.completedOutput(out, exitErr)
 
 		case <-s.notifyCh:
-			flushLogs()
+			flushLogs(false)
 			emitWaitCountdown(silentFallback)
 
 		case <-ticker.C:
-			flushLogs()
-			out, snapLen, lastOut, exited, _ := s.unreadCleaned()
+			flushLogs(false)
+			s.mu.Lock()
+			raw, _ := s.capture.recent(s.readOffset, 4096)
+			lastOut, exited := s.lastOutputAt, s.exited
+			binary := s.capture.binary
+			limited := binary || s.capture.tailStart() > max(s.readOffset, int64(len(s.capture.head)))
+			s.mu.Unlock()
 			if exited {
 				continue
 			}
@@ -520,15 +524,23 @@ func (s *terminalSession) runUntilPausedOrExit(ctx context.Context, logFn func(s
 			}
 			idle := time.Since(refTime)
 
-			kind, isSecret, neededIdle := classifyPromptWait(out, silentFallback)
+			kind, isSecret, neededIdle := classifyPromptWait(cleanTerminalBytes(raw), silentFallback)
 			if idle < neededIdle {
-				continue
+				waitBudget := silentFallback
+				if binary {
+					waitBudget = min(waitBudget, 2*time.Second)
+				}
+				if !limited || time.Since(startWait) < waitBudget {
+					continue
+				}
+				kind, isSecret = i18n.T("terminal_output_still_running", "Command is still running after its output reached the capture limit."), false
 			}
 
+			out, snapLen, _, _, _ := s.unreadCleaned()
 			s.mu.Lock()
 			s.lastWasPassword = s.lastWasPassword || isSecret
 			isSecret = s.requiresSecretLocked()
-			if s.background && snapLen == int64(s.rawBuf.Len()) {
+			if s.background && snapLen == s.capture.length {
 				s.promptVersion = s.outputVersion
 			}
 			s.mu.Unlock()
@@ -678,7 +690,7 @@ func (s *terminalSession) resume(ctx context.Context, opts TerminalResumeOptions
 		}
 		s.mu.Lock()
 		secret := opts.IsSecret || s.requiresSecretLocked() || isPasswordPromptText(opts.Prompt)
-		raw := bytes.Clone(s.rawBuf.Bytes()[max(0, s.rawBuf.Len()-4096):])
+		raw, _ := s.capture.recent(0, 4096)
 		s.mu.Unlock()
 		prompt := strings.TrimSpace(opts.Prompt)
 		if prompt == "" {

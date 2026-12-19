@@ -32,7 +32,8 @@ func TestTerminalOutputVariantsShareLineSettingAndScope(t *testing.T) {
 				t.Fatal("terminal variant is missing from output paging")
 			}
 			preview := terminalModelOutput(tool, raw, nil, owner)
-			if !strings.HasPrefix(preview, "start\n"+longLine+"\n") || !strings.Contains(preview, "\nsixth\nlast\n") || strings.Contains(preview, "middle") {
+			if !strings.HasPrefix(preview, "start\n界") || !strings.Contains(preview, "[line shortened]") ||
+				len(preview) >= len(longLine) || !strings.Contains(preview, "\nsixth\nlast\n") || strings.Contains(preview, "middle") {
 				t.Fatal("wrong initial excerpt")
 			}
 			_, hint, ok := strings.Cut(preview, "output_id=\"")

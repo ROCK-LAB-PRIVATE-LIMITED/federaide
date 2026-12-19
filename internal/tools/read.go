@@ -115,27 +115,18 @@ func ReadPath(ctx context.Context, workspaceDir, targetPath string, startLine, e
 		if lowMem {
 			maxBytes, maxLines = 512*1024, 1500
 		}
+		if startLine <= 0 && endLine <= 0 {
+			preview, err := defaultTextPreview(ctx, safePath, slashDisp, maxBytes, maxLines, lowMem)
+			if err != nil {
+				return fmt.Sprintf("Error reading '%s': %v", slashDisp, err)
+			}
+			return preview
+		}
 		first := max(1, startLine)
 		last := endLine
 		if last <= 0 || (lowMem && last-first >= maxLines) {
 			last = first + min(maxLines-1, math.MaxInt-first)
 		}
-		if startLine <= 0 && endLine <= 0 && info.Size() > int64(maxBytes) {
-			data, clipped, err := readTextPrefix(safePath, maxBytes)
-			if err != nil {
-				return fmt.Sprintf("Error reading '%s': %v", slashDisp, err)
-			}
-			lines, extraLines := textLines(data, maxLines)
-			clipped = clipped || extraLines
-			if clipped {
-				if logFn != nil {
-					logFn(fmt.Sprintf("Read '%s' (first %d lines, truncated from %.1f KB)", slashDisp, len(lines), float64(info.Size())/1024.0))
-				}
-				return fmt.Sprintf("--- %s (first %d lines; file is %.1f KB, truncated) ---\n%s",
-					slashDisp, len(lines), float64(info.Size())/1024.0, FormatNumberedLines(lines, 1, len(lines)))
-			}
-		}
-
 		last = max(first, last)
 		data, selectedLast, total, lineClipped, err := readTextRange(ctx, safePath, first, last, maxBytes, lowMem)
 		if err != nil {
@@ -199,7 +190,7 @@ func validateText(data []byte, clipped bool) ([]byte, error) {
 		}
 	}
 	if bytes.IndexByte(data, 0) != -1 || !utf8.Valid(data) {
-		return nil, fmt.Errorf("binary or non-UTF8 file (only UTF-8 text, images, and PDFs are supported)")
+		return nil, binaryTextError()
 	}
 	return data, nil
 }
@@ -228,6 +219,7 @@ func readTextRange(ctx context.Context, path string, first, last, limit int, low
 	}
 	defer f.Close()
 	r := bufio.NewReaderSize(f, 32*1024)
+	var validator textStreamValidator
 	line := 1
 	for iteration := 0; ; iteration++ {
 		if iteration%64 == 0 {
@@ -241,6 +233,9 @@ func readTextRange(ctx context.Context, path string, first, last, limit int, low
 		part, readErr := r.ReadSlice('\n')
 		if readErr != nil && readErr != io.EOF && readErr != bufio.ErrBufferFull {
 			return nil, 0, 0, false, readErr
+		}
+		if err := validator.accept(part, readErr == io.EOF); err != nil {
+			return nil, 0, 0, false, err
 		}
 		if line >= first && line <= last {
 			remaining := limit - len(data)

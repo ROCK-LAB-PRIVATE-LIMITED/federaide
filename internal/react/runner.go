@@ -692,7 +692,7 @@ func BuildToolRegistry(
 				Type: "function",
 				Function: llm.FunctionDefinition{
 					Name:        "read",
-					Description: "Reads workspace files and directories just like & attachments. Reads UTF-8 text with line numbers, lists directory media, and attaches PNG images from PNG, JPEG, BMP, WebP, HEIC/HEIF, GIF, and PDF files. Use start_page/end_page to select PDF pages or composited GIF frames. On supported platforms, a local video returns sampled frames and can transcribe its audio, and a local audio file can be transcribed through configured dictation.",
+					Description: "Reads workspace files and directories just like & attachments. Shows the first and last configured lines of UTF-8 text by default, with line numbers. Use start_line/end_line for a specific range. Use a supported media reader or a bounded format-specific inspection for binary files. It lists directory media, and attaches PNG images from PNG, JPEG, BMP, WebP, HEIC/HEIF, GIF, and PDF files. Use start_page/end_page to select PDF pages or composited GIF frames. On supported platforms, a local video returns sampled frames and can transcribe its audio, and a local audio file can be transcribed through configured dictation.",
 					Parameters: map[string]any{
 						"type": "object",
 						"properties": map[string]any{

@@ -94,12 +94,24 @@ func isTerminalOutputTool(tool string) bool {
 	return false
 }
 
+func boundTerminalLineWidth(text string) string {
+	const half = 1024
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		if len(line) > 2*half {
+			lines[i] = strings.ToValidUTF8(line[:half], "") + i18n.T("read_line_middle_omitted", " … [line shortened] … ") +
+				strings.ToValidUTF8(line[len(line)-half:], "")
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
 func terminalModelOutput(tool, raw string, args map[string]any, owner tools.TerminalOwner) string {
 	if _, paging := args["output_id"]; paging {
 		return raw
 	}
 	n := outputLinesPerEnd()
-	preview := excerptOutputLines(raw, n)
+	preview := boundTerminalLineWidth(excerptOutputLines(raw, n))
 	if preview == raw {
 		return raw
 	}

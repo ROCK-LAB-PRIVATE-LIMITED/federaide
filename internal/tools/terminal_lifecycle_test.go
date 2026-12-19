@@ -4,6 +4,8 @@ package tools
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -323,5 +325,45 @@ func TestBackgroundResumeCursorAndLogsKeepFullOutput(t *testing.T) {
 	logs := ControlBackgroundJob(t.Context(), id, "logs", "", nil)
 	if !strings.Contains(logs, "old-output") || !strings.Contains(logs, "final-output") || !strings.Contains(logs, strings.Repeat("0", 100000)) {
 		t.Fatalf("incomplete retained logs: %.100s (length %d)", logs, len(logs))
+	}
+}
+
+func TestAgentTerminalCatOmitsBinaryAndCompletes(t *testing.T) {
+	t.Cleanup(CloseAllTerminalSessions)
+	dir := t.TempDir()
+	f, err := os.Create(filepath.Join(dir, "payload.bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Truncate(4 << 20); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	output := RunTerminalCommandWithTimeout(ctx, dir, dir, "cat payload.bin", 3*time.Second, nil)
+	if !strings.Contains(output, "Binary terminal output omitted") || strings.Contains(output, "EXIT_ERROR") || len(output) > 300 {
+		t.Fatalf("terminal did not finish with a bounded binary notice: %q", output)
+	}
+}
+
+func TestAgentTerminalContinuousBinaryReturnsControl(t *testing.T) {
+	if _, err := os.Stat("/dev/zero"); err != nil {
+		t.Skip("/dev/zero unavailable")
+	}
+	t.Cleanup(CloseAllTerminalSessions)
+	dir := t.TempDir()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	output := RunTerminalCommandWithTimeout(ctx, dir, dir, "cat /dev/zero", time.Minute, nil)
+	id := regexp.MustCompile(`term_\d+`).FindString(output)
+	if id == "" || !strings.Contains(output, "Binary terminal output omitted") || !strings.Contains(output, "PAUSED") {
+		t.Fatalf("continuous output did not yield back to the caller: %q", output)
+	}
+	stopped := ResumeForegroundTerminal(ctx, id, TerminalResumeOptions{Terminate: true, Timeout: time.Second}, nil, nil)
+	if !strings.Contains(stopped, "stopped") {
+		t.Fatalf("could not stop the paused terminal: %q", stopped)
 	}
 }
