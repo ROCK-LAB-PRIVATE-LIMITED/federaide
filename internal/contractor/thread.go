@@ -29,11 +29,30 @@ func (t Thread) Matches(profile Profile) bool {
 func (j *Job) SavedThread() (Thread, bool) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	if j.sessionID == "" || (j.profile.Format != "codex-app-server" && j.profile.Format != "claude-cli") {
+	if j.trackingForgotten || j.sessionID == "" || (j.profile.Format != "codex-app-server" && j.profile.Format != "claude-cli") {
 		return Thread{}, false
 	}
 	return Thread{Tool: j.profile.ToolName(), SessionID: j.sessionID, Folder: j.folder,
 		Fingerprint: j.profile.Fingerprint(j.folder)}, true
+}
+
+// ForgetThreadTracking suppresses re-registration from retained jobs without
+// stopping any running process.
+func (m *Manager) ForgetThreadTracking(owner Owner, thread Thread) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, job := range m.jobs {
+		if job.owner.Team != owner.Team || job.owner.Agent != owner.Agent ||
+			job.folder != thread.Folder || job.profile.ToolName() != thread.Tool ||
+			job.profile.Fingerprint(job.folder) != thread.Fingerprint {
+			continue
+		}
+		job.mu.Lock()
+		if job.sessionID == thread.SessionID || job.resumeID == thread.SessionID {
+			job.trackingForgotten = true
+		}
+		job.mu.Unlock()
+	}
 }
 
 func (m *Manager) ResumeThread(ctx context.Context, profile Profile, owner Owner, thread Thread, prompt string) (*Job, error) {

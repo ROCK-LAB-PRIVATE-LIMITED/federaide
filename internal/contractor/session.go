@@ -25,7 +25,7 @@ func (j *Job) setSessionID(id string) {
 func (j *Job) canResumeLocked() bool {
 	switch j.state {
 	case "completed", "failed", "cancelled", "timed_out", "permission_unavailable", "rate_limited":
-		return j.sessionID != "" && !j.resumed
+		return j.sessionID != "" && !j.resumed && !j.trackingForgotten
 	}
 	return false
 }

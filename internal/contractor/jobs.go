@@ -95,6 +95,7 @@ type Job struct {
 	claimedRequest      string
 	sessionID, resumeID string
 	resumed             bool
+	trackingForgotten   bool
 	interject           func(context.Context, string) error
 	literalInput        bool
 	usageLimit          *UsageLimit

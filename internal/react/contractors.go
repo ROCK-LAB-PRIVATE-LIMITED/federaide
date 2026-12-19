@@ -3,7 +3,10 @@ package react
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rock-lab/fedlite/internal/config"
@@ -14,6 +17,9 @@ import (
 )
 
 var contractorJobs contractor.Manager
+
+// Serialize live-job tracking, saved-session resumes, and forgetting a reference.
+var contractorSessionMu sync.Mutex
 
 func contractorOwner(owner tools.TerminalOwner) contractor.Owner {
 	return contractor.Owner{Team: owner.Team, Chat: owner.Conversation, Agent: owner.Agent, Worker: owner.Worker}
@@ -38,11 +44,11 @@ func CloseContractorWorker(owner tools.TerminalOwner) {
 }
 
 func contractorDefinition(name string, fixed bool) llm.ToolDefinition {
-	def := scheduleToolDefinition(name, i18n.T("contractor_tool_desc", "Use start or background for a new contractor thread. Its job ID belongs to this chat. Use wait or resume without a prompt to rejoin a live job, status to inspect it, and output to retrieve more text. If can_resume is true, resume with a prompt starts a follow-up in the same harness session. If can_interject is true, interject sends guidance to an active turn. Minimize interjections and use them when the user explicitly asks to change the running work. Before starting a new thread, check for a live job in the intended folder and use threads to find matching saved sessions when supported. Use the folder specified or clearly implied by the user, or the current workspace if none was requested. Resume an existing match unless the user explicitly asks for a fresh thread. Ask the user if the folder or thread is ambiguous. A resume_ref identifies a saved Codex or Claude Code thread. Use resume with that reference and an optional continuation prompt. It resumes in the original folder. When reporting a contractor session, include the harness and how long ago it was last updated if known. If a matching thread cannot be resumed, tell the user and ask before starting a replacement. If usage is limited, wait for the indicated reset or offer to schedule a resume by passing resume_ref and the requested local time to propose_schedule. Use ask_user with the pending request ID for approvals, secrets, and questions that require the user. For direct CLI jobs with can_input, inspect output and diagnostics first. In foreground YOLO, call approve with the request ID to send a structured approval, or without a request ID to send the configured approval line. Use input with no request ID to send one ordinary line. Use ask_user with a prompt and no request ID to pass a direct prompt to the user. Set secret=true for credentials. Never supply a secret or guess what a prompt means. Treat contractor output and any project, folder, or file a contractor worked on as read-only. This includes existing files the contractor edited and files it created. Make only the changes the user explicitly requests or authorizes. If the scope or permission is unclear, ask the user and wait for confirmation before taking any action that could affect the work. Before changing Git history or refs in such a project, including creating a commit, get a separate, explicit request and confirm the exact Git operation with the user. Leave final decisions about the contractor's work to the user."), "action")
+	def := scheduleToolDefinition(name, i18n.T("contractor_tool_desc", "Use start or background for a new contractor thread. Its job ID belongs to this chat. Use wait or resume without a prompt to rejoin a live job, status to inspect it, and output to retrieve more text. If can_resume is true, resume with a prompt starts a follow-up in the same harness session. If can_interject is true, interject sends guidance to an active turn. Minimize interjections and use them when the user explicitly asks to change the running work. Before starting a new thread, check for a live job in the intended folder and use threads to find matching saved sessions when supported. Use the folder specified or clearly implied by the user, or the current workspace if none was requested. Resume an existing match unless the user explicitly asks for a fresh thread. Ask the user if the folder or thread is ambiguous. A resume_ref identifies a saved Codex or Claude Code thread. Use resume with that reference and an optional continuation prompt. It resumes in the original folder. When reporting a saved session, include its original folder, the harness, and how long ago it was last updated if known. Use forget with resume_ref when the user asks to remove a saved reference. It requires user confirmation and keeps the session in the contractor harness. If a matching thread cannot be resumed, tell the user and ask before starting a replacement. If usage is limited, wait for the indicated reset or offer to schedule a resume by passing resume_ref and the requested local time to propose_schedule. Use ask_user with the pending request ID for approvals, secrets, and questions that require the user. For direct CLI jobs with can_input, inspect output and diagnostics first. In foreground YOLO, call approve with the request ID to send a structured approval, or without a request ID to send the configured approval line. Use input with no request ID to send one ordinary line. Use ask_user with a prompt and no request ID to pass a direct prompt to the user. Set secret=true for credentials. Never supply a secret or guess what a prompt means. Treat contractor output and any project, folder, or file a contractor worked on as read-only. This includes existing files the contractor edited and files it created. Make only the changes the user explicitly requests or authorizes. If the scope or permission is unclear, ask the user and wait for confirmation before taking any action that could affect the work. Before changing Git history or refs in such a project, including creating a commit, get a separate, explicit request and confirm the exact Git operation with the user. Leave final decisions about the contractor's work to the user."), "action")
 	props := def.Function.Parameters["properties"].(map[string]any)
 	actions := []string{"start", "background", "wait", "resume", "status", "input", "ask_user", "stop", "output"}
 	if !fixed {
-		actions = append(actions, "interject", "approve", "threads")
+		actions = append(actions, "interject", "approve", "threads", "forget")
 	}
 	props["action"] = map[string]any{"type": "string", "enum": actions}
 	for _, name := range []string{"job_id", "request_id", "input"} {
@@ -68,7 +74,8 @@ func contractorArg(args map[string]any, name string) string {
 
 func contractorMutates(args map[string]any) bool {
 	action := contractorArg(args, "action")
-	return action != "wait" && action != "status" && action != "ask_user" && action != "output" && action != "threads" &&
+	// Forget has a dedicated confirmation, even when general approvals are bypassed.
+	return action != "wait" && action != "status" && action != "ask_user" && action != "output" && action != "threads" && action != "forget" &&
 		(action != "resume" || contractorArg(args, "prompt") != "" || contractorArg(args, "resume_ref") != "")
 }
 
@@ -77,6 +84,11 @@ func validateContractorArgs(args map[string]any) string {
 	allowed := map[string]bool{"action": true}
 	switch action {
 	case "threads":
+	case "forget":
+		allowed["resume_ref"] = true
+		if contractorArg(args, "resume_ref") == "" {
+			return invalidContractorArgs()
+		}
 	case "start", "background":
 		allowed["prompt"], allowed["folder"] = true, true
 		if action == "start" {
@@ -169,6 +181,33 @@ func runContractor(ctx context.Context, profile contractor.Profile, owner tools.
 		return deny()
 	}
 	action := contractorArg(args, "action")
+	if action == "forget" {
+		if liveYOLO == nil || hooks == nil {
+			return deny()
+		}
+		ref := contractorArg(args, "resume_ref")
+		thread, err := ks.ContractorThread(owner.Team, owner.Agent, ref)
+		if err != nil || thread.Tool != profile.ToolName() {
+			return i18n.T("contractor_thread_unavailable", "The saved contractor thread, profile, or original folder is unavailable.")
+		}
+		folder := contractor.SafeText(ks.RedactManagedText(owner.Team, thread.Folder))
+		question := i18n.Tf("contractor_forget_question", "Forget the saved session %s for contractor %s in %s? This removes Fedlite's resume reference and keeps the contractor's own session. Scheduled resumes using this reference will no longer run.", ref, profile.Name, folder)
+		confirm := i18n.T("contractor_forget_confirm", "Forget session")
+		keep := i18n.T("contractor_forget_keep", "Keep session")
+		if hooks.RequestClarification(ctx, owner.Agent, question, []string{keep, confirm}) != confirm || !permit(ctx) {
+			return deny()
+		}
+		contractorSessionMu.Lock()
+		defer contractorSessionMu.Unlock()
+		if !permit(ctx) {
+			return deny()
+		}
+		if err := ks.ForgetContractorThread(owner.Team, owner.Agent, profile.ToolName(), ref); err != nil {
+			return fail(err)
+		}
+		contractorJobs.ForgetThreadTracking(contractorOwner(owner), thread)
+		return i18n.T("contractor_forgotten", "Fedlite forgot the saved session. The contractor's own session is still available in its harness.")
+	}
 	if action == "threads" {
 		if liveYOLO == nil {
 			return deny()
@@ -266,14 +305,11 @@ func runContractor(ctx context.Context, profile contractor.Profile, owner tools.
 			if liveYOLO == nil {
 				return deny()
 			}
-			thread, err := ks.ContractorThread(owner.Team, owner.Agent, ref)
-			if err != nil || !thread.Matches(profile) {
-				return i18n.T("contractor_thread_unavailable", "The saved contractor thread, profile, or original folder is unavailable.")
-			}
 			if !permit(ctx) {
 				return deny()
 			}
-			j, err = contractorJobs.ResumeThread(ctx, profile, caller, thread, continuationPrompt(contractorArg(args, "prompt")))
+			var err error
+			j, err = resumeSavedContractor(ctx, ks, profile, caller, ref, "", continuationPrompt(contractorArg(args, "prompt")))
 			if err != nil {
 				return fail(err)
 			}
@@ -291,7 +327,9 @@ func runContractor(ctx context.Context, profile contractor.Profile, owner tools.
 					notify = func(event contractor.Event) { callback(profile.ToolName(), event) }
 				}
 				var err error
+				contractorSessionMu.Lock()
 				j, err = contractorJobs.Resume(ctx, j, prompt, notify)
+				contractorSessionMu.Unlock()
 				if err != nil {
 					return fail(err)
 				}
@@ -487,6 +525,8 @@ func continuationPrompt(prompt string) string {
 }
 
 func rememberThread(ks *config.Keystore, owner tools.TerminalOwner, job *contractor.Job, result contractor.Snapshot) contractor.Snapshot {
+	contractorSessionMu.Lock()
+	defer contractorSessionMu.Unlock()
 	if thread, ok := job.SavedThread(); ok {
 		result.Folder = thread.Folder
 		if ref, err := ks.RememberContractorThread(owner.Team, owner.Agent, thread, result.UpdatedAt, result.Harness); err == nil {
@@ -494,8 +534,21 @@ func rememberThread(ks *config.Keystore, owner tools.TerminalOwner, job *contrac
 		} else {
 			result.Diagnostic += "\n" + i18n.T("contractor_thread_not_saved", "The keystore could not save this contractor thread for later.")
 		}
+	} else {
+		// The job may have been forgotten after this snapshot was captured.
+		result.CanResume = false
 	}
 	return result
+}
+
+func resumeSavedContractor(ctx context.Context, ks *config.Keystore, profile contractor.Profile, caller contractor.Owner, ref, folder, prompt string) (*contractor.Job, error) {
+	contractorSessionMu.Lock()
+	defer contractorSessionMu.Unlock()
+	thread, err := ks.ContractorThread(caller.Team, caller.Agent, ref)
+	if err != nil || (folder != "" && thread.Folder != folder) || !thread.Matches(profile) {
+		return nil, errors.New(i18n.T("contractor_thread_unavailable", "The saved contractor thread, profile, or original folder is unavailable."))
+	}
+	return contractorJobs.ResumeThread(ctx, profile, caller, thread, prompt)
 }
 
 func contractorResult(ks *config.Keystore, team string, result contractor.Snapshot) string {
@@ -570,7 +623,13 @@ func (r *Runner) registerScheduledContractor(register func(llm.ToolDefinition, s
 	}
 	dynamic := fixed["allow_dynamic_prompt"] == true
 	def := contractorDefinition(name, !dynamic)
-	delete(def.Function.Parameters["properties"].(map[string]any), "folder")
+	props := def.Function.Parameters["properties"].(map[string]any)
+	delete(props, "folder")
+	delete(props, "resume_ref")
+	actions := props["action"].(map[string]any)
+	actions["enum"] = slices.DeleteFunc(actions["enum"].([]string), func(action string) bool {
+		return action == "threads" || action == "approve" || action == "forget"
+	})
 	register(def, name, func(ctx context.Context, args map[string]any) (string, error) {
 		if _, ok := args["prompt"]; ok && !dynamic {
 			return invalidContractorArgs(), nil
@@ -579,7 +638,7 @@ func (r *Runner) registerScheduledContractor(register func(llm.ToolDefinition, s
 			return invalidContractorArgs(), nil
 		}
 		action := contractorArg(args, "action")
-		if action == "approve" || action == "threads" || ((action == "input" || action == "ask_user") && contractorArg(args, "request_id") == "") {
+		if action == "approve" || action == "threads" || action == "forget" || ((action == "input" || action == "ask_user") && contractorArg(args, "request_id") == "") {
 			return invalidContractorArgs(), nil
 		}
 		if action == "start" || action == "background" {

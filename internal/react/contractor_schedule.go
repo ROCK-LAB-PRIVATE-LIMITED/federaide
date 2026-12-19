@@ -35,7 +35,7 @@ func (r *Runner) RunScheduledContractor(ctx context.Context, job config.Schedule
 	if !permit(ctx) {
 		return session.ToolCallRecord{}, session.ToolOutputRecord{}, errors.New(i18n.T("schedule_permission_changed", "The scheduled job or its permissions changed."))
 	}
-	active, err := contractorJobs.ResumeThread(ctx, profile, contractorOwner(owner), thread, job.Prompt)
+	active, err := resumeSavedContractor(ctx, r.keystore, profile, contractorOwner(owner), target.Reference, thread.Folder, job.Prompt)
 	if err != nil {
 		return session.ToolCallRecord{}, session.ToolOutputRecord{}, err
 	}

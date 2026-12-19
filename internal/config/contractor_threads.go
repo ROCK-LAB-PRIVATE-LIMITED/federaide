@@ -68,6 +68,8 @@ func (k *Keystore) RememberContractorThread(team, agent string, thread contracto
 	defer clear(raw)
 	digest := sha256.Sum256(raw)
 	ref := "contractor-thread-" + hex.EncodeToString(digest[:16])
+	contractorThreadIndexMu.Lock()
+	defer contractorThreadIndexMu.Unlock()
 	key := threadKey(team, agent, ref)
 	cached, err := k.GetSecret(key)
 	defer clear(cached)
@@ -76,8 +78,6 @@ func (k *Keystore) RememberContractorThread(team, agent string, thread contracto
 			return "", err
 		}
 	}
-	contractorThreadIndexMu.Lock()
-	defer contractorThreadIndexMu.Unlock()
 	threads, err := k.RecentContractorThreads(team, agent, thread.Tool)
 	if err != nil {
 		return ref, nil
@@ -103,11 +103,50 @@ func (k *Keystore) RememberContractorThread(team, agent string, thread contracto
 		return b.UpdatedAt.Compare(a.UpdatedAt)
 	})
 	threads = threads[:min(20, len(threads))]
-	if encoded, err := json.Marshal(threads); err == nil {
-		_ = k.SetSecret(contractorThreadIndexKey(team, agent, thread.Tool), encoded)
-		clear(encoded)
-	}
+	_ = k.saveContractorThreadIndex(contractorThreadIndexKey(team, agent, thread.Tool), threads)
 	return ref, nil
+}
+
+// ForgetContractorThread removes the local reference and index entry. The
+// contractor's own session is outside the keystore and remains untouched.
+func (k *Keystore) ForgetContractorThread(team, agent, tool, ref string) error {
+	contractorThreadIndexMu.Lock()
+	defer contractorThreadIndexMu.Unlock()
+	thread, err := k.ContractorThread(team, agent, ref)
+	if err != nil {
+		return err
+	}
+	if thread.Tool != tool {
+		return ErrSecretNotFound
+	}
+	threads, err := k.RecentContractorThreads(team, agent, tool)
+	if err != nil {
+		return err
+	}
+	remaining := slices.DeleteFunc(slices.Clone(threads), func(item SavedContractorThread) bool { return item.Reference == ref })
+	if len(remaining) == len(threads) {
+		return k.Delete(threadKey(team, agent, ref))
+	}
+	key := contractorThreadIndexKey(team, agent, tool)
+	if err := k.saveContractorThreadIndex(key, remaining); err != nil {
+		return err
+	}
+	if err := k.Delete(threadKey(team, agent, ref)); err != nil {
+		return errors.Join(err, k.saveContractorThreadIndex(key, threads))
+	}
+	return nil
+}
+
+func (k *Keystore) saveContractorThreadIndex(key string, threads []SavedContractorThread) error {
+	if len(threads) == 0 {
+		return k.Delete(key)
+	}
+	data, err := json.Marshal(threads)
+	if err != nil {
+		return err
+	}
+	defer clear(data)
+	return k.SetSecret(key, data)
 }
 
 func (k *Keystore) ContractorThread(team, agent, ref string) (contractor.Thread, error) {

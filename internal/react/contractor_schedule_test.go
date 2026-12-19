@@ -22,6 +22,20 @@ type contractorScheduleHooks struct {
 	prompt string
 }
 
+type contractorForgetHooks struct {
+	Hooks
+	confirm  bool
+	question string
+}
+
+func (h *contractorForgetHooks) RequestClarification(_ context.Context, _, question string, options []string) string {
+	h.question = question
+	if h.confirm {
+		return options[1]
+	}
+	return options[0]
+}
+
 func (h *contractorScheduleHooks) ProposeSchedule(ctx context.Context, _, prompt string, _ time.Time, _ string) bool {
 	h.prompt = prompt
 	var ok bool
@@ -194,6 +208,55 @@ func TestRateLimitedContractorCanResumeFromNewChatAndScheduledRun(t *testing.T) 
 	_, output, err := runner.RunScheduledContractor(t.Context(), job)
 	if err != nil || !strings.Contains(output.Content, "Continued in the original folder") {
 		t.Fatalf("schedule did not resume the reviewed thread: %v %s", err, output.Content)
+	}
+
+	otherRef, err := reopened.RememberContractorThread(owner.Team, owner.Agent, contractor.Thread{
+		Tool: profile.ToolName(), Folder: t.TempDir(), SessionID: "unrelated-session",
+	}, time.Now(), "codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	forgetArgs := map[string]any{"action": "forget", "resume_ref": first.ResumeRef}
+	if invalid := validateContractorArgs(forgetArgs); invalid != "" {
+		t.Fatalf("forget arguments were rejected: %s", invalid)
+	}
+	forgetHooks := &contractorForgetHooks{}
+	forget := func(h Hooks, p contractor.Profile, o tools.TerminalOwner, permit func(context.Context) bool) string {
+		// Simulate foreground Full Auto. The confirmation must still be shown.
+		return runContractor(t.Context(), p, o, t.TempDir(), reopened, h, forgetArgs, permit, nil, func() bool { return true })
+	}
+	allow := func(context.Context) bool { return true }
+	otherAgent, otherProfile := owner, profile
+	otherAgent.Agent, otherProfile.Name = "another-agent", "another-profile"
+	forget(forgetHooks, profile, otherAgent, allow)
+	forget(forgetHooks, otherProfile, owner, allow)
+	if forgetHooks.question != "" {
+		t.Fatal("forget exposed a saved session outside its agent or profile")
+	}
+	forget(nil, profile, owner, allow)
+	forget(forgetHooks, profile, owner, allow)
+	if !strings.Contains(forgetHooks.question, folder) || !strings.Contains(forgetHooks.question, first.ResumeRef) {
+		t.Fatalf("confirmation lacked the recorded folder or reference: %s", forgetHooks.question)
+	}
+	if _, err := reopened.ContractorThread(owner.Team, owner.Agent, first.ResumeRef); err != nil {
+		t.Fatalf("declining confirmation removed tracking: %v", err)
+	}
+	forgetHooks.confirm = true
+	if result := forget(forgetHooks, profile, owner, allow); !strings.Contains(result, "Fedlite forgot") {
+		t.Fatalf("confirmed forget failed: %s", result)
+	}
+	if _, err := reopened.ContractorThread(owner.Team, owner.Agent, first.ResumeRef); err == nil {
+		t.Fatal("forgotten reference still resolves")
+	}
+	if checked := run(reopened, map[string]any{"action": "status", "job_id": second.ID}); checked.ResumeRef != "" || checked.CanResume {
+		t.Fatalf("checking a retained job resurrected forgotten tracking: %+v", checked)
+	}
+	recent, err = reopened.RecentContractorThreads(owner.Team, owner.Agent, profile.ToolName())
+	if err != nil || len(recent) != 1 || recent[0].Reference != otherRef {
+		t.Fatalf("forget did not remove exactly one reference from the index: %+v (%v)", recent, err)
+	}
+	if _, _, err = runner.RunScheduledContractor(t.Context(), job); err == nil {
+		t.Fatal("a scheduled resume still resolved the forgotten reference")
 	}
 }
 
