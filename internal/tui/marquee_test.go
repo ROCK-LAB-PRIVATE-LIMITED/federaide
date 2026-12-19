@@ -164,7 +164,7 @@ func TestAgentFlairWaitsForTheIPhoneBannerToDraw(t *testing.T) {
 	const width = 72
 	const sweep = 500 * time.Millisecond
 	sty, eventTime := LoadTheme("kitt"), time.Now()
-	brand.flash("#123456", eventTime, sweep, 0, 3)
+	brand.flash("#123456", eventTime, sweep, 0, config.DefaultFlourishRepeats)
 	later := eventTime.Add(8 * time.Second)
 	if !brand.flairActive(later) {
 		t.Fatal("the undrawn flourish expired while the banner was hidden")

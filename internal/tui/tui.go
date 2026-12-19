@@ -3363,7 +3363,7 @@ func (m *Model) renderBottomArea() string {
 
 	case modeConfirm:
 		if req, ok := m.activeReq.(confirmReqMsg); ok {
-			parts = append(parts, renderConfirmCard(m.sty, req, w))
+			parts = append(parts, renderConfirmCard(m.sty, req, w), m.sty.DialogHint.Render(uiText("tool_approval_mode_shortcut")))
 		}
 
 	case modeClarify:

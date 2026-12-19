@@ -1934,3 +1934,4 @@ Remaining output:
 "animation_value_updated","Updated %s to %s.","",""
 "tool_approval_mode_shortcut","Ctrl+T Change mode","",""
 "tool_permission_changed","Error: Tool permission changed or the action was cancelled.","",""
+"tool_approval_background_mode","Foreground mode %s · Ctrl+T Change","",""

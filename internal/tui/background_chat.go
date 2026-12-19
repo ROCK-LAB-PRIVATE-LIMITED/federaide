@@ -345,6 +345,10 @@ func (m *Model) backgroundKey(key tea.KeyMsg) (tea.Cmd, bool) {
 				chat.secretInput.Blur()
 			}
 			return nil, true
+		case "ctrl+t":
+			if _, confirming := chat.request.(confirmReqMsg); confirming {
+				return m.cycleToolMode(), true
+			}
 		case "ctrl+e":
 			if req, ok := chat.request.(confirmReqMsg); ok && !req.detailsShown {
 				if detail := contractorApprovalDetails(req); detail != "" {
@@ -484,6 +488,9 @@ func (m *Model) renderBackgroundChat(chat *backgroundChat) string {
 	switch req := chat.request.(type) {
 	case confirmReqMsg:
 		bottom = append(fitLines(renderConfirmCard(m.sty, req, w), w), bottom...)
+		if m.orch != nil {
+			bottom = append([]string{TruncateANSI(fmt.Sprintf(uiText("tool_approval_background_mode"), friendlyMode(m.orch.Mode())), w, "…")}, bottom...)
+		}
 		if req.toolName == "scheduled_run" {
 			bottom = append([]string{TruncateANSI(uiText("schedule_run_controls"), w, "…")}, bottom...)
 		}
