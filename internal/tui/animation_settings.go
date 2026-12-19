@@ -15,7 +15,7 @@ type animationParameter struct {
 	key, title       string
 	value            *int
 	minimum, maximum int
-	count            bool
+	unitless         bool
 }
 
 func animationParameters(a *config.AnimationSettings) []animationParameter {
@@ -28,6 +28,8 @@ func animationParameters(a *config.AnimationSettings) []animationParameter {
 		{"flourish_duration_ms", uiText("animation_flourish_duration"), &a.FlourishDurationMS, 1, config.MaxAnimationMillis, false},
 		{"flourish_repeats", uiText("animation_flourish_repeats"), &a.FlourishRepeats, 1, config.MaxFlourishRepeats, true},
 		{"flourish_pause_ms", uiText("animation_flourish_pause"), &a.FlourishPauseMS, 0, config.MaxAnimationMillis, false},
+		{"flourish_start_speed", uiText("animation_flourish_start_speed"), &a.FlourishStartSpeed, 1, config.MaxFlourishSpeed, true},
+		{"flourish_end_speed", uiText("animation_flourish_end_speed"), &a.FlourishEndSpeed, 1, config.MaxFlourishSpeed, true},
 	}
 }
 
@@ -40,7 +42,7 @@ func (p animationParameter) parse(raw string) (int, error) {
 }
 
 func (p animationParameter) displayValue() string {
-	if p.count {
+	if p.unitless {
 		return strconv.Itoa(*p.value)
 	}
 	return fmt.Sprintf(uiText("d_ms"), *p.value)
@@ -62,7 +64,7 @@ func (sf *settingsFormState) animationGroup(a config.AnimationSettings, title st
 	for i, p := range params {
 		sf.animationValues[i] = strconv.Itoa(*p.value)
 		title := p.title
-		if !p.count {
+		if !p.unitless {
 			title += " (ms)"
 		}
 		fields = append(fields, huh.NewInput().Title(title).Value(&sf.animationValues[i]).

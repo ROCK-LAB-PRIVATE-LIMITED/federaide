@@ -1935,3 +1935,5 @@ Remaining output:
 "tool_approval_mode_shortcut","Ctrl+T Change mode","",""
 "tool_permission_changed","Error: Tool permission changed or the action was cancelled.","",""
 "tool_approval_background_mode","Foreground mode %s · Ctrl+T Change","",""
+"animation_flourish_start_speed","Banner flourish start speed (relative)","",""
+"animation_flourish_end_speed","Banner flourish end speed (relative)","",""

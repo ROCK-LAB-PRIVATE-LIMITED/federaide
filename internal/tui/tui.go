@@ -3092,8 +3092,7 @@ func (m *Model) flashAgentBanner(agent, color string, toolCall bool) {
 }
 
 func (m *Model) flashBanner(color string) {
-	duration, pause, repeats := m.animation.Flourish()
-	m.brand.flash(color, time.Now(), time.Duration(duration)*time.Millisecond, time.Duration(pause)*time.Millisecond, repeats)
+	m.brand.flash(color, time.Now(), m.animation)
 }
 
 func (m *Model) flashUserBanner() {

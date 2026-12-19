@@ -40,8 +40,9 @@ func TestBrandFlairUsesEachColorAndRestoresTheTheme(t *testing.T) {
 	const width = 72
 	const sweep = 900 * time.Millisecond
 	idle := brand.render(sty, width, start)
-	brand.flash("#123456", start, sweep, 0, 1)
-	brand.flash("#FEDCBA", start, sweep, 0, 1)
+	linear := config.AnimationSettings{FlourishDurationMS: 900, FlourishStartSpeed: 1, FlourishEndSpeed: 1}
+	brand.flash("#123456", start, linear)
+	brand.flash("#FEDCBA", start, linear)
 	brand.render(sty, width, start)
 	first := brand.render(sty, width, start.Add(sweep/2))
 	brand.render(sty, width, start.Add(sweep))
@@ -113,8 +114,8 @@ func TestBrandFlairRepeatsAtConfiguredSpeedAndInterval(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	m := Model{sty: LoadTheme("kitt"), animation: config.LoadGlobalSettings().Animation}
-	if m.animation.FlourishRepeats != 3 {
-		t.Fatal("expected three sweeps by default")
+	if m.animation.FlourishRepeats != 1 {
+		t.Fatal("expected one sweep by default")
 	}
 	m.handleSlashCommand("/animations flourish_duration_ms 420")
 	m.handleSlashCommand("/animations flourish_pause_ms 60")
@@ -164,7 +165,7 @@ func TestAgentFlairWaitsForTheIPhoneBannerToDraw(t *testing.T) {
 	const width = 72
 	const sweep = 500 * time.Millisecond
 	sty, eventTime := LoadTheme("kitt"), time.Now()
-	brand.flash("#123456", eventTime, sweep, 0, config.DefaultFlourishRepeats)
+	brand.flash("#123456", eventTime, config.AnimationSettings{FlourishDurationMS: 500, FlourishRepeats: 3})
 	later := eventTime.Add(8 * time.Second)
 	if !brand.flairActive(later) {
 		t.Fatal("the undrawn flourish expired while the banner was hidden")
@@ -178,5 +179,40 @@ func TestAgentFlairWaitsForTheIPhoneBannerToDraw(t *testing.T) {
 		if brand.render(sty, width, frame) == idle {
 			t.Fatalf("missing visible sweep %d after the delayed redraw", i+1)
 		}
+	}
+}
+
+func TestBannerFlourishEasesOutAndPersistsSpeedSettings(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	m := Model{sty: LoadTheme("kitt"), animation: config.LoadGlobalSettings().Animation}
+	m.flashBanner("#123456")
+	flair := m.brand.flairs[0]
+	const distance = 1000
+	step := flair.sweep / 4
+	previous, previousDistance := int64(0), int64(distance)
+	for i := 1; i <= 4; i++ {
+		position := flair.distance(time.Duration(i)*step, distance)
+		if moved := position - previous; moved <= 0 || moved >= previousDistance {
+			t.Fatal("the default sweep did not decelerate throughout its run")
+		} else {
+			previousDistance = moved
+		}
+		previous = position
+	}
+	if previous != distance || flair.remaining != 1 {
+		t.Fatal("the default flourish did not finish one full sweep")
+	}
+	m.handleSlashCommand("/animations flourish_start_speed 100")
+	m.handleSlashCommand("/animations flourish_end_speed 100")
+	start, end := config.LoadGlobalSettings().Animation.FlourishSpeeds()
+	if start != 100 || end != 100 {
+		t.Fatal("relative speeds did not persist")
+	}
+	m.flashBanner("#123456")
+	linear := m.brand.flairs[len(m.brand.flairs)-1]
+	if midpoint := linear.distance(linear.sweep/2, distance); midpoint != distance/2 {
+		t.Fatalf("equal speeds should be linear, got midpoint %d", midpoint)
 	}
 }

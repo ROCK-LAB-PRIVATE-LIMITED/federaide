@@ -5,7 +5,10 @@ const DefaultComposerPauseMillis = 5000
 
 const (
 	DefaultFlourishDurationMS = 900
-	DefaultFlourishRepeats    = 3
+	DefaultFlourishRepeats    = 1
+	DefaultFlourishStartSpeed = 160
+	DefaultFlourishEndSpeed   = 40
+	MaxFlourishSpeed          = 1000
 	MaxFlourishRepeats        = 100
 )
 
@@ -25,16 +28,20 @@ type AnimationSettings struct {
 	FlourishDurationMS int    `json:"flourish_duration_ms"`
 	FlourishRepeats    int    `json:"flourish_repeats"`
 	FlourishPauseMS    int    `json:"flourish_pause_ms"`
+	FlourishStartSpeed int    `json:"flourish_start_speed"`
+	FlourishEndSpeed   int    `json:"flourish_end_speed"`
 }
 
 func defaultAnimationSettings() AnimationSettings {
 	return AnimationSettings{StartDelayMS: 1000, StepMS: 300, IPhoneStepMS: 450, RepeatDelayMS: 5000, ComposerPauseMS: DefaultComposerPauseMillis, ShortcutDirection: ShortcutScrollRightToLeft,
-		FlourishDurationMS: DefaultFlourishDurationMS, FlourishRepeats: DefaultFlourishRepeats}
+		FlourishDurationMS: DefaultFlourishDurationMS, FlourishRepeats: DefaultFlourishRepeats,
+		FlourishStartSpeed: DefaultFlourishStartSpeed, FlourishEndSpeed: DefaultFlourishEndSpeed}
 }
 
 func (a *AnimationSettings) normalize() {
 	defaults := defaultAnimationSettings()
 	a.FlourishDurationMS, a.FlourishPauseMS, a.FlourishRepeats = a.Flourish()
+	a.FlourishStartSpeed, a.FlourishEndSpeed = a.FlourishSpeeds()
 	if a.ShortcutDirection != ShortcutScrollLeftToRight {
 		a.ShortcutDirection = ShortcutScrollRightToLeft
 	}
@@ -61,4 +68,16 @@ func (a AnimationSettings) Flourish() (durationMS, pauseMS, repeats int) {
 		repeats = DefaultFlourishRepeats
 	}
 	return durationMS, min(max(pauseMS, 0), MaxAnimationMillis), repeats
+}
+
+// FlourishSpeeds returns the relative start and end speeds within a sweep.
+func (a AnimationSettings) FlourishSpeeds() (start, end int) {
+	start, end = a.FlourishStartSpeed, a.FlourishEndSpeed
+	if start < 1 || start > MaxFlourishSpeed {
+		start = DefaultFlourishStartSpeed
+	}
+	if end < 1 || end > MaxFlourishSpeed {
+		end = DefaultFlourishEndSpeed
+	}
+	return start, end
 }

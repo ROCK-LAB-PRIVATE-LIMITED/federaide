@@ -29,6 +29,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/rock-lab/fedlite"
+	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/contractor"
 )
 
@@ -953,15 +954,25 @@ func (c brandRGB) appendStripe(out *strings.Builder) {
 }
 
 type brandFlair struct {
-	color        string
-	start        time.Time
-	sweep, cycle time.Duration
-	remaining    int
-	painted      bool
+	color                string
+	start                time.Time
+	sweep, cycle         time.Duration
+	remaining            int
+	startSpeed, endSpeed int64
+	painted              bool
 }
 
 func (f brandFlair) active(now time.Time) bool {
 	return f.remaining > 1 || !f.painted || now.Sub(f.start) < f.sweep
+}
+
+// distance integrates the changing speed and normalizes it to the full
+// sweep distance. Fixed-point arithmetic keeps this inexpensive on iPhone/iSH.
+func (f brandFlair) distance(elapsed time.Duration, travel int64) int64 {
+	const scale = 1 << 16
+	t := max(0, min(elapsed, f.sweep)).Microseconds() * scale / f.sweep.Microseconds()
+	position := t * (2*f.startSpeed*scale + (f.endSpeed-f.startSpeed)*t) / ((f.startSpeed + f.endSpeed) * scale)
+	return travel * position / scale
 }
 
 type brandLine struct {
@@ -977,10 +988,15 @@ func (b *brandLine) flairActive(now time.Time) bool {
 	return len(b.flairs) > 0 && b.flairs[len(b.flairs)-1].active(now)
 }
 
-func (b *brandLine) flash(color string, now time.Time, sweep, pause time.Duration, repeats int) {
+func (b *brandLine) flash(color string, now time.Time, settings config.AnimationSettings) {
 	b.discardFinishedFlairs(now)
-	cycle := sweep + pause
-	b.flairs = append(b.flairs, brandFlair{color: color, remaining: repeats, sweep: sweep, cycle: cycle})
+	duration, pause, repeats := settings.Flourish()
+	startSpeed, endSpeed := settings.FlourishSpeeds()
+	sweep := time.Duration(duration) * time.Millisecond
+	b.flairs = append(b.flairs, brandFlair{
+		color: color, remaining: repeats, sweep: sweep, cycle: sweep + time.Duration(pause)*time.Millisecond,
+		startSpeed: int64(startSpeed), endSpeed: int64(endSpeed),
+	})
 }
 
 func (b *brandLine) discardFinishedFlairs(now time.Time) {
@@ -1017,7 +1033,7 @@ func (b *brandLine) render(sty Styles, width int, now time.Time) string {
 	// Keep frame calculations integer-only for iPhone/iSH's soft-float build.
 	radius := max(2, len(b.stripes)/4) * brandColorScale
 	travel := int64((len(b.stripes)-1)*brandColorScale + 2*radius)
-	center := int(elapsed.Microseconds()*travel/flair.sweep.Microseconds()) - radius
+	center := int(flair.distance(elapsed, travel)) - radius
 	var out strings.Builder
 	out.Grow(len(b.cachedOut))
 	out.WriteString(b.prefix)
