@@ -280,6 +280,9 @@ func TestTextPreservesWorkingDirectoryAndLiteralPrompt(t *testing.T) {
 	}
 	defer j.Stop()
 	got := j.Wait(t.Context(), 5*time.Second)
+	if got.UpdatedAt.IsZero() || got.UpdatedSecondsAgo == nil {
+		t.Fatalf("text contractor did not report last activity: %+v", got)
+	}
 	lines := strings.SplitN(got.Output, "\n", 2)
 	resolved, _ := filepath.EvalSymlinks(folder)
 	actual, _ := filepath.EvalSymlinks(lines[0])
@@ -317,6 +320,10 @@ func TestWaitResumeOwnershipAndCallbacks(t *testing.T) {
 	if got.State != "waiting" || got.Request == nil || !got.Request.Secret {
 		t.Fatalf("%+v", got)
 	}
+	waitingAt := got.UpdatedAt
+	if waitingAt.IsZero() || !j.Snapshot().UpdatedAt.Equal(waitingAt) {
+		t.Fatal("polling changed the last activity time")
+	}
 	if err := j.Reply("input", "private", false, false); err == nil {
 		t.Fatal("model provided a secret")
 	}
@@ -336,6 +343,9 @@ func TestWaitResumeOwnershipAndCallbacks(t *testing.T) {
 	got = j.Wait(t.Context(), 5*time.Second)
 	if got.State != "completed" || got.Output != "done [redacted]" {
 		t.Fatalf("%+v", got)
+	}
+	if !got.UpdatedAt.After(waitingAt) {
+		t.Fatal("completion and new output did not advance the last activity time")
 	}
 	for _, state := range []string{"started", "waiting", "waiting", "completed"} {
 		select {

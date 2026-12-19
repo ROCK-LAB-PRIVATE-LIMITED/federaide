@@ -4,11 +4,69 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/contractor"
 )
+
+type contractorThreadResult struct {
+	config.SavedContractorThread
+	UpdatedSecondsAgo *int64 `json:"updated_seconds_ago,omitempty"`
+}
+
+func decodeContractorThreads(tool, value string) ([]contractorThreadResult, bool) {
+	if !strings.HasPrefix(tool, contractor.Prefix) || !strings.HasPrefix(strings.TrimSpace(value), "[") {
+		return nil, false
+	}
+	var threads []contractorThreadResult
+	if json.Unmarshal([]byte(value), &threads) != nil {
+		return nil, false
+	}
+	for _, thread := range threads {
+		if thread.Reference == "" || thread.Folder == "" {
+			return nil, false
+		}
+	}
+	return threads, true
+}
+
+func contractorUpdateLabel(seconds *int64) string {
+	if seconds == nil {
+		return uiText("contractor_updated_unknown")
+	}
+	if *seconds <= 0 {
+		return uiText("contractor_updated_now")
+	}
+	age := time.Duration(min(*seconds, int64((1<<63-1)/time.Second))) * time.Second
+	label := age.String()
+	if age >= time.Minute {
+		label = strings.TrimSuffix(age.Truncate(time.Minute).String(), "0s")
+		if age.Truncate(time.Minute)%time.Hour == 0 {
+			label = strings.TrimSuffix(label, "0m")
+		}
+	}
+	return fmt.Sprintf(uiText("contractor_updated_ago"), label)
+}
+
+func contractorThreadLines(sty Styles, threads []contractorThreadResult, width int, expanded bool) []chatLine {
+	if len(threads) == 0 {
+		return []chatLine{{text: uiText("contractor_no_saved_threads"), style: sty.DialogHint, width: width}}
+	}
+	var lines []chatLine
+	if !expanded && len(threads) > 3 {
+		threads = threads[:3]
+		lines = append(lines, chatLine{text: uiText("contractor_result_expand"), style: sty.DialogHint, width: width})
+	}
+	for _, thread := range threads {
+		heading := oneLine(contractor.SafeText(thread.Reference)) + " · " + contractorUpdateLabel(thread.UpdatedSecondsAgo)
+		lines = append(lines, chatLine{text: heading, style: sty.DialogHint, width: width})
+		lines = appendContractorPreview(lines, sty, thread.Folder, width, 1, expanded)
+	}
+	return lines
+}
 
 func decodeContractorResult(tool, value string) (contractor.Snapshot, bool) {
 	var result contractor.Snapshot
@@ -27,6 +85,9 @@ func contractorResultLines(sty Styles, result contractor.Snapshot, width int, ex
 	header := fmt.Sprintf("%s · %s", label, result.ID)
 	if result.Request != nil {
 		header += " · " + fmt.Sprintf(uiText("contractor_result_request"), result.Request.ID)
+	}
+	if result.UpdatedSecondsAgo != nil {
+		header += " · " + contractorUpdateLabel(result.UpdatedSecondsAgo)
 	}
 	lines := []chatLine{{text: oneLine(contractor.SafeText(header)), style: sty.DialogHint, width: width}}
 	if result.UsageLimit != nil {

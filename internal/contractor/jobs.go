@@ -42,18 +42,29 @@ type OutputPage struct {
 }
 
 type Snapshot struct {
-	Page         *OutputPage `json:"page,omitempty"`
-	ID           string      `json:"job_id"`
-	State        string      `json:"state"`
-	Output       string      `json:"output,omitempty"`
-	Diagnostic   string      `json:"diagnostic,omitempty"`
-	CanResume    bool        `json:"can_resume,omitempty"`
-	ResumeRef    string      `json:"resume_ref,omitempty"`
-	Folder       string      `json:"folder,omitempty"`
-	UsageLimit   *UsageLimit `json:"usage_limit,omitempty"`
-	CanInterject bool        `json:"can_interject,omitempty"`
-	CanInput     bool        `json:"can_input,omitempty"`
-	Request      *Request    `json:"request,omitempty"`
+	Page              *OutputPage `json:"page,omitempty"`
+	ID                string      `json:"job_id"`
+	State             string      `json:"state"`
+	Output            string      `json:"output,omitempty"`
+	Diagnostic        string      `json:"diagnostic,omitempty"`
+	CanResume         bool        `json:"can_resume,omitempty"`
+	ResumeRef         string      `json:"resume_ref,omitempty"`
+	Folder            string      `json:"folder,omitempty"`
+	UsageLimit        *UsageLimit `json:"usage_limit,omitempty"`
+	CanInterject      bool        `json:"can_interject,omitempty"`
+	CanInput          bool        `json:"can_input,omitempty"`
+	Request           *Request    `json:"request,omitempty"`
+	UpdatedAt         time.Time   `json:"updated_at,omitzero"`
+	UpdatedSecondsAgo *int64      `json:"updated_seconds_ago,omitempty"`
+}
+
+// SecondsSinceUpdate leaves an unknown timestamp absent and tolerates clock skew.
+func SecondsSinceUpdate(now, updated time.Time) *int64 {
+	if updated.IsZero() {
+		return nil
+	}
+	seconds := int64(max(0, now.Sub(updated)) / time.Second)
+	return &seconds
 }
 
 type Event struct {
@@ -73,6 +84,7 @@ type Job struct {
 	signals             chan struct{}
 	mu                  sync.Mutex
 	state               string
+	updatedAt           time.Time
 	output, diagnostic  bytes.Buffer
 	unframed            bytes.Buffer
 	request             *Request
@@ -173,14 +185,20 @@ func (m *Manager) launch(startContext, ctx context.Context, j *Job, prompt strin
 	if err != nil {
 		return err
 	}
-	var output io.Reader = stdout
+	var output io.Reader = io.TeeReader(stdout, writerFunc(func(data []byte) (int, error) {
+		j.mu.Lock()
+		j.updatedAt = time.Now()
+		j.mu.Unlock()
+		return len(data), nil
+	}))
 	var diagnostic io.Writer = writerFunc(func(p []byte) (int, error) {
 		j.mu.Lock()
 		defer j.mu.Unlock()
+		j.updatedAt = time.Now()
 		return j.diagnostic.Write(p)
 	})
 	if j.literalInput && p.Format != "text" {
-		output = io.TeeReader(stdout, writerFunc(func(data []byte) (int, error) {
+		output = io.TeeReader(output, writerFunc(func(data []byte) (int, error) {
 			j.mu.Lock()
 			defer j.mu.Unlock()
 			return j.unframed.Write(data)
@@ -248,6 +266,9 @@ func (m *Manager) launch(startContext, ctx context.Context, j *Job, prompt strin
 	if err := cmd.Start(); err != nil {
 		return err
 	}
+	j.mu.Lock()
+	j.updatedAt = time.Now()
+	j.mu.Unlock()
 	if m.jobs == nil {
 		m.jobs = make(map[string]*Job)
 	}
@@ -263,11 +284,11 @@ func (m *Manager) launch(startContext, ctx context.Context, j *Job, prompt strin
 		var readErr error
 		switch p.Format {
 		case "codex-app-server":
-			readErr = j.codexServer(ctx, stdin, stdout, prompt, notify)
+			readErr = j.codexServer(ctx, stdin, output, prompt, notify)
 		case "claude-cli":
-			readErr = j.claudeCLI(ctx, stdin, stdout, prompt, notify)
+			readErr = j.claudeCLI(ctx, stdin, output, prompt, notify)
 		case "acp":
-			readErr = j.acp(ctx, stdin, stdout, prompt, notify)
+			readErr = j.acp(ctx, stdin, output, prompt, notify)
 		default:
 			readErr = j.read(output, notify)
 		}
@@ -310,6 +331,7 @@ func (m *Manager) launch(startContext, ctx context.Context, j *Job, prompt strin
 		}
 		state := j.state
 		j.request = nil
+		j.updatedAt = time.Now()
 		close(j.done)
 		j.mu.Unlock()
 		if notify != nil {
@@ -589,6 +611,7 @@ func (j *Job) Snapshot() Snapshot {
 		state = "waiting"
 	}
 	snapshot := Snapshot{ID: j.ID, State: state, Output: j.output.String(), Diagnostic: j.diagnostic.String(), Request: j.request, UsageLimit: j.usageLimit,
+		UpdatedAt: j.updatedAt, UpdatedSecondsAgo: SecondsSinceUpdate(time.Now(), j.updatedAt),
 		CanResume: j.canResumeLocked(), CanInput: j.canInputLocked(), CanInterject: j.interject != nil && j.state == "running" && j.request == nil}
 	if j.request != nil {
 		req := *j.request
@@ -635,6 +658,7 @@ func (j *Job) Reply(id, input string, approve, fromUser bool) error {
 	}
 	j.answer <- reply{ID: id, Type: "reply", Input: input, Approve: approve, approval: req.Kind == "approval", literal: req.Kind == "approval" && j.literalInput && j.profile.Format == "json"}
 	j.request = nil
+	j.updatedAt = time.Now()
 	return nil
 }
 

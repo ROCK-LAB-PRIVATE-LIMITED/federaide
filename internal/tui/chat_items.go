@@ -754,9 +754,12 @@ func (t *ToolCallItem) Render(sty Styles, width int, expanded bool) string {
 	bodyW := max(16, cw-4)
 	var body []chatLine
 	result, structured := decodeContractorResult(t.ToolName, summary)
+	threads, threadList := decodeContractorThreads(t.ToolName, summary)
 	switch {
 	case structured && finalized:
 		body = contractorResultLines(sty, result, bodyW, expanded)
+	case threadList && finalized:
+		body = contractorThreadLines(sty, threads, bodyW, expanded)
 	case search && finalized:
 		body = appendStaticToolLines(body, ansi.Hardwrap(t.searchOutcome(), max(1, cw-4), true))
 	case terminal && !expanded && (finalized || t.Status == ToolStatusRunning):

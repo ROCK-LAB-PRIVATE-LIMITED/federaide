@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/rock-lab/fedlite/internal/i18n"
 )
@@ -77,6 +78,7 @@ func (j *Job) sendDirect(response reply, secret bool) error {
 	if j.canInputLocked() {
 		select {
 		case j.answer <- response:
+			j.updatedAt = time.Now()
 			if secret && response.Input != "" {
 				j.secrets = append(j.secrets, response.Input)
 			}

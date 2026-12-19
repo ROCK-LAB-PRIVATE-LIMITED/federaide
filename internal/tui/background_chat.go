@@ -177,7 +177,9 @@ func (c *backgroundChat) finish() {
 }
 
 func (c *backgroundChat) finishTool(sty Styles, agent, color, name, summary string, status ToolStatus) {
-	if _, ok := decodeContractorResult(name, summary); !ok {
+	_, contractorResult := decodeContractorResult(name, summary)
+	_, contractorThreads := decodeContractorThreads(name, summary)
+	if !contractorResult && !contractorThreads {
 		summary = backgroundText(summary)
 	}
 	for _, item := range c.items {

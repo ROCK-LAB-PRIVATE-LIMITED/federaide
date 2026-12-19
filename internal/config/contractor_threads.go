@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/rock-lab/fedlite/internal/contractor"
 )
@@ -19,8 +20,9 @@ type ContractorResume struct {
 }
 
 type SavedContractorThread struct {
-	Reference string `json:"resume_ref"`
-	Folder    string `json:"folder"`
+	Reference string    `json:"resume_ref"`
+	Folder    string    `json:"folder"`
+	UpdatedAt time.Time `json:"updated_at,omitzero"`
 }
 
 var contractorThreadIndexMu sync.Mutex
@@ -57,7 +59,7 @@ func validThreadReference(ref string) bool {
 	return ok && len(value) == 32 && err == nil
 }
 
-func (k *Keystore) RememberContractorThread(team, agent string, thread contractor.Thread) (string, error) {
+func (k *Keystore) RememberContractorThread(team, agent string, thread contractor.Thread, updatedAt time.Time) (string, error) {
 	raw, err := json.Marshal(thread)
 	if err != nil {
 		return "", err
@@ -76,11 +78,20 @@ func (k *Keystore) RememberContractorThread(team, agent string, thread contracto
 	contractorThreadIndexMu.Lock()
 	defer contractorThreadIndexMu.Unlock()
 	threads, err := k.RecentContractorThreads(team, agent, thread.Tool)
-	if err != nil || (len(threads) != 0 && threads[0].Reference == ref) {
+	if err != nil {
 		return ref, nil
 	}
+	for _, item := range threads {
+		if item.Reference == ref && !updatedAt.After(item.UpdatedAt) {
+			return ref, nil
+		}
+	}
 	threads = slices.DeleteFunc(threads, func(item SavedContractorThread) bool { return item.Reference == ref })
-	threads = append([]SavedContractorThread{{Reference: ref, Folder: thread.Folder}}, threads[:min(19, len(threads))]...)
+	threads = append([]SavedContractorThread{{Reference: ref, Folder: thread.Folder, UpdatedAt: updatedAt}}, threads...)
+	slices.SortStableFunc(threads, func(a, b SavedContractorThread) int {
+		return b.UpdatedAt.Compare(a.UpdatedAt)
+	})
+	threads = threads[:min(20, len(threads))]
 	if encoded, err := json.Marshal(threads); err == nil {
 		_ = k.SetSecret(contractorThreadIndexKey(team, agent, thread.Tool), encoded)
 		clear(encoded)

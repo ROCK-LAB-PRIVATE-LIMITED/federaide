@@ -10,7 +10,8 @@ import (
 
 func TestContractorResultUsesCompactStatusAndExpandableOutput(t *testing.T) {
 	output := strings.Repeat("report line\n", 30) + "last line"
-	wire, _ := json.Marshal(contractor.Snapshot{ID: "contractor-7", State: "completed", Output: output})
+	age := int64(120)
+	wire, _ := json.Marshal(contractor.Snapshot{ID: "contractor-7", State: "completed", Output: output, UpdatedSecondsAgo: &age})
 	sty := LoadTheme("kitt")
 	item := NewToolCallItem(sty, "Rita", "", "contractor_codex", nil, false)
 	item.Summary, item.Status = string(wire), ToolStatusSuccess
@@ -21,6 +22,20 @@ func TestContractorResultUsesCompactStatusAndExpandableOutput(t *testing.T) {
 	}
 	if !strings.Contains(expanded, "last line") || strings.Contains(expanded, "job_id") {
 		t.Fatalf("unexpected expanded output %q", expanded)
+	}
+	if !strings.Contains(compact, "Updated 2m ago") {
+		t.Fatalf("compact report omitted the update age: %q", compact)
+	}
+}
+
+func TestContractorThreadListShowsKnownAndUnknownActivity(t *testing.T) {
+	sty := LoadTheme("kitt")
+	item := NewToolCallItem(sty, "Rita", "", "contractor_codex", nil, false)
+	item.Status = ToolStatusSuccess
+	item.Summary = `[{"resume_ref":"thread-1","folder":"/work","updated_seconds_ago":0},{"resume_ref":"thread-2","folder":"/old"}]`
+	result := item.Render(sty, 100, false)
+	if !strings.Contains(result, "Updated just now") || !strings.Contains(result, "Last update unknown") || strings.Contains(result, "resume_ref") {
+		t.Fatalf("unexpected thread list %q", result)
 	}
 }
 

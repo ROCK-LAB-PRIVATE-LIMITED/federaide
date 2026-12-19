@@ -88,13 +88,26 @@ func TestRateLimitedContractorCanResumeFromNewChatAndScheduledRun(t *testing.T) 
 	list := runContractor(t.Context(), profile, owner, folder, reopened, nil, map[string]any{"action": "threads"},
 		func(context.Context) bool { return true }, nil, func() bool { return false })
 	var recent []config.SavedContractorThread
-	if err := json.Unmarshal([]byte(list), &recent); err != nil || len(recent) != 1 || recent[0].Reference != first.ResumeRef || recent[0].Folder != folder {
+	if err := json.Unmarshal([]byte(list), &recent); err != nil || len(recent) != 1 ||
+		recent[0].Reference != first.ResumeRef || recent[0].Folder != folder ||
+		!recent[0].UpdatedAt.Equal(first.UpdatedAt) || !strings.Contains(list, `"updated_seconds_ago":`) {
 		t.Fatalf("new chat could not find the saved thread: %s (%v)", list, err)
 	}
 	defer CloseContractors(owner.Team, owner.Conversation, true)
 	second := run(reopened, map[string]any{"action": "resume", "resume_ref": first.ResumeRef})
 	if second.State != "completed" || second.Output != "Continued in the original folder" || second.ResumeRef != first.ResumeRef {
 		t.Fatalf("new chat did not resume the exact thread: %+v", second)
+	}
+	thread, err := reopened.ContractorThread(owner.Team, owner.Agent, first.ResumeRef)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reopened.RememberContractorThread(owner.Team, owner.Agent, thread, first.UpdatedAt); err != nil {
+		t.Fatal(err)
+	}
+	recent, err = reopened.RecentContractorThreads(owner.Team, owner.Agent, profile.ToolName())
+	if err != nil || len(recent) != 1 || !recent[0].UpdatedAt.Equal(second.UpdatedAt) || !second.UpdatedAt.After(first.UpdatedAt) {
+		t.Fatalf("an older observation replaced the resumed thread's activity time: %+v (%v)", recent, err)
 	}
 
 	hooks := &contractorScheduleHooks{}

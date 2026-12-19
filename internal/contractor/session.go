@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/rock-lab/fedlite/internal/i18n"
 )
@@ -72,7 +73,15 @@ func (j *Job) Interject(ctx context.Context, prompt string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return send(ctx, prompt)
+	if err := send(ctx, prompt); err != nil {
+		return err
+	}
+	j.mu.Lock()
+	if j.state == "running" {
+		j.updatedAt = time.Now()
+	}
+	j.mu.Unlock()
+	return nil
 }
 
 // ClaimRequest prevents simultaneous tool calls from opening the same user dialog.
