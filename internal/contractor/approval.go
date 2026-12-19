@@ -126,6 +126,7 @@ func literalFileWrite(command string) (path string, size int, ok bool) {
 }
 
 func approvalExcerpt(value string, lines, chars int) string {
+	value = SafeText(value)
 	cut := value
 	for range lines {
 		_, rest, ok := strings.Cut(cut, "\n")
@@ -139,13 +140,14 @@ func approvalExcerpt(value string, lines, chars int) string {
 	if shortened {
 		value = strings.TrimRight(value[:len(value)-len(cut)], "\n")
 	}
-	runes := []rune(value)
-	if len(runes) > chars {
-		runes = runes[:chars]
-		shortened = true
+	for offset := range value {
+		if chars == 0 {
+			return value[:offset] + "…"
+		}
+		chars--
 	}
 	if shortened {
-		return string(runes) + "…"
+		return value + "…"
 	}
-	return string(runes)
+	return value
 }

@@ -149,7 +149,7 @@ func runContractor(ctx context.Context, profile contractor.Profile, owner tools.
 		return i18n.T("contractor_denied", "Contractor permission changed or the action was cancelled.")
 	}
 	fail := func(err error) string {
-		return i18n.Tf("contractor_failed", "Contractor failed: %s", ks.RedactManagedText(owner.Team, err.Error()))
+		return i18n.Tf("contractor_failed", "Contractor failed: %s", contractor.SafeText(ks.RedactManagedText(owner.Team, err.Error())))
 	}
 	if !permit(ctx) {
 		return deny()
@@ -272,7 +272,7 @@ func handleContractorRequest(ctx context.Context, j *contractor.Job, profile con
 	if hooks == nil {
 		return false
 	}
-	prompt := ks.RedactManagedText(owner.Team, cleanContractorText(request.Prompt))
+	prompt := ks.RedactManagedText(owner.Team, contractor.SafeText(request.Prompt))
 	uiCtx, stop := context.WithCancel(ctx)
 	defer stop()
 	go func() {
@@ -300,11 +300,11 @@ func handleContractorRequest(ctx context.Context, j *contractor.Job, profile con
 }
 
 func authorizedContractorResult(ks *config.Keystore, team string, result contractor.Snapshot) contractor.Snapshot {
-	result.Output = ks.RedactManagedText(team, cleanContractorText(result.Output))
-	result.Diagnostic = ks.RedactManagedText(team, cleanContractorText(result.Diagnostic))
+	result.Output = ks.RedactManagedText(team, contractor.SafeText(result.Output))
+	result.Diagnostic = ks.RedactManagedText(team, contractor.SafeText(result.Diagnostic))
 	if result.Request != nil {
 		req := *result.Request
-		req.Prompt = ks.RedactManagedText(team, cleanContractorText(req.Prompt))
+		req.Prompt = ks.RedactManagedText(team, contractor.SafeText(req.Prompt))
 		if req.Kind == "approval" {
 			req.Prompt = contractor.ApprovalPreview(req.Prompt)
 		}
@@ -359,18 +359,6 @@ func encodeContractorResult(result contractor.Snapshot) string {
 	encoder.SetEscapeHTML(false)
 	_ = encoder.Encode(result)
 	return strings.TrimSuffix(data.String(), "\n")
-}
-
-func cleanContractorText(text string) string {
-	return strings.Map(func(r rune) rune {
-		if r < 32 && r != '\n' && r != '\t' {
-			return -1
-		}
-		if r >= 127 && r <= 159 {
-			return -1
-		}
-		return r
-	}, text)
 }
 
 func scheduledContractorFolder(paths *config.Paths, profile contractor.Profile) (string, error) {

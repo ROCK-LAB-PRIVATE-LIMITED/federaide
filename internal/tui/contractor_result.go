@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/rock-lab/fedlite/internal/contractor"
 )
 
@@ -27,7 +28,7 @@ func contractorResultLines(sty Styles, result contractor.Snapshot, width int, ex
 	if result.Request != nil {
 		header += " · " + fmt.Sprintf(uiText("contractor_result_request"), result.Request.ID)
 	}
-	lines := []chatLine{{text: safeChatText(header), style: sty.DialogHint, width: width}}
+	lines := []chatLine{{text: oneLine(contractor.SafeText(header)), style: sty.DialogHint, width: width}}
 	if result.Diagnostic != "" && (expanded || result.State != "completed" || result.Page != nil) {
 		lines = appendContractorPreview(lines, sty, result.Diagnostic, width, 2, expanded)
 	}
@@ -44,8 +45,8 @@ func appendContractorPreview(out []chatLine, sty Styles, text string, width, lim
 	width = max(1, width)
 	style := lipgloss.NewStyle().Foreground(lipgloss.Color(sty.Palette.FgSubtle))
 	shown := 0
-	for raw := range strings.SplitSeq(strings.TrimSpace(safeChatText(text)), "\n") {
-		for _, line := range wrapPlainLine(raw, width) {
+	for raw := range strings.SplitSeq(strings.TrimSpace(contractor.SafeText(text)), "\n") {
+		for line := range contractorDisplayRows(raw, width) {
 			if !expanded && shown >= limit {
 				return append(out, chatLine{text: sty.DialogHint.Render(uiText("contractor_result_expand"))})
 			}
@@ -54,4 +55,24 @@ func appendContractorPreview(out []chatLine, sty Styles, text string, width, lim
 		}
 	}
 	return out
+}
+
+// Walk wrapped rows lazily so collapsed previews don't wrap the whole response.
+func contractorDisplayRows(text string, width int) func(func(string) bool) {
+	return func(yield func(string) bool) {
+		text := strings.ReplaceAll(text, "\t", "    ")
+		start, cells := 0, 0
+		for offset := 0; offset < len(text); {
+			cluster, size := ansi.FirstGraphemeCluster(text[offset:], ansi.GraphemeWidth)
+			if cells+size > width && offset > start {
+				if !yield(text[start:offset]) {
+					return
+				}
+				start, cells = offset, 0
+			}
+			cells += size
+			offset += len(cluster)
+		}
+		yield(text[start:])
+	}
 }

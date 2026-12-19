@@ -452,10 +452,10 @@ func (j *Job) publishRequest(req Request, notify func(Event)) error {
 	if j.profile.EffectiveApprovalMode() == ApprovalStop && req.NeedsUserDecision() {
 		return fmt.Errorf("%w %s", errPermissionUnavailable, i18n.T("contractor_approval_stopped", "This contractor profile stops the job when it requests permission or user input."))
 	}
-	if req.ID == "" || len(req.ID) > 128 || (req.Kind != "input" && req.Kind != "approval") {
+	if req.ID == "" || len(req.ID) > 128 || strings.ContainsAny(req.ID, "\t\n") || SafeText(req.ID) != req.ID || (req.Kind != "input" && req.Kind != "approval") {
 		return errors.New(i18n.T("contractor_error_invalid_contractor_request", "invalid contractor request"))
 	}
-	if req.Kind == "approval" && strings.TrimSpace(req.Prompt) == "" {
+	if req.Kind == "approval" && strings.TrimSpace(SafeText(req.Prompt)) == "" {
 		return fmt.Errorf("%w %s", errPermissionUnavailable, i18n.T("contractor_approval_missing_details", "The contractor sent an approval request without details."))
 	}
 	j.mu.Lock()
@@ -526,10 +526,11 @@ func (j *Job) Snapshot() Snapshot {
 		CanResume: j.canResumeLocked(), CanInterject: j.interject != nil && j.state == "running" && j.request == nil}
 	if j.request != nil {
 		req := *j.request
-		req.Prompt = j.redact(req.Prompt)
+		req.Prompt = SafeText(j.redact(req.Prompt))
 		snapshot.Request = &req
 	}
-	snapshot.Output, snapshot.Diagnostic = j.redact(snapshot.Output), j.redact(snapshot.Diagnostic)
+	snapshot.Output = SafeText(j.redact(snapshot.Output))
+	snapshot.Diagnostic = SafeText(j.redact(snapshot.Diagnostic))
 	return snapshot
 }
 

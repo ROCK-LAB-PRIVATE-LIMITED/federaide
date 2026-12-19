@@ -203,7 +203,7 @@ func contractorApprovalDetails(req confirmReqMsg) string {
 		return ""
 	}
 	if prompt, _ := req.args["request"].(string); prompt != "" {
-		return fmt.Sprintf(uiText("contractor_approval_detail"), PrettyToolName(req.toolName), req.args["job_id"], prompt)
+		return contractor.SafeText(fmt.Sprintf(uiText("contractor_approval_detail"), PrettyToolName(req.toolName), req.args["job_id"], prompt))
 	}
 	action, _ := req.args["action"].(string)
 	var lines []string
@@ -241,7 +241,7 @@ func contractorApprovalDetails(req confirmReqMsg) string {
 			}
 		}
 	}
-	return strings.Join(lines, "\n")
+	return contractor.SafeText(strings.Join(lines, "\n"))
 }
 
 func showContractorApprovalDetails(req confirmReqMsg) (confirmReqMsg, string) {
@@ -383,7 +383,7 @@ func renderTerminalInputCard(sty Styles, req termInputReqMsg, width int) string 
 		borderCol = sty.Palette.Warning
 		hint = uiText("hidden_entry_sent_directly_to")
 	}
-	hdr := badge + "  " + sty.ToolName.Render(req.agent+" → "+req.command) + " " + sty.DialogHint.Render("["+req.sessionID+"]")
+	hdr := badge + "  " + sty.ToolName.Render(oneLine(safeChatText(req.agent+" → "+req.command))) + " " + sty.DialogHint.Render("["+oneLine(safeChatText(req.sessionID))+"]")
 	preview := RenderCodePreview(sty, "pty.txt", req.prompt, innerW, 8, false)
 	return box.
 		BorderForeground(lipgloss.Color(borderCol)).

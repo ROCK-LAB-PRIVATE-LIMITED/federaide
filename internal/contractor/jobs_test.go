@@ -165,7 +165,7 @@ func TestContractorProcess(t *testing.T) {
 		}
 		reply(map[string]any{"method": "turn/completed", "params": map[string]any{"threadId": "thread",
 			"turn": map[string]any{"id": "turn", "status": "completed"}}})
-	case "codex", "codex-write":
+	case "codex", "codex-write", "codex-display":
 		if recv()["method"] != "initialize" {
 			os.Exit(9)
 		}
@@ -179,6 +179,23 @@ func TestContractorProcess(t *testing.T) {
 		}
 		reply(map[string]any{"id": 3, "result": map[string]any{}})
 		reply(map[string]any{"method": "turn/started", "params": map[string]any{"threadId": "thread", "turn": map[string]any{"id": "turn"}}})
+		if os.Args[i+1] == "codex-display" {
+			fmt.Fprintln(os.Stderr, "\x1b[31mdiagnostic\x1b[0m")
+			reply(map[string]any{"id": "approval", "method": "item/tool/requestUserInput", "params": map[string]any{
+				"threadId": "thread", "turnId": "turn",
+				"questions": []map[string]any{{"id": "question", "question": "\x1b[36mWhich report?\x1b[0m"}},
+			}})
+			if answer := recv(); answer["id"] != "approval" {
+				os.Exit(47)
+			}
+			reply(map[string]any{"method": "item/completed", "params": map[string]any{"threadId": "thread", "turnId": "turn",
+				"item": map[string]any{"type": "agentMessage", "text": "\x1b[32mReport ready\x1b[0m\r\nবাংলা 📄"},
+			}})
+			reply(map[string]any{"method": "turn/completed", "params": map[string]any{"threadId": "thread",
+				"turn": map[string]any{"id": "turn", "status": "completed"},
+			}})
+			os.Exit(0)
+		}
 		reply(map[string]any{"id": "approval", "method": "item/commandExecution/requestApproval", "params": map[string]any{"threadId": "thread", "turnId": "turn", "command": "echo report " + strings.Repeat("section ", 300000) + "END OF REPORT"}})
 		decision, response := "decline", "declined"
 		if os.Args[i+1] == "codex-write" {
