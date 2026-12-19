@@ -135,3 +135,9 @@ func (h *sessionHooks) OnVoiceReply(agent config.AgentConfig, text string, snaps
 		sink.OnVoiceReply(agent, text, snapshot)
 	}
 }
+
+func (h *sessionHooks) OnToolPreview(agent, tool, text string) {
+	if h.sm.IsCurrent() {
+		emitToolPreview(h.Hooks, agent, tool, text)
+	}
+}

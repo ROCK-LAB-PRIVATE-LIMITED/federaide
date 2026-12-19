@@ -23,7 +23,7 @@ func (j *Job) setSessionID(id string) {
 
 func (j *Job) canResumeLocked() bool {
 	switch j.state {
-	case "completed", "failed", "cancelled", "timed_out", "permission_unavailable":
+	case "completed", "failed", "cancelled", "timed_out", "permission_unavailable", "rate_limited":
 		return j.sessionID != "" && !j.resumed
 	}
 	return false
@@ -43,7 +43,7 @@ func (m *Manager) Resume(ctx context.Context, previous *Job, prompt string, noti
 	if !previous.background {
 		notify = nil
 	}
-	job, err := m.start(ctx, previous.profile, previous.owner, previous.folder, prompt, sessionID, previous.background, notify)
+	job, err := m.start(ctx, previous.profile, previous.owner, previous.folder, prompt, sessionID, previous.background, notify, false)
 	if err != nil {
 		previous.mu.Lock()
 		previous.resumed = false

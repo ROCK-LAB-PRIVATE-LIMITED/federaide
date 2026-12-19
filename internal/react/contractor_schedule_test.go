@@ -1,0 +1,182 @@
+package react
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/contractor"
+	"github.com/rock-lab/fedlite/internal/session"
+	"github.com/rock-lab/fedlite/internal/tools"
+)
+
+type contractorScheduleHooks struct {
+	Hooks
+	draft  ContractorScheduleDraft
+	prompt string
+}
+
+func (h *contractorScheduleHooks) ProposeSchedule(ctx context.Context, _, prompt string, _ time.Time, _ string) bool {
+	h.prompt = prompt
+	var ok bool
+	h.draft, ok = ProposedContractorSchedule(ctx)
+	return ok
+}
+
+func TestRateLimitedContractorCanResumeFromNewChatAndScheduledRun(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("FEDLITE_CONTRACTOR_SCHEDULE_CHILD", "1")
+	folder, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FEDLITE_CONTRACTOR_TEST_FOLDER", folder)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := contractor.Profile{Name: "codex", Executable: exe, Format: "codex-app-server", Arguments: []string{"-test.run=^TestContractorScheduleChild$"}}
+	settings := config.DefaultGlobalSettings()
+	settings.Contractors = []contractor.Profile{profile}
+	if err := config.SaveGlobalSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+
+	paths := config.NewPaths(folder)
+	keyring := config.NewKeystore(paths, false)
+	if err := keyring.Unlock("password"); err != nil {
+		t.Fatal(err)
+	}
+	owner := tools.TerminalOwner{Team: paths.TeamDir(), Conversation: "first-chat", Agent: "Rita"}
+	run := func(ks *config.Keystore, args map[string]any) contractor.Snapshot {
+		t.Helper()
+		raw := runContractor(t.Context(), profile, owner, folder, ks, nil, args, func(context.Context) bool { return true }, nil, func() bool { return false })
+		var state contractor.Snapshot
+		if err := json.Unmarshal([]byte(raw), &state); err != nil {
+			t.Fatalf("contractor result %q: %v", raw, err)
+		}
+		return state
+	}
+	first := run(keyring, map[string]any{"action": "start", "prompt": "Build the report"})
+	if first.State != "rate_limited" || first.ResumeRef == "" || first.UsageLimit == nil || first.Folder != folder {
+		t.Fatalf("contractor did not save a resumable quota interruption: %+v", first)
+	}
+	var preview contractor.Snapshot
+	raw, _ := json.Marshal(first)
+	if err := json.Unmarshal([]byte(contractorModelResult(profile.ToolName(), string(raw))), &preview); err != nil ||
+		!strings.Contains(preview.Output, "line-01") || !strings.Contains(preview.Output, "line-50") || strings.Contains(preview.Output, "line-25") {
+		t.Fatalf("quota output did not use head and tail: %+v (%v)", preview, err)
+	}
+	CloseContractors(owner.Team, owner.Conversation, true)
+
+	reopened := config.NewKeystore(paths, false)
+	if err := reopened.Unlock("password"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reopened.ContractorThread(owner.Team, "another-agent", first.ResumeRef); err == nil {
+		t.Fatal("resume reference resolved under another agent")
+	}
+	owner.Conversation = "another-chat"
+	list := runContractor(t.Context(), profile, owner, folder, reopened, nil, map[string]any{"action": "threads"},
+		func(context.Context) bool { return true }, nil, func() bool { return false })
+	var recent []config.SavedContractorThread
+	if err := json.Unmarshal([]byte(list), &recent); err != nil || len(recent) != 1 || recent[0].Reference != first.ResumeRef || recent[0].Folder != folder {
+		t.Fatalf("new chat could not find the saved thread: %s (%v)", list, err)
+	}
+	defer CloseContractors(owner.Team, owner.Conversation, true)
+	second := run(reopened, map[string]any{"action": "resume", "resume_ref": first.ResumeRef})
+	if second.State != "completed" || second.Output != "Continued in the original folder" || second.ResumeRef != first.ResumeRef {
+		t.Fatalf("new chat did not resume the exact thread: %+v", second)
+	}
+
+	hooks := &contractorScheduleHooks{}
+	registry := &ToolRegistry{keystore: reopened, team: owner.Team, entries: map[string]ToolEntry{}}
+	agent := config.AgentConfig{Name: owner.Agent}
+	registerScheduleProposal(registry, hooks, ModeSafe, func() OperatingMode { return ModeSafe }, agent)
+	next := time.Now().Add(2 * time.Hour)
+	reply := registry.entries[scheduleProposalTool].Execute(t.Context(), map[string]any{"resume_ref": first.ResumeRef, "start_at": next.Format(scheduleStartLayout)})
+	if !strings.Contains(reply, "Schedule saved") || hooks.draft.Workspace != folder || hooks.prompt == "" {
+		t.Fatalf("resume proposal did not pin the folder: %s %+v", reply, hooks.draft)
+	}
+	job := config.Schedule{ID: "resume", Agent: owner.Agent, Prompt: hooks.prompt,
+		Date: next.Format("2006-01-02"), Time: next.Format("15:04"), Workspace: folder,
+		Repeat: "once", Tools: []string{}, Automatic: true, Active: true, ContractorResume: &hooks.draft.Resume}
+	wrongFolder := job
+	wrongFolder.Workspace = t.TempDir()
+	if err := reopened.SaveSchedule(owner.Team, "password", wrongFolder); err == nil {
+		t.Fatal("schedule accepted a different folder")
+	}
+	if err := reopened.SaveSchedule(owner.Team, "password", job); err != nil {
+		t.Fatal(err)
+	}
+	agents := session.NewAgentManager(paths, reopened)
+	chat := session.NewDetachedSession(paths, nil, agents, nil).Scope()
+	defer CloseContractors(owner.Team, chat.CurrentSessionID(), true)
+	runner := &Runner{paths: paths, keystore: reopened, sm: chat}
+	_, output, err := runner.RunScheduledContractor(t.Context(), job)
+	if err != nil || !strings.Contains(output.Content, "Continued in the original folder") {
+		t.Fatalf("schedule did not resume the reviewed thread: %v %s", err, output.Content)
+	}
+}
+
+func TestContractorScheduleChild(t *testing.T) {
+	if os.Getenv("FEDLITE_CONTRACTOR_SCHEDULE_CHILD") != "1" {
+		return
+	}
+	decoder, encoder := json.NewDecoder(os.Stdin), json.NewEncoder(os.Stdout)
+	recv := func() map[string]any {
+		var request map[string]any
+		if decoder.Decode(&request) != nil {
+			os.Exit(1)
+		}
+		return request
+	}
+	send := func(value any) {
+		if encoder.Encode(value) != nil {
+			os.Exit(2)
+		}
+	}
+	if recv()["method"] != "initialize" {
+		os.Exit(3)
+	}
+	send(map[string]any{"id": 1, "result": map[string]any{}})
+	recv()
+	thread := recv()
+	params, _ := thread["params"].(map[string]any)
+	working, _ := os.Getwd()
+	if working != os.Getenv("FEDLITE_CONTRACTOR_TEST_FOLDER") || params["cwd"] != working {
+		os.Exit(4)
+	}
+	resume := thread["method"] == "thread/resume"
+	if resume && params["threadId"] != "vendor-thread" || !resume && thread["method"] != "thread/start" {
+		os.Exit(5)
+	}
+	send(map[string]any{"id": 2, "result": map[string]any{"thread": map[string]any{"id": "vendor-thread"}}})
+	recv()
+	send(map[string]any{"id": 3, "result": map[string]any{"turn": map[string]any{"id": "turn"}}})
+	status := "completed"
+	text := "Continued in the original folder"
+	completion := map[string]any{"id": "turn"}
+	if !resume {
+		var lines []string
+		for i := 1; i <= 50; i++ {
+			lines = append(lines, fmt.Sprintf("line-%02d", i))
+		}
+		text = strings.Join(lines, "\n")
+		status = "failed"
+		completion["error"] = map[string]string{"codexErrorInfo": "usageLimitExceeded"}
+	}
+	send(map[string]any{"method": "item/completed", "params": map[string]any{"threadId": "vendor-thread", "turnId": "turn",
+		"item": map[string]string{"type": "agentMessage", "text": text}}})
+	completion["status"] = status
+	send(map[string]any{"method": "turn/completed", "params": map[string]any{"threadId": "vendor-thread", "turn": completion}})
+	os.Exit(0)
+}

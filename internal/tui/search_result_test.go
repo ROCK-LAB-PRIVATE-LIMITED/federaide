@@ -15,7 +15,7 @@ func TestSearchToolRendersOnlyTheOutcomeAtEveryDetailLevel(t *testing.T) {
 			output string
 			label  string
 		}{
-			{"Found results:\nprivate-result-marker", "search_results_sent_to_agent"},
+			{"Found results:\nprivate-result-marker", "search_successful"},
 			{"Search failed: private-provider-error", "search_failed"},
 		} {
 			item := NewToolCallItem(sty, "Rita", "", "search_web", nil, false)

@@ -49,11 +49,39 @@ func (p Profile) EffectiveApprovalMode() string {
 	return p.ApprovalMode
 }
 
+func (p Profile) AllowsAgentApprovalInYOLO() bool {
+	mode := p.EffectiveApprovalMode()
+	return mode == ApprovalAsk || mode == ApprovalYOLO
+}
+
 func (p Profile) EffectiveApprovalView() string {
 	if p.ApprovalView == "" {
 		return ApprovalCompact
 	}
 	return p.ApprovalView
+}
+
+// SupportsLiteralApproval reports whether the executable can use line replies
+// without interfering with a native bidirectional protocol.
+func (p Profile) SupportsLiteralApproval() bool {
+	switch p.Format {
+	case "text", "json", "codex", "claude", "hermes", "protocol":
+		return true
+	}
+	return false
+}
+
+func (p Profile) approvalLine(approve bool) string {
+	if approve {
+		if p.ApprovalReply != "" {
+			return p.ApprovalReply
+		}
+		return "y"
+	}
+	if p.DenialReply != "" {
+		return p.DenialReply
+	}
+	return "n"
 }
 
 func (p Profile) Validate() error {
@@ -71,10 +99,9 @@ func (p Profile) Validate() error {
 		return errors.New(i18n.T("contractor_approval_mode_invalid", "Choose ask, defer, stop, or yolo for permission requests."))
 	}
 	if p.ApprovalReply != "" || p.DenialReply != "" {
-		if (p.Format != "json" && p.Format != "protocol") || p.ApprovalReply == "" || p.DenialReply == "" ||
-			p.ApprovalReply == p.DenialReply || len(p.ApprovalReply) > 8192 || len(p.DenialReply) > 8192 ||
+		if !p.SupportsLiteralApproval() || p.approvalLine(true) == p.approvalLine(false) || len(p.ApprovalReply) > 8192 || len(p.DenialReply) > 8192 ||
 			strings.ContainsAny(p.ApprovalReply+p.DenialReply, "\r\n\x00") {
-			return errors.New(i18n.T("contractor_custom_reply_invalid", "Set distinct single-line approval and denial replies for a JSON or custom protocol contractor."))
+			return errors.New(i18n.T("contractor_custom_reply_invalid", "Set distinct single-line replies for a contractor that supports literal approvals."))
 		}
 	}
 	switch p.EffectiveApprovalView() {

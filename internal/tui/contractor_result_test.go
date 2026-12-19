@@ -16,7 +16,7 @@ func TestContractorResultUsesCompactStatusAndExpandableOutput(t *testing.T) {
 	item.Summary, item.Status = string(wire), ToolStatusSuccess
 	compact := item.Render(sty, 100, false)
 	expanded := item.Render(sty, 100, true)
-	if strings.Contains(compact, "job_id") || strings.Contains(compact, "last line") || !strings.Contains(compact, "contractor-7") {
+	if strings.Contains(compact, "job_id") || !strings.Contains(compact, "last line") || !strings.Contains(compact, "contractor-7") {
 		t.Fatalf("unexpected compact output %q", compact)
 	}
 	if !strings.Contains(expanded, "last line") || strings.Contains(expanded, "job_id") {
@@ -59,10 +59,10 @@ func TestContractorOutputAndApprovalRenderAsPlainText(t *testing.T) {
 	}
 }
 
-func TestContractorCompactPreviewWrapsOnlyVisibleRows(t *testing.T) {
+func TestContractorCompactPreviewTruncatesWideLinesWithoutWrapping(t *testing.T) {
 	sty := LoadTheme("kitt")
 	rows := appendContractorPreview(nil, sty, strings.Repeat("a", 1<<20)+"tail", 20, 3, false)
-	if len(rows) != 4 || rows[0].text != strings.Repeat("a", 20) || !strings.Contains(rows[3].text, uiText("contractor_result_expand")) {
-		t.Fatalf("unexpected compact rows: %#v", rows)
+	if len(rows) != 1 || rows[0].width != 20 || strings.Contains(rows[0].preview(), "tail") {
+		t.Fatalf("unexpected compact rows: %d", len(rows))
 	}
 }

@@ -149,3 +149,39 @@ func readTerminalOutput(tool string, args map[string]any, owner tools.TerminalOw
 	}
 	return strings.Join(lines[:count], "\n")
 }
+
+type toolPreviewHook interface {
+	OnToolPreview(agent, tool, text string)
+}
+
+func emitToolPreview(hooks Hooks, agent, tool, text string) {
+	if sink, ok := hooks.(toolPreviewHook); ok && tool != "search_web" {
+		sink.OnToolPreview(agent, tool, text)
+	}
+}
+
+func previewTail(text string, lines int) string {
+	text = strings.TrimRight(text, "\r\n")
+	start := len(text)
+	for range lines {
+		index := strings.LastIndexByte(text[:start], '\n')
+		if index < 0 {
+			return text
+		}
+		start = index
+	}
+	return text[start+1:]
+}
+
+func terminalPreviewBody(text string) string {
+	if strings.HasPrefix(text, "[TERMINAL PAUSED") {
+		_, text, _ = strings.Cut(text, "\nIntermediate Output:\n")
+		text, _, _ = strings.Cut(text, "\n\nCall ")
+	}
+	text = strings.TrimPrefix(text, "OUTPUT:\n")
+	text = strings.TrimRight(text, "\r\n")
+	if index := strings.LastIndexByte(text, '\n'); index >= 0 && strings.HasPrefix(text[index+1:], "EXIT_ERROR:") {
+		text = text[:index]
+	}
+	return text
+}

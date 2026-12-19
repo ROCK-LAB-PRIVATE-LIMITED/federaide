@@ -51,6 +51,7 @@ func (j *Job) codexServer(ctx context.Context, stdin io.Writer, stdout io.Reader
 		return err
 	}
 	var threadID, turnID string
+	var turnLimited bool
 	var interjections sync.Map
 	var nextID atomic.Int64
 	nextID.Store(100)
@@ -118,6 +119,10 @@ func (j *Job) codexServer(ctx context.Context, stdin io.Writer, stdout io.Reader
 				continue
 			}
 			if len(event.Error) != 0 && string(event.Error) != "null" {
+				if codexUsageLimit(event.Error) {
+					j.setUsageLimit(UsageLimit{}, string(event.Error))
+					return nil
+				}
 				return fmt.Errorf("Codex rejected the request: %s", event.Error)
 			}
 			switch id {
@@ -157,7 +162,10 @@ func (j *Job) codexServer(ctx context.Context, stdin io.Writer, stdout io.Reader
 					ID, Status string
 					Error      json.RawMessage
 				}
-				Item struct{ Type, Text string }
+				Item      struct{ Type, Text string }
+				Delta     string
+				Error     json.RawMessage
+				WillRetry bool
 			}
 			if json.Unmarshal(event.Params, &data) != nil || threadID == "" || data.ThreadID != threadID {
 				continue
@@ -168,6 +176,16 @@ func (j *Job) codexServer(ctx context.Context, stdin io.Writer, stdout io.Reader
 					turnID = data.Turn.ID
 					enableSteering()
 				}
+			case "error":
+				if data.TurnID == turnID && !data.WillRetry && codexUsageLimit(data.Error) {
+					turnLimited = true
+				}
+			case "item/agentMessage/delta":
+				if data.TurnID == turnID {
+					j.mu.Lock()
+					j.output.WriteString(data.Delta)
+					j.mu.Unlock()
+				}
 			case "item/completed":
 				if data.TurnID == turnID && data.Item.Type == "agentMessage" {
 					j.setResult(data.Item.Text, "running")
@@ -175,6 +193,10 @@ func (j *Job) codexServer(ctx context.Context, stdin io.Writer, stdout io.Reader
 			case "turn/completed":
 				if turnID != "" && data.Turn.ID == turnID {
 					if data.Turn.Status != "completed" {
+						if turnLimited || codexUsageLimit(data.Turn.Error) {
+							j.setUsageLimit(UsageLimit{}, string(data.Turn.Error))
+							return nil
+						}
 						return fmt.Errorf("Codex turn ended with status %q: %s", data.Turn.Status, data.Turn.Error)
 					}
 					j.setResult("", "result")
@@ -182,6 +204,10 @@ func (j *Job) codexServer(ctx context.Context, stdin io.Writer, stdout io.Reader
 				}
 			}
 		}
+	}
+	if turnLimited {
+		j.setUsageLimit(UsageLimit{}, "")
+		return nil
 	}
 	return errors.New(i18n.T("contractor_error_codex_closed_the_stream_before_the_turn_completed", "Codex closed the stream before the turn completed"))
 }

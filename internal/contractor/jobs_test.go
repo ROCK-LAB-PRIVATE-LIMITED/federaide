@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -68,7 +69,7 @@ func TestContractorProcess(t *testing.T) {
 		os.Exit(23)
 	case "hang":
 		time.Sleep(10 * time.Second)
-	case "claude-cli":
+	case "claude-cli", "claude-limit":
 		if recv()["request"].(map[string]any)["subtype"] != "initialize" || !slices.Contains(os.Args, "--permission-prompt-tool") {
 			os.Exit(31)
 		}
@@ -77,6 +78,14 @@ func TestContractorProcess(t *testing.T) {
 			os.Exit(32)
 		}
 		reply(map[string]any{"type": "system", "subtype": "init", "session_id": "claude-session"})
+		if os.Args[i+1] == "claude-limit" {
+			reply(map[string]any{"type": "stream_event", "event": map[string]any{"type": "content_block_delta",
+				"delta": map[string]string{"type": "text_delta", "text": "partial work"}}})
+			reply(map[string]any{"type": "rate_limit_event", "session_id": "claude-session",
+				"rate_limit_info": map[string]any{"status": "rejected", "resetsAt": 1999999999}})
+			reply(map[string]any{"type": "result", "subtype": "error_during_execution", "is_error": true, "result": "usage limit"})
+			os.Exit(0)
+		}
 		if !slices.Contains(os.Args, "--resume=claude-session") {
 			reply(map[string]any{"type": "control_request", "request_id": "tool-1", "request": map[string]any{
 				"subtype": "can_use_tool", "tool_name": "Write", "input": map[string]any{"file_path": "report.md"},
@@ -124,6 +133,34 @@ func TestContractorProcess(t *testing.T) {
 			}},
 		}})
 		reply(map[string]any{"jsonrpc": "2.0", "id": 3, "result": map[string]any{"stopReason": "end_turn"}})
+	case "literal-text", "literal-json":
+		kind, expected := os.Args[i+1], os.Args[i+2]
+		if len(os.Args) <= i+3 || os.Args[i+3] != "task" {
+			os.Exit(50)
+		}
+		switch kind {
+		case "literal-text":
+			fmt.Fprint(os.Stderr, "Allow this step? [y/")
+			fmt.Fprint(os.Stderr, "N] ")
+		case "literal-json":
+			fmt.Fprint(os.Stdout, "Proceed? [y/N] ")
+		}
+		if line, err := bufio.NewReader(os.Stdin).ReadString('\n'); err != nil || line != expected+"\n" {
+			os.Exit(51)
+		}
+		if kind == "literal-text" {
+			fmt.Println("finished")
+		} else {
+			fmt.Println(`{
+  "result":"finished"
+}`)
+		}
+	case "stdin-eof":
+		body, err := io.ReadAll(os.Stdin)
+		if err != nil || string(body) != "task" {
+			os.Exit(52)
+		}
+		fmt.Println("finished")
 	case "json-approval":
 		if !scan.Scan() || scan.Text() != "task" {
 			os.Exit(39)
@@ -562,5 +599,22 @@ func TestCustomJSONApprovalWritesTheConfiguredLine(t *testing.T) {
 	}
 	if result := job.Wait(t.Context(), 3*time.Second); result.State != "completed" || !strings.Contains(result.Output, "custom completed") {
 		t.Fatalf("wrong result: %+v", result)
+	}
+}
+
+func TestClaudeRateLimitPreservesItsThreadAndPartialOutput(t *testing.T) {
+	var manager Manager
+	profile := helperProfile(t, "claude-limit", "claude-cli")
+	job, err := manager.Start(t.Context(), profile, Owner{Chat: "chat"}, t.TempDir(), "task", false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer job.Stop()
+	result := job.Wait(t.Context(), 5*time.Second)
+	thread, ok := job.SavedThread()
+	if !ok || thread.SessionID != "claude-session" || result.State != "rate_limited" || !result.CanResume ||
+		result.UsageLimit == nil || result.UsageLimit.ResetAt == nil || result.UsageLimit.ResetAt.Unix() != 1999999999 ||
+		result.Output != "partial work" || !strings.Contains(result.Diagnostic, "usage limit") {
+		t.Fatalf("quota result lost its continuation: %+v, %+v", result, thread)
 	}
 }

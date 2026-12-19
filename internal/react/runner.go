@@ -996,11 +996,12 @@ func BuildToolRegistry(
 			return ctx.Err() == nil && live && ok && current.Fingerprint("") == p.Fingerprint("")
 		}
 		registerTerminal(contractorDefinition(name, false), validateContractorArgs, contractorMutates, func(ctx context.Context, args map[string]any) string {
-			if terminalRuntime.AuthorizeTool != nil && contractorArg(args, "folder") != "" {
+			if terminalRuntime.AuthorizeTool != nil && (contractorArg(args, "folder") != "" || contractorArg(args, "resume_ref") != "" || contractorArg(args, "action") == "threads") {
 				return i18n.T("contractor_fixed_folder", "This contractor uses the folder approved for the dispatch.")
 			}
 			liveYOLO := func() bool {
-				return terminalRuntime.AuthorizeTool == nil && terminalRuntime.Mode != nil && terminalRuntime.Mode() == ModeFullAuto && permit(ctx)
+				return terminalRuntime.AuthorizeTool == nil && terminalRuntime.Mode != nil && terminalRuntime.Mode() == ModeFullAuto &&
+					sm != nil && sm.IsCurrent() && permit(ctx)
 			}
 			return runContractor(ctx, p, owner, paths.WorkspaceDir(), ks, hooks, args, permit, terminalRuntime.ContractorNotify, liveYOLO)
 		})
@@ -1697,7 +1698,18 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 						case timedMedia || strings.HasPrefix(tName, contractor.Prefix):
 							r.hooks.OnToolResult(agent.Name, agent.Color, tName, scrubSummaryText(rawOut))
 						case tName != "search_web":
-							r.hooks.OnToolResult(agent.Name, agent.Color, tName, scrubSummary(contextContent))
+							display := scrubSummaryText(contextContent)
+							if len(display) > 4000 {
+								preview := scrubSummaryText(rawOut)
+								if isTerminalOutputTool(tName) {
+									preview = terminalPreviewBody(preview)
+								}
+								emitToolPreview(r.hooks, agent.Name, tName, previewTail(preview, 10))
+							}
+							if len(display) > 4000 {
+								display = display[:4000] + "..."
+							}
+							r.hooks.OnToolResult(agent.Name, agent.Color, tName, display)
 						case tools.SearchFailed(rawOut):
 							r.hooks.OnToolError(agent.Name, agent.Color, tName, "")
 						default:

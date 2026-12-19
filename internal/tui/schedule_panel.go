@@ -109,6 +109,11 @@ func (m *Model) openScheduleProposal(msg scheduleProposalMsg) tea.Cmd {
 	p := &schedulePanel{team: m.orch.Paths.TeamDir(), fields: textinput.New(), proposal: &msg,
 		draft: m.newSchedule(msg.agent, msg.prompt)}
 	p.draft.Automatic = true
+	if target, ok := react.ProposedContractorSchedule(msg.ctx); ok {
+		p.draft.ContractorResume = &target.Resume
+		p.draft.Workspace = target.Workspace
+		p.draft.Tools = []string{}
+	}
 	if slices.Contains(config.ScheduleRepeatOptions(), msg.repeat) {
 		p.draft.Repeat = msg.repeat
 	}
@@ -218,6 +223,9 @@ func (m *Model) editSelectedSchedule(p *schedulePanel) {
 }
 
 func (m *Model) openSelectedScheduleTools(p *schedulePanel) tea.Cmd {
+	if p.draft != nil && p.draft.ContractorResume != nil {
+		return nil
+	}
 	if p.draft == nil {
 		if p.locked {
 			return p.editField("schedule_password_unlock", "")
@@ -248,9 +256,11 @@ func (m *Model) selectScheduleField(p *schedulePanel) tea.Cmd {
 		p.prompt, p.err = &input, ""
 		p.promptInitial = input.Value()
 	case 2:
-		return m.openScheduleTools(p)
+		return m.openSelectedScheduleTools(p)
 	case 3:
-		return p.editField("schedule_folder", s.Workspace)
+		if s.ContractorResume == nil {
+			return p.editField("schedule_folder", s.Workspace)
+		}
 	case 4:
 		return p.editField("schedule_date", s.Date)
 	case 5:
@@ -278,7 +288,7 @@ func (m *Model) rotateScheduleOption(p *schedulePanel, step int) bool {
 	}
 	switch p.cursor {
 	case 0:
-		if p.proposal == nil {
+		if p.proposal == nil && s.ContractorResume == nil {
 			agents := m.orch.Agents.AllAgents()
 			if len(agents) > 0 {
 				i := slices.IndexFunc(agents, func(a config.AgentConfig) bool { return strings.EqualFold(a.Name, s.Agent) })
@@ -289,8 +299,10 @@ func (m *Model) rotateScheduleOption(p *schedulePanel, step int) bool {
 			}
 		}
 	case 6:
-		repeats := config.ScheduleRepeatOptions()
-		s.Repeat = repeats[index(slices.Index(repeats, s.Repeat), len(repeats))]
+		if s.ContractorResume == nil {
+			repeats := config.ScheduleRepeatOptions()
+			s.Repeat = repeats[index(slices.Index(repeats, s.Repeat), len(repeats))]
+		}
 	case 7:
 		s.Active = !s.Active
 	case 8:
@@ -452,6 +464,9 @@ func scheduleDraftRows(s *config.Schedule, proposal bool) []string {
 		mark(s.State.Memory) + " " + uiText("background_memory_permission"),
 		mark(s.State.Affect) + " " + uiText("background_affect_permission"),
 		uiText("schedule_save"),
+	}
+	if s.ContractorResume != nil {
+		rows[2] = fmt.Sprintf(uiText("schedule_contractor_resume_target"), PrettyToolName(s.ContractorResume.Tool), s.ContractorResume.Reference)
 	}
 	if !proposal {
 		rows = append(rows, uiText("schedule_delete"))

@@ -218,6 +218,18 @@ func (o *Orchestrator) runBackgroundChat(ctx context.Context, previous <-chan st
 		defer stop()
 	}
 	sm.InitAgentSession(agent, o.Agents.AllAgents())
+	if job != nil && job.ContractorResume != nil {
+		sm.AppendTargetedUserMessage(agent.Name, prompt)
+		call, output, err := runner.RunScheduledContractor(runCtx, *job)
+		if err != nil {
+			if ctx.Err() == nil {
+				logTurnFailure(hooks, agent.Name, err)
+			}
+			return
+		}
+		sm.BroadcastMessage(agent.Name, "", true, []session.ToolOutputRecord{output}, []session.ToolCallRecord{call}, nil)
+		return
+	}
 	for text := prompt; text != "" && runCtx.Err() == nil; text = next(runCtx) {
 		sm.AppendTargetedUserMessage(agent.Name, text)
 		result, err := runner.RunWithToolInput(runCtx, agent, react.ModeSafe, "", text, func(before bool) []string {

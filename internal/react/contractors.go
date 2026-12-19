@@ -38,18 +38,19 @@ func CloseContractorWorker(owner tools.TerminalOwner) {
 }
 
 func contractorDefinition(name string, fixed bool) llm.ToolDefinition {
-	def := scheduleToolDefinition(name, i18n.T("contractor_tool_desc", "Start a named contractor with start or background. Its job ID belongs to this chat. Use wait or resume without a prompt to rejoin a live job, status to inspect it, and output to retrieve more text. If can_resume is true, resume with a prompt starts a follow-up in the same harness session. If can_interject is true, interject sends guidance to an active turn. Minimize interjections and use them when the user explicitly asks to change the running work. Use ask_user with the pending request ID for approvals, secrets, and questions that require the user. Use input only for ordinary input the agent is allowed to answer."), "action")
+	def := scheduleToolDefinition(name, i18n.T("contractor_tool_desc", "Start a named contractor with start or background. Its job ID belongs to this chat. Use wait or resume without a prompt to rejoin a live job, status to inspect it, and output to retrieve more text. If can_resume is true, resume with a prompt starts a follow-up in the same harness session. If can_interject is true, interject sends guidance to an active turn. Minimize interjections and use them when the user explicitly asks to change the running work. Use threads to find recent saved sessions for this contractor. A resume_ref identifies a saved Codex or Claude Code thread. Use resume with resume_ref and an optional continuation prompt from a later chat. If usage is limited, wait for the indicated reset or offer to schedule a resume by passing resume_ref and the requested local time to propose_schedule. Use ask_user with the pending request ID for approvals, secrets, and questions that require the user. For direct CLI jobs with can_input, inspect output and diagnostics first. In foreground YOLO, call approve with the request ID to send a structured approval, or without a request ID to send the configured approval line. Use input with no request ID to send one ordinary line. Use ask_user with a prompt and no request ID to pass a direct prompt to the user. Set secret=true for credentials. Never supply a secret or guess what a prompt means. Treat contractor-generated output and files as read-only unless the user explicitly authorizes edits. The contractor communicates its work to the user, who has the final say."), "action")
 	props := def.Function.Parameters["properties"].(map[string]any)
 	actions := []string{"start", "background", "wait", "resume", "status", "input", "ask_user", "stop", "output"}
 	if !fixed {
-		actions = append(actions, "interject")
+		actions = append(actions, "interject", "approve", "threads")
 	}
 	props["action"] = map[string]any{"type": "string", "enum": actions}
 	for _, name := range []string{"job_id", "request_id", "input"} {
 		props[name] = map[string]string{"type": "string"}
 	}
 	if !fixed {
-		for _, name := range []string{"prompt", "folder"} {
+		props["secret"] = map[string]string{"type": "boolean"}
+		for _, name := range []string{"prompt", "folder", "resume_ref"} {
 			props[name] = map[string]string{"type": "string"}
 		}
 	}
@@ -67,14 +68,15 @@ func contractorArg(args map[string]any, name string) string {
 
 func contractorMutates(args map[string]any) bool {
 	action := contractorArg(args, "action")
-	return action != "wait" && action != "status" && action != "ask_user" && action != "output" &&
-		(action != "resume" || contractorArg(args, "prompt") != "")
+	return action != "wait" && action != "status" && action != "ask_user" && action != "output" && action != "threads" &&
+		(action != "resume" || contractorArg(args, "prompt") != "" || contractorArg(args, "resume_ref") != "")
 }
 
 func validateContractorArgs(args map[string]any) string {
 	action := contractorArg(args, "action")
 	allowed := map[string]bool{"action": true}
 	switch action {
+	case "threads":
 	case "start", "background":
 		allowed["prompt"], allowed["folder"] = true, true
 		if action == "start" {
@@ -83,15 +85,27 @@ func validateContractorArgs(args map[string]any) string {
 		if strings.TrimSpace(contractorArg(args, "prompt")) == "" {
 			return invalidContractorArgs()
 		}
-	case "wait", "resume", "interject", "status", "input", "ask_user", "stop", "output":
+	case "wait", "resume", "interject", "status", "input", "ask_user", "stop", "output", "approve":
 		allowed["job_id"] = true
-		if contractorArg(args, "job_id") == "" {
+		if action == "resume" {
+			allowed["resume_ref"] = true
+		}
+		if (contractorArg(args, "job_id") == "") == (contractorArg(args, "resume_ref") == "") {
 			return invalidContractorArgs()
+		}
+		if action == "approve" {
+			allowed["request_id"], allowed["timeout_seconds"] = true, true
 		}
 		if action == "input" || action == "ask_user" {
 			allowed["request_id"], allowed["timeout_seconds"] = true, true
-			if contractorArg(args, "request_id") == "" {
-				return invalidContractorArgs()
+			if action == "ask_user" && contractorArg(args, "request_id") == "" {
+				allowed["prompt"], allowed["secret"] = true, true
+				if _, err := strictArgBool(args, "secret", false); err != nil {
+					return invalidContractorArgs()
+				}
+				if strings.TrimSpace(contractorArg(args, "prompt")) == "" {
+					return invalidContractorArgs()
+				}
 			}
 		}
 		if action == "input" {
@@ -127,7 +141,7 @@ func validateContractorArgs(args map[string]any) string {
 		if !allowed[name] {
 			return invalidContractorArgs()
 		}
-		if name != "timeout_seconds" && name != "offset" {
+		if name != "timeout_seconds" && name != "offset" && name != "secret" {
 			if _, ok := value.(string); !ok {
 				return invalidContractorArgs()
 			}
@@ -155,10 +169,27 @@ func runContractor(ctx context.Context, profile contractor.Profile, owner tools.
 		return deny()
 	}
 	action := contractorArg(args, "action")
+	if action == "threads" {
+		if liveYOLO == nil {
+			return deny()
+		}
+		threads, err := ks.RecentContractorThreads(owner.Team, owner.Agent, profile.ToolName())
+		if err != nil {
+			return fail(err)
+		}
+		for i := range threads {
+			threads[i].Folder = ks.RedactManagedText(owner.Team, contractor.SafeText(threads[i].Folder))
+		}
+		data, _ := json.Marshal(threads)
+		return string(data)
+	}
 	wait, _ := parseArgTimeout(args, "timeout_seconds", 15)
 	caller := contractorOwner(owner)
 	caller.Worker = tools.TerminalOwnerFrom(ctx).Worker
 	var j *contractor.Job
+	report := func(result contractor.Snapshot) string {
+		return contractorResult(ks, owner.Team, rememberThread(ks, owner, j, result))
+	}
 	switch action {
 	case "start", "background":
 		folder := contractorArg(args, "folder")
@@ -181,14 +212,32 @@ func runContractor(ctx context.Context, profile contractor.Profile, owner tools.
 		if bg {
 			notify = func(event contractor.Event) { callback(profile.ToolName(), event) }
 		}
-		j, err = contractorJobs.Start(ctx, profile, caller, folder, contractorArg(args, "prompt"), bg, notify)
+		lineFallback := profile.AllowsAgentApprovalInYOLO() && liveYOLO != nil && liveYOLO()
+		j, err = contractorJobs.StartWithFallback(ctx, profile, caller, folder, contractorArg(args, "prompt"), bg, notify, lineFallback)
 		if err != nil {
 			return fail(err)
 		}
 		if bg {
-			return contractorResult(ks, owner.Team, j.Snapshot())
+			return report(j.Snapshot())
 		}
 	default:
+		if ref := contractorArg(args, "resume_ref"); action == "resume" && ref != "" {
+			if liveYOLO == nil {
+				return deny()
+			}
+			thread, err := ks.ContractorThread(owner.Team, owner.Agent, ref)
+			if err != nil || !thread.Matches(profile) {
+				return i18n.T("contractor_thread_unavailable", "The saved contractor thread, profile, or original folder is unavailable.")
+			}
+			if !permit(ctx) {
+				return deny()
+			}
+			j, err = contractorJobs.ResumeThread(ctx, profile, caller, thread, continuationPrompt(contractorArg(args, "prompt")))
+			if err != nil {
+				return fail(err)
+			}
+			break
+		}
 		j = contractorJobs.Find(contractorArg(args, "job_id"), caller, profile)
 		if j == nil {
 			return i18n.T("contractor_job_missing", "No contractor job with that ID is available in this conversation.")
@@ -210,17 +259,73 @@ func runContractor(ctx context.Context, profile contractor.Profile, owner tools.
 			if err := j.Interject(ctx, contractorArg(args, "prompt")); err != nil {
 				return fail(err)
 			}
-			return contractorResult(ks, owner.Team, j.Snapshot())
+			return report(j.Snapshot())
 		case "stop":
 			j.Stop()
 		case "status":
-			return contractorResult(ks, owner.Team, j.Snapshot())
+			return report(j.Snapshot())
 		case "output":
 			offset, _ := outputOffset(args)
 			snapshot := j.Snapshot()
 			page := contractorOutputPage(authorizedContractorResult(ks, owner.Team, snapshot), contractorArg(args, "stream"), outputDirection(args), offset, outputLinesPerEnd())
 			return encodeContractorResult(page)
+		case "approve":
+			if liveYOLO == nil || !liveYOLO() || !profile.AllowsAgentApprovalInYOLO() {
+				return i18n.T("contractor_direct_approval_requires_yolo", "A direct approval requires foreground YOLO mode and a contractor profile that allows approval in YOLO.")
+			}
+			requestID := contractorArg(args, "request_id")
+			if requestID == "" {
+				if err := j.ApproveLine(); err != nil {
+					return fail(err)
+				}
+			} else {
+				request := j.Snapshot().Request
+				if request == nil || request.ID != requestID || request.Kind != "approval" || request.Secret || request.UserOnly {
+					return i18n.T("contractor_request_missing", "This contractor request is no longer pending.")
+				}
+				release, ok := j.ClaimRequest(requestID)
+				if !ok {
+					return report(j.Snapshot())
+				}
+				err := j.Reply(requestID, "", true, true)
+				release()
+				if err != nil {
+					return fail(err)
+				}
+			}
 		case "input", "ask_user":
+			if contractorArg(args, "request_id") == "" {
+				if !j.Snapshot().CanInput {
+					return i18n.T("contractor_direct_input_unavailable", "This job cannot accept a direct reply. Check whether it has a pending request or has finished.")
+				}
+				var input string
+				secret, _ := strictArgBool(args, "secret", false)
+				if action == "ask_user" {
+					if hooks == nil {
+						return deny()
+					}
+					prompt := contractor.SafeText(ks.RedactManagedText(owner.Team, contractorArg(args, "prompt")))
+					uiCtx, stop := contractorRequestContext(ctx, j)
+					decision, text := hooks.RequestTerminalInput(uiCtx, owner.Agent, profile.Name, j.ID, prompt, secret)
+					if decision == "abort" && uiCtx.Err() == nil {
+						j.Stop()
+					}
+					stop()
+					if decision != "send" || !permit(ctx) {
+						return report(j.Snapshot())
+					}
+					input = text
+				} else {
+					if liveYOLO == nil || !liveYOLO() || !profile.AllowsAgentApprovalInYOLO() {
+						return i18n.T("contractor_direct_approval_requires_yolo", "A direct approval requires foreground YOLO mode and a contractor profile that allows approval in YOLO.")
+					}
+					input = contractorArg(args, "input")
+				}
+				if err := j.SendLine(input, secret); err != nil {
+					return fail(err)
+				}
+				break
+			}
 			request := j.Snapshot().Request
 			if request == nil || request.ID != contractorArg(args, "request_id") {
 				return i18n.T("contractor_request_missing", "This contractor request is no longer pending.")
@@ -230,26 +335,62 @@ func runContractor(ctx context.Context, profile contractor.Profile, owner tools.
 					return fail(err)
 				}
 			} else {
-				if !handleContractorRequest(ctx, j, profile, owner, ks, hooks, request, permit, liveYOLO) {
-					return contractorResult(ks, owner.Team, j.Snapshot())
+				if !handleContractorRequest(ctx, j, profile, owner, ks, hooks, request, permit) {
+					return report(j.Snapshot())
 				}
 			}
 		}
 	}
 	approvalMode := profile.EffectiveApprovalMode()
 	for {
-		result := j.Wait(ctx, wait)
-		if result.Request == nil || action == "stop" || (approvalMode != contractor.ApprovalAsk && approvalMode != contractor.ApprovalYOLO) {
-			return contractorResult(ks, owner.Team, result)
+		result := waitForContractor(ctx, j, profile, owner, ks, hooks, wait)
+		if result.Request == nil || !result.Request.NeedsUserDecision() || action == "stop" || (approvalMode != contractor.ApprovalAsk && approvalMode != contractor.ApprovalYOLO) {
+			return report(result)
 		}
-		if !handleContractorRequest(ctx, j, profile, owner, ks, hooks, result.Request, permit, liveYOLO) {
-			return contractorResult(ks, owner.Team, j.Snapshot())
+		if result.Request.Kind == "approval" && !result.Request.Secret && !result.Request.UserOnly &&
+			liveYOLO != nil && liveYOLO() {
+			return report(result)
+		}
+		if !handleContractorRequest(ctx, j, profile, owner, ks, hooks, result.Request, permit) {
+			return report(j.Snapshot())
 		}
 	}
 }
 
+func waitForContractor(ctx context.Context, j *contractor.Job, profile contractor.Profile, owner tools.TerminalOwner, ks *config.Keystore, hooks Hooks, wait time.Duration) contractor.Snapshot {
+	if _, ok := hooks.(toolPreviewHook); !ok {
+		return j.Wait(ctx, wait)
+	}
+	deadline := time.Now().Add(wait)
+	var last string
+	for {
+		remaining := time.Until(deadline)
+		result := j.Wait(ctx, min(200*time.Millisecond, remaining))
+		if result.State != "running" || ctx.Err() != nil || !time.Now().Before(deadline) {
+			return result
+		}
+		text := previewTail(result.Output, outputLinesPerEnd())
+		if text != last {
+			last = text
+			emitToolPreview(hooks, owner.Agent, profile.ToolName(), ks.RedactManagedText(owner.Team, text))
+		}
+	}
+}
+
+func contractorRequestContext(ctx context.Context, job *contractor.Job) (context.Context, context.CancelFunc) {
+	uiCtx, stop := context.WithCancel(ctx)
+	go func() {
+		select {
+		case <-job.Done():
+			stop()
+		case <-uiCtx.Done():
+		}
+	}()
+	return uiCtx, stop
+}
+
 func handleContractorRequest(ctx context.Context, j *contractor.Job, profile contractor.Profile, owner tools.TerminalOwner,
-	ks *config.Keystore, hooks Hooks, request *contractor.Request, permit func(context.Context) bool, liveYOLO func() bool) bool {
+	ks *config.Keystore, hooks Hooks, request *contractor.Request, permit func(context.Context) bool) bool {
 	if !permit(ctx) {
 		return false
 	}
@@ -259,29 +400,12 @@ func handleContractorRequest(ctx context.Context, j *contractor.Job, profile con
 	}
 	defer release()
 
-	if request.Kind == "approval" && !request.Secret && !request.UserOnly &&
-		profile.EffectiveApprovalMode() == contractor.ApprovalYOLO && liveYOLO != nil && liveYOLO() {
-		if err := j.Reply(request.ID, "", true, true); err != nil {
-			return false
-		}
-		if hooks != nil {
-			hooks.OnLog(owner.Agent, i18n.Tf("contractor_yolo_approved", "Approved contractor request %s in YOLO mode.", request.ID))
-		}
-		return true
-	}
 	if hooks == nil {
 		return false
 	}
 	prompt := ks.RedactManagedText(owner.Team, contractor.SafeText(request.Prompt))
-	uiCtx, stop := context.WithCancel(ctx)
+	uiCtx, stop := contractorRequestContext(ctx, j)
 	defer stop()
-	go func() {
-		select {
-		case <-j.Done():
-			stop()
-		case <-uiCtx.Done():
-		}
-	}()
 	input, approve := "", false
 	if request.Kind == "approval" {
 		approve, _ = hooks.ConfirmToolExecution(uiCtx, owner.Agent, profile.ToolName(),
@@ -310,6 +434,25 @@ func authorizedContractorResult(ks *config.Keystore, team string, result contrac
 		}
 
 		result.Request = &req
+	}
+	return result
+}
+
+func continuationPrompt(prompt string) string {
+	if strings.TrimSpace(prompt) != "" {
+		return prompt
+	}
+	return i18n.T("contractor_continue_prompt", "Continue the outstanding task from where you left off. Check existing work before repeating any steps.")
+}
+
+func rememberThread(ks *config.Keystore, owner tools.TerminalOwner, job *contractor.Job, result contractor.Snapshot) contractor.Snapshot {
+	if thread, ok := job.SavedThread(); ok {
+		result.Folder = thread.Folder
+		if ref, err := ks.RememberContractorThread(owner.Team, owner.Agent, thread); err == nil {
+			result.ResumeRef = ref
+		} else {
+			result.Diagnostic += "\n" + i18n.T("contractor_thread_not_saved", "The keystore could not save this contractor thread for later.")
+		}
 	}
 	return result
 }
@@ -391,10 +534,13 @@ func (r *Runner) registerScheduledContractor(register func(llm.ToolDefinition, s
 		if _, ok := args["prompt"]; ok && !dynamic {
 			return invalidContractorArgs(), nil
 		}
-		if _, ok := args["folder"]; ok {
+		if _, ok := args["folder"]; ok || contractorArg(args, "resume_ref") != "" {
 			return invalidContractorArgs(), nil
 		}
 		action := contractorArg(args, "action")
+		if action == "approve" || action == "threads" || ((action == "input" || action == "ask_user") && contractorArg(args, "request_id") == "") {
+			return invalidContractorArgs(), nil
+		}
 		if action == "start" || action == "background" {
 			clone := make(map[string]any, len(args)+2)
 			for k, v := range args {

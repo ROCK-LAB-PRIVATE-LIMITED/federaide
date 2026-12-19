@@ -841,6 +841,10 @@ func RenderCodePreview(sty Styles, _ string, content string, width int, maxLines
 }
 
 func codePreviewLines(sty Styles, content string, width, maxLines int, expanded bool) []chatLine {
+	return numberedCodeLines(sty, content, width, maxLines, expanded, false)
+}
+
+func numberedCodeLines(sty Styles, content string, width, maxLines int, expanded, tail bool) []chatLine {
 	lines := strings.Split(safeChatText(content), "\n")
 	total := len(lines)
 	limit := total
@@ -848,13 +852,20 @@ func codePreviewLines(sty Styles, content string, width, maxLines int, expanded 
 		limit = maxLines
 	}
 
-	numW := len(fmt.Sprintf("%d", limit))
+	start := 0
+	if tail {
+		start = total - limit
+	}
+	numW := len(fmt.Sprintf("%d", start+limit))
 	codeW := maxInt(16, width-numW-4)
 	numSt := lipgloss.NewStyle().Foreground(lipgloss.Color(sty.Palette.FgMostSubtle))
 	sepSt := sty.Divider.Render("│ ")
 
 	var out []chatLine
-	for i := 0; i < limit; i++ {
+	if start > 0 {
+		out = append(out, expandHintLine(sty, start, uiText("expand_unit_lines"), width))
+	}
+	for i := start; i < start+limit; i++ {
 		num := numSt.Render(fmt.Sprintf("%*d ", numW, i+1))
 		raw := strings.ReplaceAll(lines[i], "\t", "    ")
 		if lipgloss.Width(raw) > codeW {
@@ -862,7 +873,7 @@ func codePreviewLines(sty Styles, content string, width, maxLines int, expanded 
 		}
 		out = append(out, chatLine{text: num + sepSt + highlightCodeLine(sty, raw, false)})
 	}
-	if hidden := total - limit; hidden > 0 {
+	if hidden := total - limit; !tail && hidden > 0 {
 		out = append(out, expandHintLine(sty, hidden, uiText("expand_unit_lines"), width))
 	}
 	return out
@@ -1064,7 +1075,7 @@ func appendToolOutput(out []chatLine, sty Styles, content string, width int, exp
 	var raw json.RawMessage
 	if json.Unmarshal([]byte(trimmed), &raw) == nil {
 		if pretty, err := json.MarshalIndent(raw, "", "  "); err == nil {
-			return append(out, codePreviewLines(sty, string(pretty), width, 10, expanded)...)
+			return append(out, numberedCodeLines(sty, string(pretty), width, 10, expanded, true)...)
 		}
 	}
 
@@ -1076,7 +1087,10 @@ func appendToolOutput(out []chatLine, sty Styles, content string, width int, exp
 
 	lineWidth := max(1, width-2)
 	style := lipgloss.NewStyle().Foreground(lipgloss.Color(sty.Palette.FgSubtle))
-	for _, line := range lines[:limit] {
+	if hidden := len(lines) - limit; hidden > 0 {
+		out = append(out, expandHintLine(sty, hidden, uiText("expand_unit_lines"), lineWidth))
+	}
+	for _, line := range lines[len(lines)-limit:] {
 		raw := strings.ReplaceAll(line, "\t", "    ")
 		if expanded && iphoneMode.Load() {
 			for seg := range strings.SplitSeq(ansi.Wrap(raw, lineWidth, ""), "\n") {
@@ -1089,9 +1103,6 @@ func appendToolOutput(out []chatLine, sty Styles, content string, width int, exp
 		} else {
 			out = append(out, chatLine{text: raw, style: style, width: lineWidth})
 		}
-	}
-	if hidden := len(lines) - limit; hidden > 0 {
-		out = append(out, expandHintLine(sty, hidden, uiText("expand_unit_lines"), lineWidth))
 	}
 	return out
 }

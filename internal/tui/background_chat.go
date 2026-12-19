@@ -206,12 +206,25 @@ func (c *backgroundChat) receive(sty Styles, msg tea.Msg) {
 	case aiEndMsg, turnEndMsg:
 		c.finishReply()
 	case logMsg:
+		for i := len(c.items) - 1; i >= 0; i-- {
+			if tool, ok := c.items[i].(*ToolCallItem); ok && tool.AgentName == event.agent && tool.addTerminalLog(event.text) {
+				return
+			}
+		}
 		if strings.TrimSpace(event.text) != "" {
 			c.add(&SystemLogItem{Source: event.agent, Text: backgroundText(event.text)})
 		}
 	case toolCallMsg:
 		c.finishReply()
 		c.add(NewToolCallItem(sty, event.agent, event.color, event.toolName, event.args, false))
+	case toolPreviewMsg:
+		for _, item := range c.items {
+			if tool, ok := item.(*ToolCallItem); ok && tool.AgentName == event.agent && tool.ToolName == event.tool &&
+				!isChatItemFinalized(tool) && event.tool != "search_web" {
+				tool.preview, tool.cachedFinalOut = event.text, ""
+				break
+			}
+		}
 	case toolResultMsg:
 		c.finishTool(sty, event.agent, event.color, event.toolName, event.summary, toolResultStatus(event.toolName, event.summary))
 	case toolErrorMsg:
@@ -523,7 +536,9 @@ func (m *Model) renderBackgroundChat(chat *backgroundChat) string {
 	}
 	room := max(0, h-len(top)-len(bottom))
 	var lines []string
-	for _, item := range chat.items {
+	for index := 0; index < len(chat.items); {
+		item, end := chatDisplayItem(chat.items, index)
+		index = end
 		body := item.Render(m.sty, w, chat.expanded)
 		if strings.TrimSpace(body) != "" {
 			lines = append(lines, fitLines(body, w)...)

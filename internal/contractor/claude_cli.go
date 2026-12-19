@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/rock-lab/fedlite/internal/i18n"
 )
@@ -20,10 +21,15 @@ func (j *Job) claudeCLI(ctx context.Context, stdin io.Writer, stdout io.Reader, 
 		return err
 	}
 	reader := bufio.NewReader(stdout)
+	var limit *UsageLimit
 	for {
 		line, err := reader.ReadBytes('\n')
 		if len(line) == 0 {
 			if errors.Is(err, io.EOF) {
+				if limit != nil {
+					j.setUsageLimit(*limit, "")
+					return nil
+				}
 				return errors.New(i18n.T("contractor_claude_stream_closed", "Claude Code closed the stream before returning a result."))
 			}
 			return err
@@ -38,6 +44,10 @@ func (j *Job) claudeCLI(ctx context.Context, stdin io.Writer, stdout io.Reader, 
 				Type  string
 				Delta struct{ Type, Text string }
 			}
+			RateLimit struct {
+				Status, ErrorCode string
+				ResetsAt          int64
+			} `json:"rate_limit_info"`
 			Denied  []json.RawMessage `json:"permission_denials"`
 			Request struct {
 				Subtype, Description string
@@ -109,8 +119,20 @@ func (j *Job) claudeCLI(ctx context.Context, stdin io.Writer, stdout io.Reader, 
 			}}); err != nil {
 				return err
 			}
+		case "rate_limit_event":
+			if event.RateLimit.Status == "rejected" {
+				limit = &UsageLimit{NeedsCredits: event.RateLimit.ErrorCode == "credits_required"}
+				if event.RateLimit.ResetsAt > 0 {
+					reset := time.Unix(event.RateLimit.ResetsAt, 0)
+					limit.ResetAt = &reset
+				}
+			} else if event.RateLimit.Status == "allowed" {
+				limit = nil
+			}
 		case "result":
-			if len(event.Denied) > 0 {
+			if limit != nil && (event.IsError || event.Subtype != "success") {
+				j.setUsageLimit(*limit, event.Result)
+			} else if len(event.Denied) > 0 {
 				j.setResult(event.Result, "permission_unavailable")
 			} else if event.IsError || event.Subtype != "success" {
 				j.setResult(event.Result, "failed")

@@ -13,12 +13,24 @@ import (
 const scheduleProposalTool = "propose_schedule"
 const scheduleStartLayout = "2006-01-02 15:04"
 
+type contractorScheduleDraftKey struct{}
+
+type ContractorScheduleDraft struct {
+	Resume    config.ContractorResume
+	Workspace string
+}
+
+func ProposedContractorSchedule(ctx context.Context) (ContractorScheduleDraft, bool) {
+	draft, ok := ctx.Value(contractorScheduleDraftKey{}).(ContractorScheduleDraft)
+	return draft, ok
+}
+
 func registerScheduleProposal(reg *ToolRegistry, hooks Hooks, mode OperatingMode, liveMode func() OperatingMode, agent config.AgentConfig) {
 	ui, ok := hooks.(interface {
 		ProposeSchedule(context.Context, string, string, time.Time, string) bool
 	})
 	def := scheduleToolDefinition(scheduleProposalTool,
-		i18n.T("schedule_propose_tool", "Open a schedule draft for password approval. The tool returns after review. The saved job runs later in a background chat. The schedule defaults to one time."), "prompt", "start_at", "repeat")
+		i18n.T("schedule_propose_tool", "Open a schedule draft for password approval. The tool returns after review. The saved job runs later in a background chat. The schedule defaults to one time. Set resume_ref to schedule a saved contractor thread in its original folder."), "prompt", "start_at", "repeat", "resume_ref")
 	def.Function.Parameters["required"] = []string{"prompt"}
 	def.Function.Parameters["properties"].(map[string]any)["start_at"] = map[string]any{
 		"type": "string", "description": i18n.T("schedule_propose_start", "Optional local start time in YYYY-MM-DD HH:MM format."),
@@ -49,6 +61,20 @@ func registerScheduleProposal(reg *ToolRegistry, hooks Hooks, mode OperatingMode
 				return i18n.T("schedule_propose_invalid_repeat", "Choose once, hourly, daily, weekly, monthly, or annually.")
 			}
 			repeat = value
+		}
+		if raw, provided := args["resume_ref"]; provided {
+			ref, ok := raw.(string)
+			if !ok || ref == "" || reg.keystore == nil || repeat != "once" || start.IsZero() || !start.After(time.Now()) {
+				return i18n.T("schedule_contractor_resume_invalid", "A contractor resume requires a saved reference and a future local start time for a one-time schedule.")
+			}
+			thread, err := reg.keystore.ContractorThread(reg.team, agent.Name, ref)
+			profile, ok := config.Contractor(thread.Tool)
+			if err != nil || !ok || !thread.Matches(profile) {
+				return i18n.T("contractor_thread_unavailable", "The saved contractor thread, profile, or original folder is unavailable.")
+			}
+			draft := ContractorScheduleDraft{Resume: config.ContractorResume{Reference: ref, Tool: thread.Tool}, Workspace: thread.Folder}
+			ctx = context.WithValue(ctx, contractorScheduleDraftKey{}, draft)
+			prompt = continuationPrompt(prompt)
 		}
 		if strings.TrimSpace(prompt) == "" || len(prompt) > 8192 || !ui.ProposeSchedule(ctx, agent.Name, prompt, start, repeat) {
 			return i18n.T("schedule_propose_declined", "The schedule was not saved.")

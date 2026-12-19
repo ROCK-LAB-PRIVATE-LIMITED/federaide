@@ -40,7 +40,7 @@ func (m *Model) updateChatViewport(msg tea.Msg, previousCount int, previousExpan
 	}
 	switch msg.(type) {
 	case aiStartMsg, aiDeltaMsg, thoughtMsg, aiEndMsg, turnEndMsg,
-		toolCallMsg, terminalFileChangesMsg, ideExternalMsg, toolResultMsg, toolErrorMsg, logMsg, reindexDoneMsg,
+		toolCallMsg, toolPreviewMsg, terminalFileChangesMsg, ideExternalMsg, toolResultMsg, toolErrorMsg, logMsg, reindexDoneMsg,
 		confirmReqMsg, termInputReqMsg:
 		vp.dirty = true
 	case tea.KeyMsg:
@@ -107,7 +107,9 @@ func (m *Model) renderChatViewport() string {
 		var blocks []string
 		rowIndex := 0
 		clear(vp.overflow)
-		for _, it := range m.items {
+		for index := 0; index < len(m.items); {
+			it, end := chatDisplayItem(m.items, index)
+			index = end
 			rendered := it.Render(m.sty, w, m.expanded)
 			if strings.TrimSpace(rendered) != "" {
 				if item, ok := it.(chatOverflowItem); ok {

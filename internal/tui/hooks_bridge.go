@@ -397,3 +397,11 @@ func (h *Hooks) RequestTerminalInput(ctx context.Context, agentName, command, se
 		return rep.action, rep.input
 	}
 }
+
+type toolPreviewMsg struct {
+	agent, tool, text string
+}
+
+func (h *Hooks) OnToolPreview(agent, tool, text string) {
+	h.send(toolPreviewMsg{agent: agent, tool: tool, text: text})
+}

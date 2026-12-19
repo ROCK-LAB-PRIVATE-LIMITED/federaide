@@ -1,6 +1,7 @@
 package react
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -234,7 +235,7 @@ func TestContractorAskAndYOLOHandleMultipleRequests(t *testing.T) {
 		live       bool
 		approvals  int
 	}{
-		{"ask_in_yolo", contractor.ApprovalAsk, true, 1},
+		{"ask_in_yolo", contractor.ApprovalAsk, true, 0},
 		{"yolo_opted_in", contractor.ApprovalYOLO, true, 0},
 		{"yolo_not_active", contractor.ApprovalYOLO, false, 1},
 	} {
@@ -248,9 +249,19 @@ func TestContractorAskAndYOLOHandleMultipleRequests(t *testing.T) {
 			owner := tools.TerminalOwner{Team: paths.TeamDir(), Conversation: test.name, Agent: "Rita"}
 			defer CloseContractors(owner.Team, owner.Conversation, true)
 			hooks := &contractorRequestHooks{}
-			raw := runContractor(t.Context(), profile, owner, dir, ks, hooks, map[string]any{"action": "start", "prompt": "test"},
-				func(context.Context) bool { return true }, nil, func() bool { return test.live })
+			run := func(args map[string]any) string {
+				return runContractor(t.Context(), profile, owner, dir, ks, hooks, args,
+					func(context.Context) bool { return true }, nil, func() bool { return test.live })
+			}
+			raw := run(map[string]any{"action": "start", "prompt": "test"})
 			var result contractor.Snapshot
+			if test.live {
+				if err := json.Unmarshal([]byte(raw), &result); err != nil || result.State != "waiting" || result.Request == nil ||
+					result.Request.Kind != "approval" || hooks.approvals != 0 {
+					t.Fatalf("agent did not receive the pending approval: %s (err=%v)", raw, err)
+				}
+				raw = run(map[string]any{"action": "approve", "job_id": result.ID, "request_id": result.Request.ID})
+			}
 			if err := json.Unmarshal([]byte(raw), &result); err != nil || result.State != "completed" || hooks.inputs != 1 || hooks.approvals != test.approvals {
 				t.Fatalf("approvals=%d inputs=%d result=%s error=%v", hooks.approvals, hooks.inputs, raw, err)
 			}
@@ -278,5 +289,55 @@ func TestContractorRequestChild(t *testing.T) {
 		os.Exit(1)
 	}
 	fmt.Println(`{"type":"result","text":"done"}`)
+	os.Exit(0)
+}
+
+func TestDirectContractorLeavesOutputForAgentAndRequiresLiveYOLOToApprove(t *testing.T) {
+	t.Setenv("FEDLITE_DIRECT_APPROVAL_CHILD", "1")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	paths := config.NewPaths(dir)
+	ks := config.NewKeystore(paths, false)
+	profile := contractor.Profile{Name: "direct", Executable: exe, Format: "text",
+		Arguments: []string{"-test.run=^TestDirectContractorApprovalChild$", "--", "{prompt}"}}
+	owner := tools.TerminalOwner{Team: paths.TeamDir(), Conversation: "direct-approval", Agent: "Rita"}
+	defer CloseContractors(owner.Team, owner.Conversation, true)
+	live := true
+	run := func(args map[string]any) string {
+		return runContractor(t.Context(), profile, owner, dir, ks, nil, args,
+			func(context.Context) bool { return true }, nil, func() bool { return live })
+	}
+	var status contractor.Snapshot
+	raw := run(map[string]any{"action": "start", "prompt": "test", "timeout_seconds": 1})
+	if err := json.Unmarshal([]byte(raw), &status); err != nil || !status.CanInput || status.Request != nil ||
+		status.State != "running" || !strings.Contains(status.Output, "Continue?") {
+		t.Fatalf("prompt did not reach the agent as ordinary output: %s (%v)", raw, err)
+	}
+
+	approve := map[string]any{"action": "approve", "job_id": status.ID, "timeout_seconds": 3}
+	live = false
+	if got := run(approve); !strings.Contains(got, "requires foreground YOLO") {
+		t.Fatalf("approve outside YOLO: %s", got)
+	}
+	live = true
+	raw = run(approve)
+	if err := json.Unmarshal([]byte(raw), &status); err != nil || status.State != "completed" || !strings.Contains(status.Output, "Approved") {
+		t.Fatalf("approval did not reach the contractor: %s (%v)", raw, err)
+	}
+}
+
+func TestDirectContractorApprovalChild(t *testing.T) {
+	if os.Getenv("FEDLITE_DIRECT_APPROVAL_CHILD") != "1" {
+		return
+	}
+	fmt.Print("Continue? [y/N] ")
+	response, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	if err != nil || response != "y\n" {
+		os.Exit(1)
+	}
+	fmt.Println("Approved")
 	os.Exit(0)
 }

@@ -515,10 +515,12 @@ type ToolCallItem struct {
 	FinishedAt time.Time
 	Anim       *Anim
 
-	fileChanges string
-	checkingIDE bool
-	params      string
-	overflow    []chatOverflowRow
+	preview               string
+	searchCount, searchOK int
+	fileChanges           string
+	checkingIDE           bool
+	params                string
+	overflow              []chatOverflowRow
 
 	cachedBodySummary string
 	cachedBodyStatus  ToolStatus
@@ -537,7 +539,7 @@ type ToolCallItem struct {
 func toolResultStatus(name, summary string) ToolStatus {
 	if result, ok := decodeContractorResult(name, summary); ok {
 		switch result.State {
-		case "failed", "timed_out", "permission_unavailable":
+		case "failed", "timed_out", "permission_unavailable", "rate_limited":
 			return ToolStatusError
 		case "cancelled":
 			return ToolStatusCanceled
@@ -622,6 +624,9 @@ func (t *ToolCallItem) Restyle(sty Styles) {
 }
 
 func (t *ToolCallItem) formatParams() string {
+	if t.ToolName == "search_web" {
+		return ""
+	}
 	if strings.HasPrefix(t.ToolName, contractor.Prefix) {
 		action, _ := t.Args["action"].(string)
 		id, _ := t.Args["job_id"].(string)
@@ -730,10 +735,14 @@ func (t *ToolCallItem) Render(sty Styles, width int, expanded bool) string {
 
 	summary, exitError := t.Summary, ""
 	search := t.ToolName == "search_web"
+	terminal := isTerminalStreamTool(t.ToolName) || t.ToolName == "background_terminal_job"
+	if t.preview != "" && (!finalized || (!expanded && !strings.HasPrefix(t.ToolName, contractor.Prefix))) {
+		summary = t.preview
+	}
 	if search {
 		summary = ""
 	}
-	if finalized && isTerminalStreamTool(t.ToolName) {
+	if finalized && terminal {
 		// The terminal tool appends the exit status after the command output.
 		trimmed := strings.TrimRight(summary, "\r\n")
 		last := strings.LastIndexByte(trimmed, '\n') + 1
@@ -749,11 +758,14 @@ func (t *ToolCallItem) Render(sty Styles, width int, expanded bool) string {
 	case structured && finalized:
 		body = contractorResultLines(sty, result, bodyW, expanded)
 	case search && finalized:
-		text := uiText("search_results_sent_to_agent")
-		if t.Status != ToolStatusSuccess {
-			text = uiText("search_failed")
+		body = appendStaticToolLines(body, ansi.Hardwrap(t.searchOutcome(), max(1, cw-4), true))
+	case terminal && !expanded && (finalized || t.Status == ToolStatusRunning):
+		if !finalized {
+			body = append(body, chatLine{text: t.Anim.Render()})
 		}
-		body = appendStaticToolLines(body, ansi.Hardwrap(text, max(1, cw-4), true))
+		if last := terminalLastLine(summary); last != "" {
+			body = append(body, chatLine{text: last, style: sty.DialogHint, width: bodyW})
+		}
 	case t.Status == ToolStatusQueued:
 		body = append(body, chatLine{text: sty.ToolCanceled.Render(uiText("queued_waiting_for_previous_tool"))})
 	case t.Status == ToolStatusAwaitingPermission:
@@ -764,10 +776,10 @@ func (t *ToolCallItem) Render(sty Styles, width int, expanded bool) string {
 		}
 	case t.Status == ToolStatusRunning:
 		body = append(body, chatLine{text: t.Anim.Render()})
-		if t.cachedBodyStatus != t.Status || t.cachedBodySummary != t.Summary || t.cachedBodyW != bodyW || t.cachedBodyTheme != sty.ThemeName {
+		if t.cachedBodyStatus != t.Status || t.cachedBodySummary != summary || t.cachedBodyW != bodyW || t.cachedBodyTheme != sty.ThemeName {
 			t.cachedBodyOut = appendToolOutput(nil, sty, summary, bodyW, false)
 			t.cachedBodyStatus = t.Status
-			t.cachedBodySummary = t.Summary
+			t.cachedBodySummary = summary
 			t.cachedBodyW = bodyW
 			t.cachedBodyTheme = sty.ThemeName
 		}
@@ -810,7 +822,7 @@ func (t *ToolCallItem) Render(sty Styles, width int, expanded bool) string {
 			body = appendToolOutput(body, sty, summary, bodyW, expanded)
 		}
 	}
-	if !search {
+	if !search && (!terminal || expanded) {
 		body = appendToolOutput(body, sty, t.fileChanges, bodyW, expanded)
 	}
 
@@ -824,7 +836,7 @@ func (t *ToolCallItem) Render(sty Styles, width int, expanded bool) string {
 	}
 	lines := append(header, body...)
 	footerStart := len(lines)
-	if exitError != "" {
+	if exitError != "" && expanded {
 		const padding = "    "
 		label := sty.ToolError.Render(uiText("exit_error"))
 		prefix := padding + label + " "

@@ -74,6 +74,9 @@ func scrubReplayText(s string) string {
 }
 
 func replayToolStatus(name, raw string) ToolStatus {
+	if _, ok := decodeContractorResult(name, raw); ok {
+		return toolResultStatus(name, raw)
+	}
 	t := strings.TrimSpace(raw)
 	if (name == "search_web" && tools.SearchFailed(t)) || strings.HasPrefix(t, "Error:") || strings.HasPrefix(t, "Error ") ||
 		strings.HasPrefix(t, "MCP Error:") || strings.HasPrefix(t, "MCP Tool Execution Failed:") {
@@ -168,8 +171,10 @@ func (m *Model) replayChat(scrollToBottom bool) {
 					if rawOut == "" {
 						rawOut = matched.CompressedContent
 					}
-					tcItem.Summary = scrubReplayText(secrets.Redact(rawOut))
 					tcItem.Status = replayToolStatus(tcItem.ToolName, rawOut)
+					if tcItem.ToolName != "search_web" {
+						tcItem.Summary = scrubReplayText(secrets.Redact(rawOut))
+					}
 				} else if session.PrivateInternalTools[tc.Name] {
 					tcItem.Status = ToolStatusSuccess
 					tcItem.Summary = uiText("private_internal_tool_output")
@@ -189,8 +194,10 @@ func (m *Model) replayChat(scrollToBottom bool) {
 				tcItem := NewToolCallItem(m.sty, owner, agColor, out.Name, nil, false)
 				tcItem.StartedAt = time.Time{}
 				tcItem.FinishedAt = time.Time{}
-				tcItem.Summary = scrubReplayText(secrets.Redact(rawOut))
 				tcItem.Status = replayToolStatus(tcItem.ToolName, rawOut)
+				if tcItem.ToolName != "search_web" {
+					tcItem.Summary = scrubReplayText(secrets.Redact(rawOut))
+				}
 				newItems = append(newItems, tcItem)
 				appendRemarks(out.UserRemarks)
 			}

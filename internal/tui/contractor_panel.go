@@ -98,7 +98,7 @@ func (p *contractorPanel) edit(index int) {
 }
 
 func (p *contractorPanel) move(step contractorStep) tea.Cmd {
-	if (step == contractorAllowReply || step == contractorDenyReply) && p.draft.Format != "json" && p.draft.Format != "protocol" {
+	if (step == contractorAllowReply || step == contractorDenyReply) && !p.draft.SupportsLiteralApproval() {
 		if step > p.step {
 			step = contractorReview
 		} else {
@@ -288,7 +288,7 @@ func (m *Model) advanceContractor(p *contractorPanel) tea.Cmd {
 			}
 		}
 		p.draft.Format = preset.Format
-		if preset.Format != "json" && preset.Format != "protocol" {
+		if !p.draft.SupportsLiteralApproval() {
 			p.draft.ApprovalReply, p.draft.DenialReply = "", ""
 		}
 	case contractorName:
@@ -423,7 +423,7 @@ func (p *contractorPanel) reviewRows() []string {
 	for _, arg := range p.draft.Arguments {
 		rows = append(rows, strconv.Quote(arg))
 	}
-	if p.draft.ApprovalReply != "" {
+	if p.draft.ApprovalReply != "" || p.draft.DenialReply != "" {
 		rows = append(rows, uiText("contractor_field_allow_reply")+" · "+strconv.Quote(p.draft.ApprovalReply),
 			uiText("contractor_field_deny_reply")+" · "+strconv.Quote(p.draft.DenialReply))
 	}

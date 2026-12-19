@@ -15,18 +15,19 @@ import (
 
 // Schedule is the user-approved definition. Due times use the runner's local timezone.
 type Schedule struct {
-	ID            string                       `json:"id"`
-	Agent         string                       `json:"agent_name"`
-	Prompt        string                       `json:"prompt"`
-	Workspace     string                       `json:"workspace"`
-	Date          string                       `json:"date_str"`
-	Time          string                       `json:"time_str"`
-	Repeat        string                       `json:"repeat"`
-	Active        bool                         `json:"is_active"`
-	Automatic     bool                         `json:"automatic"`
-	Tools         []string                     `json:"tools"`
-	ExternalTools map[string]ScheduleToolGrant `json:"external_tools,omitempty"`
-	State         BackgroundStatePermissions   `json:"state,omitzero"`
+	ID               string                       `json:"id"`
+	Agent            string                       `json:"agent_name"`
+	Prompt           string                       `json:"prompt"`
+	Workspace        string                       `json:"workspace"`
+	Date             string                       `json:"date_str"`
+	Time             string                       `json:"time_str"`
+	Repeat           string                       `json:"repeat"`
+	Active           bool                         `json:"is_active"`
+	Automatic        bool                         `json:"automatic"`
+	Tools            []string                     `json:"tools"`
+	ContractorResume *ContractorResume            `json:"contractor_resume,omitempty"`
+	ExternalTools    map[string]ScheduleToolGrant `json:"external_tools,omitempty"`
+	State            BackgroundStatePermissions   `json:"state,omitzero"`
 }
 
 // ScheduleToolGrant binds an external tool to its reviewed identity and exact
@@ -46,7 +47,9 @@ func (e *ScheduleFieldError) Error() string { return e.Err.Error() }
 func (e *ScheduleFieldError) Unwrap() error { return e.Err }
 
 func (s Schedule) SameDefinition(other Schedule) bool {
-	return s.ID == other.ID && s.Agent == other.Agent && s.Prompt == other.Prompt &&
+	resumeMatches := (s.ContractorResume == nil && other.ContractorResume == nil) ||
+		(s.ContractorResume != nil && other.ContractorResume != nil && *s.ContractorResume == *other.ContractorResume)
+	return resumeMatches && s.ID == other.ID && s.Agent == other.Agent && s.Prompt == other.Prompt &&
 		s.Workspace == other.Workspace && s.Date == other.Date && s.Time == other.Time &&
 		s.Repeat == other.Repeat && s.Active == other.Active && s.Automatic == other.Automatic &&
 		s.State == other.State && slices.Equal(s.Tools, other.Tools) && maps.Equal(s.ExternalTools, other.ExternalTools)
@@ -139,6 +142,12 @@ func (s Schedule) validate() error {
 	}
 	if s.Tools == nil {
 		return errors.New("schedule requires an explicit tool selection")
+	}
+	if resume := s.ContractorResume; resume != nil {
+		if s.Repeat != "once" || !validThreadReference(resume.Reference) || resume.Tool == "" ||
+			len(s.Tools) != 0 || len(s.ExternalTools) != 0 {
+			return &ScheduleFieldError{Field: "contractor_resume", Err: errors.New("invalid contractor resume schedule")}
+		}
 	}
 	seen := make(map[string]bool, len(s.Tools))
 	for _, tool := range s.Tools {
@@ -365,6 +374,13 @@ func (k *Keystore) SaveSchedule(teamDir, password string, schedule Schedule) err
 		return &ScheduleFieldError{Field: "folder", Err: errors.New("schedule workspace is not a directory")}
 	}
 	schedule.Workspace = workspace
+	if resume := schedule.ContractorResume; resume != nil {
+		thread, err := k.ContractorThread(teamDir, schedule.Agent, resume.Reference)
+		profile, ok := Contractor(resume.Tool)
+		if err != nil || !ok || !thread.Matches(profile) || thread.Folder != workspace {
+			return &ScheduleFieldError{Field: "contractor_resume", Err: errors.New("saved contractor thread or folder is unavailable")}
+		}
+	}
 	return k.changeSchedules(teamDir, password, func(schedules map[string]Schedule) {
 		schedules[schedule.ID] = schedule
 	})

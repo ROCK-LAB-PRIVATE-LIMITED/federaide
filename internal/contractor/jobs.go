@@ -48,7 +48,11 @@ type Snapshot struct {
 	Output       string      `json:"output,omitempty"`
 	Diagnostic   string      `json:"diagnostic,omitempty"`
 	CanResume    bool        `json:"can_resume,omitempty"`
+	ResumeRef    string      `json:"resume_ref,omitempty"`
+	Folder       string      `json:"folder,omitempty"`
+	UsageLimit   *UsageLimit `json:"usage_limit,omitempty"`
 	CanInterject bool        `json:"can_interject,omitempty"`
+	CanInput     bool        `json:"can_input,omitempty"`
 	Request      *Request    `json:"request,omitempty"`
 }
 
@@ -70,6 +74,7 @@ type Job struct {
 	mu                  sync.Mutex
 	state               string
 	output, diagnostic  bytes.Buffer
+	unframed            bytes.Buffer
 	request             *Request
 	seenRequests        map[string]bool
 	answer              chan reply
@@ -77,6 +82,8 @@ type Job struct {
 	sessionID, resumeID string
 	resumed             bool
 	interject           func(context.Context, string) error
+	literalInput        bool
+	usageLimit          *UsageLimit
 }
 type reply struct {
 	ID       string `json:"id"`
@@ -84,6 +91,8 @@ type reply struct {
 	Input    string `json:"input,omitempty"`
 	Approve  bool   `json:"approve"`
 	approval bool
+	literal  bool
+	rawInput bool
 }
 
 type Manager struct {
@@ -93,10 +102,14 @@ type Manager struct {
 }
 
 func (m *Manager) Start(ctx context.Context, p Profile, owner Owner, folder, prompt string, background bool, notify func(Event)) (*Job, error) {
-	return m.start(ctx, p, owner, folder, prompt, "", background, notify)
+	return m.StartWithFallback(ctx, p, owner, folder, prompt, background, notify, false)
 }
 
-func (m *Manager) start(ctx context.Context, p Profile, owner Owner, folder, prompt, resumeID string, background bool, notify func(Event)) (*Job, error) {
+func (m *Manager) StartWithFallback(ctx context.Context, p Profile, owner Owner, folder, prompt string, background bool, notify func(Event), lineFallback bool) (*Job, error) {
+	return m.start(ctx, p, owner, folder, prompt, "", background, notify, lineFallback)
+}
+
+func (m *Manager) start(ctx context.Context, p Profile, owner Owner, folder, prompt, resumeID string, background bool, notify func(Event), lineFallback bool) (*Job, error) {
 	if err := p.Validate(); err != nil {
 		return nil, err
 	}
@@ -112,16 +125,16 @@ func (m *Manager) start(ctx context.Context, p Profile, owner Owner, folder, pro
 	}
 	run, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Duration(lifetime)*time.Second)
 	j := &Job{ID: "contractor-" + strconv.FormatUint(m.next.Add(1), 10), owner: owner, profile: p, folder: folder,
-		background: background, resumeID: resumeID, cancel: cancel, done: make(chan struct{}), signals: make(chan struct{}, 1), state: "running",
+		background: background, resumeID: resumeID, sessionID: resumeID, cancel: cancel, done: make(chan struct{}), signals: make(chan struct{}, 1), state: "running",
 		answer: make(chan reply, 1), seenRequests: make(map[string]bool)}
-	if err := m.launch(ctx, run, j, prompt, notify); err != nil {
+	if err := m.launch(ctx, run, j, prompt, notify, lineFallback); err != nil {
 		cancel()
 		return nil, err
 	}
 	return j, nil
 }
 
-func (m *Manager) launch(startContext, ctx context.Context, j *Job, prompt string, notify func(Event)) error {
+func (m *Manager) launch(startContext, ctx context.Context, j *Job, prompt string, notify func(Event), lineFallback bool) error {
 	p := j.profile
 	args := make([]string, 0, len(p.Arguments))
 	inArg := false
@@ -134,9 +147,12 @@ func (m *Manager) launch(startContext, ctx context.Context, j *Job, prompt strin
 	if p.Format == "claude-sdk" {
 		args = append([]string{"--input-type=module", "-e", claudeSDKBridge, "--"}, args...)
 	}
-	customJSON := p.Format == "json" && p.ApprovalReply != ""
+	customJSON := p.Format == "json" && (p.ApprovalReply != "" || p.DenialReply != "")
 	protocol := p.Format == "protocol" || p.Format == "claude-sdk"
 	server := p.Format == "codex-app-server" || p.Format == "claude-cli" || p.Format == "acp"
+	// Preserve EOF-based stdin for direct CLIs that read their task to EOF.
+	customReply := p.ApprovalReply != "" || p.DenialReply != ""
+	j.literalInput = p.SupportsLiteralApproval() && !protocol && (customJSON || (inArg && (lineFallback || customReply)))
 	if (protocol || server) && inArg {
 		return errors.New(i18n.T("contractor_error_protocol_profiles_send_the_task_over_stdin", "protocol profiles send the task over stdin"))
 	}
@@ -157,9 +173,22 @@ func (m *Manager) launch(startContext, ctx context.Context, j *Job, prompt strin
 	if err != nil {
 		return err
 	}
-	cmd.Stderr = writerFunc(func(p []byte) (int, error) { j.mu.Lock(); defer j.mu.Unlock(); return j.diagnostic.Write(p) })
+	var output io.Reader = stdout
+	var diagnostic io.Writer = writerFunc(func(p []byte) (int, error) {
+		j.mu.Lock()
+		defer j.mu.Unlock()
+		return j.diagnostic.Write(p)
+	})
+	if j.literalInput && p.Format != "text" {
+		output = io.TeeReader(stdout, writerFunc(func(data []byte) (int, error) {
+			j.mu.Lock()
+			defer j.mu.Unlock()
+			return j.unframed.Write(data)
+		}))
+	}
+	cmd.Stderr = diagnostic
 	var stdin io.WriteCloser
-	if protocol || server || customJSON {
+	if protocol || server || j.literalInput {
 		stdin, err = cmd.StdinPipe()
 		if err != nil {
 			_ = stdout.Close()
@@ -170,6 +199,27 @@ func (m *Manager) launch(startContext, ctx context.Context, j *Job, prompt strin
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if j.resumeID != "" {
+		for _, current := range m.jobs {
+			if current.profile.Format != j.profile.Format || current.folder != j.folder {
+				continue
+			}
+			current.mu.Lock()
+			same := current.sessionID == j.resumeID || current.resumeID == j.resumeID
+			current.mu.Unlock()
+			if same {
+				select {
+				case <-current.Done():
+				default:
+					_ = stdout.Close()
+					if stdin != nil {
+						_ = stdin.Close()
+					}
+					return errors.New(i18n.T("contractor_thread_busy", "This contractor thread already has a running turn."))
+				}
+			}
+		}
+	}
 	if len(m.jobs) >= 64 {
 		var oldest uint64 = ^uint64(0)
 		var expired string
@@ -205,8 +255,8 @@ func (m *Manager) launch(startContext, ctx context.Context, j *Job, prompt strin
 	if notify != nil {
 		notify(Event{j.ID, "started"})
 	}
-	if protocol || customJSON {
-		go j.send(ctx, stdin, prompt, customJSON, inArg)
+	if protocol || j.literalInput {
+		go j.send(ctx, stdin, prompt, j.literalInput, inArg)
 	}
 	go func() {
 		defer j.cancel()
@@ -219,7 +269,7 @@ func (m *Manager) launch(startContext, ctx context.Context, j *Job, prompt strin
 		case "acp":
 			readErr = j.acp(ctx, stdin, stdout, prompt, notify)
 		default:
-			readErr = j.read(stdout, notify)
+			readErr = j.read(output, notify)
 		}
 		if server {
 			_ = stdin.Close()
@@ -248,7 +298,7 @@ func (m *Manager) launch(startContext, ctx context.Context, j *Job, prompt strin
 			_, _ = j.diagnostic.Write([]byte(readErr.Error()))
 		case j.request != nil:
 			j.state = "permission_unavailable"
-		case j.state == "permission_unavailable" || j.state == "failed":
+		case j.state == "permission_unavailable" || j.state == "failed" || j.state == "rate_limited":
 		case exitErr != nil && !server:
 			j.state = "failed"
 			_, _ = j.diagnostic.Write([]byte("\n" + exitErr.Error()))
@@ -273,14 +323,14 @@ type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 
-func (j *Job) send(ctx context.Context, w io.WriteCloser, prompt string, customJSON, inArg bool) {
+func (j *Job) send(ctx context.Context, w io.WriteCloser, prompt string, literalInput, inArg bool) {
 	defer w.Close()
 	enc := json.NewEncoder(w)
 	var err error
 	switch {
-	case customJSON && !inArg:
+	case literalInput && !inArg:
 		_, err = fmt.Fprintln(w, prompt)
-	case !customJSON:
+	case !literalInput:
 		err = enc.Encode(map[string]string{"type": "task", "prompt": prompt})
 	}
 	if err != nil {
@@ -294,12 +344,11 @@ func (j *Job) send(ctx context.Context, w io.WriteCloser, prompt string, customJ
 		case <-j.done:
 			return
 		case r := <-j.answer:
-			if r.approval && j.profile.ApprovalReply != "" {
-				line := j.profile.DenialReply
-				if r.Approve {
-					line = j.profile.ApprovalReply
-				}
-				_, err = fmt.Fprintln(w, line)
+			customReply := j.profile.ApprovalReply != "" || j.profile.DenialReply != ""
+			if r.rawInput {
+				_, err = fmt.Fprintln(w, r.Input)
+			} else if r.literal || (r.approval && customReply) {
+				_, err = fmt.Fprintln(w, j.profile.approvalLine(r.Approve))
 			} else {
 				err = enc.Encode(r)
 			}
@@ -320,7 +369,7 @@ func (j *Job) read(r io.Reader, notify func(Event)) error {
 		}), r)
 		return err
 	}
-	if j.profile.Format == "json" && j.profile.ApprovalReply == "" || j.profile.Format == "claude" {
+	if !j.literalInput && (j.profile.Format == "json" || j.profile.Format == "claude") {
 		data, err := io.ReadAll(r)
 		if err != nil {
 			return err
@@ -329,9 +378,19 @@ func (j *Job) read(r io.Reader, notify func(Event)) error {
 		return j.accept(data, notify)
 	}
 	reader := bufio.NewReader(r)
+	var pending []byte
 	for {
 		line, err := reader.ReadBytes('\n')
-		if len(bytes.TrimSpace(line)) != 0 {
+		if j.literalInput {
+			pending = append(pending, line...)
+			if err == nil && mayContinueJSON(pending) && !json.Valid(pending) {
+				continue
+			}
+			if parseErr := j.consumeDirectFrame(pending, notify); parseErr != nil {
+				return parseErr
+			}
+			pending = pending[:0]
+		} else if len(bytes.TrimSpace(line)) != 0 {
 			if parseErr := j.accept(line, notify); parseErr != nil {
 				return parseErr
 			}
@@ -362,7 +421,7 @@ func (j *Job) accept(raw []byte, notify func(Event)) error {
 	if !json.Valid(raw) {
 		return errors.New(i18n.T("contractor_error_invalid_structured_contractor_output", "invalid structured contractor output"))
 	}
-	if j.profile.Format == "json" && j.profile.ApprovalReply == "" {
+	if j.profile.Format == "json" && !j.literalInput {
 		j.setResult(string(raw), "result")
 		return nil
 	}
@@ -463,8 +522,8 @@ func (j *Job) publishRequest(req Request, notify func(Event)) error {
 		j.mu.Unlock()
 		return errors.New(i18n.T("contractor_error_unexpected_contractor_request", "unexpected contractor request"))
 	}
-	j.request = &req
 	j.seenRequests[req.ID] = true
+	j.request = &req
 	j.mu.Unlock()
 	j.signal()
 	if notify != nil {
@@ -519,18 +578,25 @@ func (j *Job) Snapshot() Snapshot {
 	if state == "result" {
 		state = "running"
 	}
+	if state == "rate_limited" {
+		select {
+		case <-j.done:
+		default:
+			state = "running"
+		}
+	}
 	if j.request != nil {
 		state = "waiting"
 	}
-	snapshot := Snapshot{ID: j.ID, State: state, Output: j.output.String(), Diagnostic: j.diagnostic.String(), Request: j.request,
-		CanResume: j.canResumeLocked(), CanInterject: j.interject != nil && j.state == "running" && j.request == nil}
+	snapshot := Snapshot{ID: j.ID, State: state, Output: j.output.String(), Diagnostic: j.diagnostic.String(), Request: j.request, UsageLimit: j.usageLimit,
+		CanResume: j.canResumeLocked(), CanInput: j.canInputLocked(), CanInterject: j.interject != nil && j.state == "running" && j.request == nil}
 	if j.request != nil {
 		req := *j.request
 		req.Prompt = SafeText(j.redact(req.Prompt))
 		snapshot.Request = &req
 	}
 	snapshot.Output = SafeText(j.redact(snapshot.Output))
-	snapshot.Diagnostic = SafeText(j.redact(snapshot.Diagnostic))
+	snapshot.Diagnostic = SafeText(j.redact(snapshot.Diagnostic + j.unframed.String()))
 	return snapshot
 }
 
@@ -567,7 +633,7 @@ func (j *Job) Reply(id, input string, approve, fromUser bool) error {
 	if req.Secret && input != "" {
 		j.secrets = append(j.secrets, input)
 	}
-	j.answer <- reply{ID: id, Type: "reply", Input: input, Approve: approve, approval: req.Kind == "approval"}
+	j.answer <- reply{ID: id, Type: "reply", Input: input, Approve: approve, approval: req.Kind == "approval", literal: req.Kind == "approval" && j.literalInput && j.profile.Format == "json"}
 	j.request = nil
 	return nil
 }

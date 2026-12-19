@@ -624,6 +624,9 @@ func (m *Model) finalizeAllOnIdle() {
 		for _, tc := range list {
 			if tc.Status == ToolStatusRunning || tc.Status == ToolStatusAwaitingPermission || tc.Status == ToolStatusQueued {
 				tc.Status = ToolStatusSuccess
+				if tc.ToolName == "search_web" {
+					tc.Status = ToolStatusCanceled
+				}
 				tc.FinishedAt = time.Now()
 			}
 		}
@@ -780,8 +783,9 @@ func (m *Model) flushFinalizedCmd() tea.Cmd {
 	if state.flushedCount < len(items) {
 		var chunks []string
 		for state.flushedCount < len(items) {
-			it := items[state.flushedCount]
-			if !isChatItemFinalized(it) {
+			anchor := items[state.flushedCount]
+			it, end := chatDisplayItem(items, state.flushedCount)
+			if !isChatItemFinalized(it) || m.searchGroupPending(items, it, end) {
 				break
 			}
 			rendered := it.Render(m.sty, m.width, expanded)
@@ -791,8 +795,8 @@ func (m *Model) flushFinalizedCmd() tea.Cmd {
 					if !replaying && len(rows) > 0 {
 						// Once printed, native scrollback is static. Give visible
 						// clipped rows a pass in the live view before archiving.
-						if state.scrollbackHold != it {
-							state.scrollbackHold = it
+						if state.scrollbackHold != anchor {
+							state.scrollbackHold = anchor
 							state.scrollbackReady = false
 						}
 						if !state.scrollbackReady {
@@ -803,10 +807,10 @@ func (m *Model) flushFinalizedCmd() tea.Cmd {
 				}
 				chunks = append(chunks, strings.Join(fitLines(rendered, max(1, m.width)), "\n"))
 			}
-			if state.scrollbackHold == it {
+			if state.scrollbackHold == anchor {
 				state.scrollbackHold = nil
 			}
-			state.flushedCount++
+			state.flushedCount = end
 		}
 		if len(chunks) > 0 {
 			cmds = append(cmds, tea.Println(strings.Join(chunks, "\n\n")+"\n"))
@@ -969,7 +973,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	probe := false
 	switch msg.(type) {
 	case tea.KeyMsg, tea.MouseMsg, tea.WindowSizeMsg, openIDEShortcutMsg,
-		altScreenEnteredMsg, altScreenExitedMsg, ideScreenClearedMsg, backgroundScreenClearedMsg, logMsg, clearToastMsg, providerRetryMsg, embeddingDownloadMsg,
+		altScreenEnteredMsg, altScreenExitedMsg, ideScreenClearedMsg, backgroundScreenClearedMsg, logMsg, toolPreviewMsg, clearToastMsg, providerRetryMsg, embeddingDownloadMsg,
 		ideOpenedMsg, ideBrowserExpandMsg, ideClipboardMsg, ideExternalMsg, ideSearchMsg, mcpPanelDoneMsg, mcpSetupDraftMsg, mcpSetupAppliedMsg,
 		confirmReqMsg, clarifyReqMsg, toolResultMsg, toolErrorMsg, reindexDoneMsg, aiEndMsg, turnEndMsg, react.SubagentProgress:
 		probe = true
@@ -1560,31 +1564,9 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.syncLayout()
 			return m, nil
 		}
-		if tc := m.activeToolForAgent(msg.agent, ""); tc != nil && isTerminalStreamTool(tc.ToolName) && tc.Status == ToolStatusRunning {
-			if strings.HasPrefix(msg.text, "[TERM_WAIT] ") {
-				if secs, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(msg.text, "[TERM_WAIT] "))); err == nil && secs > 0 {
-					tc.WaitLabel = uiText("timeout_in")
-					tc.WaitUntil = time.Now().Add(time.Duration(secs) * time.Second)
-					m.syncLayout()
-				}
-				return m, nil
-			}
-			if !strings.HasPrefix(msg.text, "Running command: ") &&
-				!strings.HasPrefix(msg.text, "Resuming ") &&
-				!strings.HasPrefix(msg.text, "Waiting on ") &&
-				!strings.HasPrefix(msg.text, "Sending EOF ") {
-				var lines []string
-				if strings.TrimSpace(tc.Summary) != "" {
-					lines = strings.Split(tc.Summary, "\n")
-				}
-				lines = append(lines, msg.text)
-				if len(lines) > 10 {
-					lines = lines[len(lines)-10:]
-				}
-				tc.Summary = strings.Join(lines, "\n")
-				m.syncLayout()
-				return m, nil
-			}
+		if tc := m.activeToolForAgent(msg.agent, ""); tc != nil && tc.addTerminalLog(msg.text) {
+			m.syncLayout()
+			return m, nil
 		}
 		if strings.HasPrefix(msg.text, "Stream interrupted") {
 			return m, m.showToast(toastWarn, msg.text)
@@ -1693,6 +1675,12 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmds = append(cmds, cmd)
 		}
 		return m, tea.Batch(cmds...)
+
+	case toolPreviewMsg:
+		if tc := m.activeToolForAgent(msg.agent, msg.tool); tc != nil && msg.tool != "search_web" {
+			tc.preview, tc.cachedFinalOut = msg.text, ""
+		}
+		return m, nil
 
 	case terminalFileChangesMsg:
 		if list := m.activeTools[msg.agent+"::"+msg.tool]; len(list) > 0 {
@@ -3664,8 +3652,10 @@ func (m *Model) renderInlineChat(items []ChatItem, expanded bool, state *nativeC
 	var liveLines []string
 	holdFirst, holdEnd := -1, -1
 	overflow := make(map[int]chatOverflowRow)
-	for i := state.flushedCount; i < len(items); i++ {
-		it := items[i]
+	for i := state.flushedCount; i < len(items); {
+		anchor := items[i]
+		it, end := chatDisplayItem(items, i)
+		i = end
 		rendered := it.Render(m.sty, w, expanded)
 		if strings.TrimSpace(rendered) == "" {
 			continue
@@ -3679,7 +3669,7 @@ func (m *Model) renderInlineChat(items []ChatItem, expanded bool, state *nativeC
 			}
 		}
 		itemLines := fitLines(rendered, w)
-		if it == state.scrollbackHold {
+		if anchor == state.scrollbackHold {
 			holdFirst, holdEnd = len(liveLines), len(liveLines)+len(itemLines)
 		}
 		liveLines = append(liveLines, itemLines...)
