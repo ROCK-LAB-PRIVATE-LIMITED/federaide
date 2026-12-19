@@ -516,7 +516,7 @@ func (m *Model) renderBackgroundChat(chat *backgroundChat) string {
 	}
 	top := []string{header}
 	if h-len(bottom) > 2 {
-		top = append(top, m.brand.render(m.sty, w, m.rollNow))
+		top = append(top, m.brand.render(m.sty, w, m.rollNow, m.animation))
 	}
 	if iphoneMode.Load() {
 		return m.renderInlineChat(chat.items, chat.expanded, &chat.nativeChatScrollback, append(top, bottom...), w)

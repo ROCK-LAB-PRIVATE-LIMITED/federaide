@@ -20,6 +20,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -953,26 +954,64 @@ func (c brandRGB) appendStripe(out *strings.Builder) {
 	out.Write(b)
 }
 
+const flourishProgressScale = 1 << 16
+
+// The integral of log(1+9t)/log(10), sampled at 1/16 intervals and
+// scaled to fixed point. This avoids per-frame logarithms in iPhone/iSH.
+var logarithmicSpeedIntegral = [...]int64{0, 426, 1508, 3066, 4999, 7241, 9747, 12482, 15420, 18541, 21827, 25264, 28840, 32546, 36372, 40311, 44356}
+
 type brandFlair struct {
 	color                string
 	start                time.Time
 	sweep, cycle         time.Duration
-	remaining            int
 	startSpeed, endSpeed int64
+	logarithmic          bool
 	painted              bool
 }
 
-func (f brandFlair) active(now time.Time) bool {
-	return f.remaining > 1 || !f.painted || now.Sub(f.start) < f.sweep
+func newBrandFlair(color string, settings config.AnimationSettings) brandFlair {
+	duration, pause := settings.Flourish()
+	startSpeed, endSpeed := settings.FlourishSpeeds()
+	sweep := time.Duration(duration) * time.Millisecond
+	return brandFlair{
+		color: color, sweep: sweep, cycle: sweep + time.Duration(pause)*time.Millisecond,
+		startSpeed: int64(startSpeed), endSpeed: int64(endSpeed),
+		logarithmic: settings.FlourishCurve != config.FlourishCurveLinear,
+	}
 }
 
-// distance integrates the changing speed and normalizes it to the full
-// sweep distance. Fixed-point arithmetic keeps this inexpensive on iPhone/iSH.
+func (f brandFlair) active(now time.Time) bool {
+	return !f.painted || now.Sub(f.start) < f.sweep
+}
+
 func (f brandFlair) distance(elapsed time.Duration, travel int64) int64 {
-	const scale = 1 << 16
+	const scale = flourishProgressScale
 	t := max(0, min(elapsed, f.sweep)).Microseconds() * scale / f.sweep.Microseconds()
-	position := t * (2*f.startSpeed*scale + (f.endSpeed-f.startSpeed)*t) / ((f.startSpeed + f.endSpeed) * scale)
-	return travel * position / scale
+	// Integrate the relative speed, then divide by its full-sweep integral
+	// so either curve reaches the same endpoint at the configured duration.
+	integral, full := t*t/(2*scale), int64(scale/2)
+	if f.logarithmic {
+		const intervals = int64(len(logarithmicSpeedIntegral) - 1)
+		full = logarithmicSpeedIntegral[intervals]
+		bin, frac := t*intervals/scale, t*intervals%scale
+		integral = logarithmicSpeedIntegral[bin]
+		if bin < intervals {
+			integral += (logarithmicSpeedIntegral[bin+1] - integral) * frac / scale
+		}
+	}
+	delta := f.endSpeed - f.startSpeed
+	distance := f.startSpeed*t + delta*integral
+	return travel * distance / (f.startSpeed*scale + delta*full)
+}
+
+type brandTurnKey struct {
+	chat  *backgroundChat // nil for a foreground turn
+	agent string
+}
+
+type brandTurn struct {
+	brandTurnKey
+	color string
 }
 
 type brandLine struct {
@@ -981,56 +1020,88 @@ type brandLine struct {
 	cachedTheme string
 	prefix      string
 	stripes     []brandRGB
-	flairs      []brandFlair
+	userFlairs  []brandFlair
+	turns       []brandTurn
+	current     brandTurnKey
+	agentFlair  brandFlair
 }
 
 func (b *brandLine) flairActive(now time.Time) bool {
-	return len(b.flairs) > 0 && b.flairs[len(b.flairs)-1].active(now)
+	return len(b.turns) > 0 || len(b.userFlairs) > 0 && b.userFlairs[len(b.userFlairs)-1].active(now)
 }
 
 func (b *brandLine) flash(color string, now time.Time, settings config.AnimationSettings) {
-	b.discardFinishedFlairs(now)
-	duration, pause, repeats := settings.Flourish()
-	startSpeed, endSpeed := settings.FlourishSpeeds()
-	sweep := time.Duration(duration) * time.Millisecond
-	b.flairs = append(b.flairs, brandFlair{
-		color: color, remaining: repeats, sweep: sweep, cycle: sweep + time.Duration(pause)*time.Millisecond,
-		startSpeed: int64(startSpeed), endSpeed: int64(endSpeed),
-	})
+	b.discardSeenUserFlairs(now)
+	b.userFlairs = append(b.userFlairs, newBrandFlair(color, settings))
+	b.agentFlair = brandFlair{}
 }
 
-func (b *brandLine) discardFinishedFlairs(now time.Time) {
-	for len(b.flairs) > 0 && !b.flairs[0].active(now) {
-		b.flairs[0] = brandFlair{}
-		b.flairs = b.flairs[1:]
+func (b *brandLine) startTurn(chat *backgroundChat, agent, color string) {
+	key := brandTurnKey{chat, agent}
+	for _, turn := range b.turns {
+		if turn.brandTurnKey == key {
+			return
+		}
+	}
+	b.turns = append(b.turns, brandTurn{key, color})
+}
+
+func (b *brandLine) endTurns(chat *backgroundChat, agent string) {
+	matches := func(key brandTurnKey) bool {
+		return key.chat == chat && (agent == "" || key.agent == agent)
+	}
+	b.turns = slices.DeleteFunc(b.turns, func(turn brandTurn) bool { return matches(turn.brandTurnKey) })
+	if matches(b.current) {
+		b.current, b.agentFlair = brandTurnKey{}, brandFlair{}
 	}
 }
 
-func (b *brandLine) render(sty Styles, width int, now time.Time) string {
+func (b *brandLine) discardSeenUserFlairs(now time.Time) {
+	for len(b.userFlairs) > 0 && !b.userFlairs[0].active(now) {
+		b.userFlairs[0] = brandFlair{}
+		b.userFlairs = b.userFlairs[1:]
+	}
+}
+
+func (b *brandLine) currentFlair(now time.Time, settings config.AnimationSettings) *brandFlair {
+	b.discardSeenUserFlairs(now)
+	if len(b.userFlairs) > 0 {
+		return &b.userFlairs[0]
+	}
+	if len(b.turns) == 0 {
+		return nil
+	}
+	if b.agentFlair.sweep == 0 || (b.agentFlair.painted && now.Sub(b.agentFlair.start) >= b.agentFlair.cycle) {
+		turn := b.turns[0]
+		copy(b.turns, b.turns[1:])
+		b.turns[len(b.turns)-1] = turn
+		b.current = turn.brandTurnKey
+		b.agentFlair = newBrandFlair(turn.color, settings)
+	}
+	return &b.agentFlair
+}
+
+func (b *brandLine) render(sty Styles, width int, now time.Time, settings config.AnimationSettings) string {
 	if b.cachedOut == "" || b.cachedWidth != width || b.cachedTheme != sty.ThemeName {
 		b.cache(sty, width)
 	}
-	b.discardFinishedFlairs(now)
-	if len(b.flairs) == 0 || len(b.stripes) == 0 {
+	if len(b.stripes) == 0 {
+		return b.cachedOut
+	}
+	flair := b.currentFlair(now, settings)
+	if flair == nil {
 		return b.cachedOut
 	}
 
-	flair := &b.flairs[0]
-	// A native scrollback repaint can delay frames on iPhone. Advance one
-	// sweep at a time so an unseen sweep cannot expire in the queue.
+	// An iPhone scrollback repaint can delay the first visible frame.
 	elapsed := now.Sub(flair.start)
-	if flair.start.IsZero() || (!flair.painted && elapsed >= flair.sweep) || elapsed >= flair.cycle {
-		if flair.painted {
-			flair.remaining--
-		}
-		flair.start, flair.painted, elapsed = now, false, 0
+	if flair.start.IsZero() || (!flair.painted && elapsed >= flair.sweep) {
+		flair.start, elapsed = now, 0
 	}
 	if elapsed >= flair.sweep {
 		return b.cachedOut
 	}
 	target := brandColor(flair.color, b.stripes[len(b.stripes)-1])
-	// Move the pulse center in sub-column units and ease both edges to zero.
-	// Keep frame calculations integer-only for iPhone/iSH's soft-float build.
 	radius := max(2, len(b.stripes)/4) * brandColorScale
 	travel := int64((len(b.stripes)-1)*brandColorScale + 2*radius)
 	center := int(flair.distance(elapsed, travel)) - radius

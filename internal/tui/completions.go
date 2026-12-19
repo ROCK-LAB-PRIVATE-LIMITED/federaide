@@ -83,7 +83,11 @@ func animationSettingNodes(gs config.GlobalSettings) []cmdNode {
 	}
 	animationNodes = append(animationNodes, cmdNode{Name: shortcutDirectionKey, Desc: uiText("animation_shortcut_direction"), NeedsArg: true, Children: directions})
 
-	return animationNodes
+	var curves []cmdNode
+	for _, curve := range flourishCurves() {
+		curves = append(curves, cmdNode{Name: curve.Value, Desc: curve.Key, AutoGo: true})
+	}
+	return append(animationNodes, cmdNode{Name: flourishCurveKey, Desc: uiText("animation_flourish_curve"), NeedsArg: true, Children: curves})
 }
 
 func globalSettingNodes(gs config.GlobalSettings) []cmdNode {

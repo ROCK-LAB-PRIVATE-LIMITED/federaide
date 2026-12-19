@@ -116,6 +116,7 @@ func (m *Model) replayChat(scrollToBottom bool) {
 	m.activeAI = map[string]*AIMsgItem{}
 	m.activeTools = map[string][]*ToolCallItem{}
 	m.agentTurns = map[string]*agentTurnState{}
+	m.brand.endTurns(nil, "")
 
 	gs := config.LoadGlobalSettings()
 	uName := gs.UserName

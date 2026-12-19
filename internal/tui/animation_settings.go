@@ -26,7 +26,6 @@ func animationParameters(a *config.AnimationSettings) []animationParameter {
 		{"repeat_delay_ms", uiText("animation_pause"), &a.RepeatDelayMS, 0, config.MaxAnimationMillis, false},
 		{"composer_pause_ms", uiText("animation_composer_pause"), &a.ComposerPauseMS, 1, config.MaxAnimationMillis, false},
 		{"flourish_duration_ms", uiText("animation_flourish_duration"), &a.FlourishDurationMS, 1, config.MaxAnimationMillis, false},
-		{"flourish_repeats", uiText("animation_flourish_repeats"), &a.FlourishRepeats, 1, config.MaxFlourishRepeats, true},
 		{"flourish_pause_ms", uiText("animation_flourish_pause"), &a.FlourishPauseMS, 0, config.MaxAnimationMillis, false},
 		{"flourish_start_speed", uiText("animation_flourish_start_speed"), &a.FlourishStartSpeed, 1, config.MaxFlourishSpeed, true},
 		{"flourish_end_speed", uiText("animation_flourish_end_speed"), &a.FlourishEndSpeed, 1, config.MaxFlourishSpeed, true},
@@ -49,6 +48,7 @@ func (p animationParameter) displayValue() string {
 }
 
 const shortcutDirectionKey = "shortcut_direction"
+const flourishCurveKey = "flourish_curve"
 
 func shortcutScrollDirections() []huh.Option[string] {
 	return []huh.Option[string]{
@@ -57,10 +57,17 @@ func shortcutScrollDirections() []huh.Option[string] {
 	}
 }
 
+func flourishCurves() []huh.Option[string] {
+	return []huh.Option[string]{
+		huh.NewOption(uiText("animation_flourish_logarithmic"), config.FlourishCurveLogarithmic),
+		huh.NewOption(uiText("animation_flourish_linear"), config.FlourishCurveLinear),
+	}
+}
+
 func (sf *settingsFormState) animationGroup(a config.AnimationSettings, title string) *huh.Group {
 	params := animationParameters(&a)
 	sf.animationValues = make([]string, len(params))
-	fields := make([]huh.Field, 0, len(params)+1)
+	fields := make([]huh.Field, 0, len(params)+2)
 	for i, p := range params {
 		sf.animationValues[i] = strconv.Itoa(*p.value)
 		title := p.title
@@ -76,6 +83,9 @@ func (sf *settingsFormState) animationGroup(a config.AnimationSettings, title st
 	sf.shortcutDirection = a.ShortcutDirection
 	fields = append(fields, huh.NewSelect[string]().Title(uiText("animation_shortcut_direction")).
 		Options(shortcutScrollDirections()...).Value(&sf.shortcutDirection))
+	sf.flourishCurve = a.FlourishCurve
+	fields = append(fields, huh.NewSelect[string]().Title(uiText("animation_flourish_curve")).
+		Options(flourishCurves()...).Value(&sf.flourishCurve))
 	return huh.NewGroup(fields...).Title(title)
 }
 
@@ -88,6 +98,7 @@ func (sf *settingsFormState) applyAnimationValues(a *config.AnimationSettings) e
 		*p.value = n
 	}
 	a.ShortcutDirection = sf.shortcutDirection
+	a.FlourishCurve = sf.flourishCurve
 	return nil
 }
 
@@ -115,7 +126,7 @@ func formatAnimationSettings(a config.AnimationSettings) string {
 	for _, p := range animationParameters(&a) {
 		fmt.Fprintf(&summary, "\n%s = %s", p.key, p.displayValue())
 	}
-	fmt.Fprintf(&summary, "\n%s = %s", shortcutDirectionKey, a.ShortcutDirection)
+	fmt.Fprintf(&summary, "\n%s = %s\n%s = %s", shortcutDirectionKey, a.ShortcutDirection, flourishCurveKey, a.FlourishCurve)
 	summary.WriteString("\n\n" + animationSettingsUsage)
 	return summary.String()
 }
@@ -147,6 +158,18 @@ func (m *Model) handleAnimationSettings(args []string) tea.Cmd {
 			return m.showToast(toastError, uiText("animation_shortcuts_invalid"))
 		}
 		gs.Animation.ShortcutDirection = direction
+		return m.saveAnimationSettings(gs, uiText("saved_animation_parameters"))
+	}
+	if strings.EqualFold(args[0], flourishCurveKey) {
+		if len(args) == 1 {
+			m.appendLog(uiText("settings"), fmt.Sprintf(uiText("animation_value_and_command"), flourishCurveKey, gs.Animation.FlourishCurve, flourishCurveKey))
+			return nil
+		}
+		curve := strings.ToLower(args[1])
+		if curve != config.FlourishCurveLogarithmic && curve != config.FlourishCurveLinear {
+			return m.showToast(toastError, uiText("animation_flourish_curve_invalid"))
+		}
+		gs.Animation.FlourishCurve = curve
 		return m.saveAnimationSettings(gs, uiText("saved_animation_parameters"))
 	}
 	for _, p := range animationParameters(&gs.Animation) {

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"math"
 	"regexp"
 	"strings"
 	"testing"
@@ -39,14 +40,14 @@ func TestBrandFlairUsesEachColorAndRestoresTheTheme(t *testing.T) {
 	sty, start := LoadTheme("kitt"), time.Now()
 	const width = 72
 	const sweep = 900 * time.Millisecond
-	idle := brand.render(sty, width, start)
 	linear := config.AnimationSettings{FlourishDurationMS: 900, FlourishStartSpeed: 1, FlourishEndSpeed: 1}
+	idle := brand.render(sty, width, start, linear)
 	brand.flash("#123456", start, linear)
 	brand.flash("#FEDCBA", start, linear)
-	brand.render(sty, width, start)
-	first := brand.render(sty, width, start.Add(sweep/2))
-	brand.render(sty, width, start.Add(sweep))
-	second := brand.render(sty, width, start.Add(sweep+sweep/2))
+	brand.render(sty, width, start, linear)
+	first := brand.render(sty, width, start.Add(sweep/2), linear)
+	brand.render(sty, width, start.Add(sweep), linear)
+	second := brand.render(sty, width, start.Add(sweep+sweep/2), linear)
 	for _, frame := range []struct{ output, color string }{{first, "18;52;86"}, {second, "254;220;186"}} {
 		if !strings.Contains(frame.output, frame.color) || ansi.Strip(frame.output) != ansi.Strip(idle) {
 			t.Fatalf("flair did not preserve the banner text and geometry: %q", frame.output)
@@ -67,17 +68,8 @@ func TestBrandFlairUsesEachColorAndRestoresTheTheme(t *testing.T) {
 		t.Fatal("the pulse did not blend through intermediate colors")
 	}
 	end := start.Add(2 * sweep)
-	if brand.flairActive(end) || brand.render(sty, width, end) != idle {
+	if brand.flairActive(end) || brand.render(sty, width, end, linear) != idle {
 		t.Fatal("banner did not return to the base theme after the last color")
-	}
-}
-
-func TestBrandFlairStartsOnTurnEndWhileVoiceIsPending(t *testing.T) {
-	m := Model{sty: LoadTheme("kitt"), voice: voicePlayback{waiting: true},
-		activeAI: map[string]*AIMsgItem{"Rita": {AgentColor: "#123456", Streaming: true}}}
-	m.updateInner(turnEndMsg{agent: "Rita"})
-	if len(m.brand.flairs) != 1 || m.brand.flairs[0].color != "#123456" || !m.brand.flairActive(time.Now()) {
-		t.Fatal("a completed turn did not start its colored pulse during voice playback")
 	}
 }
 
@@ -109,54 +101,60 @@ func TestShortcutDirectionSettingScrollsLeftToRightAndPersists(t *testing.T) {
 	}
 }
 
-func TestBrandFlairRepeatsAtConfiguredSpeedAndInterval(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	m := Model{sty: LoadTheme("kitt"), animation: config.LoadGlobalSettings().Animation}
-	if m.animation.FlourishRepeats != 1 {
-		t.Fatal("expected one sweep by default")
-	}
-	m.handleSlashCommand("/animations flourish_duration_ms 420")
-	m.handleSlashCommand("/animations flourish_pause_ms 60")
-	m.handleSlashCommand("/animations flourish_repeats 4")
-	if duration, pause, repeats := config.LoadGlobalSettings().Animation.Flourish(); duration != 420 || pause != 60 || repeats != 4 {
-		t.Fatalf("unexpected persisted flourish settings: %d %d %d", duration, pause, repeats)
-	}
-	m.flashBanner("#123456")
+func TestBrandFlairUserSweepThenAlternatingActiveAgents(t *testing.T) {
+	settings := config.AnimationSettings{FlourishDurationMS: 420, FlourishPauseMS: 60}
+	sty, start := LoadTheme("kitt"), time.Now()
+	const width = 72
 	const sweep = 420 * time.Millisecond
 	const cycle = 480 * time.Millisecond
-	const width = 72
-	start := time.Now()
-	idle := m.brand.render(m.sty, width, start)
-	for repeat := time.Duration(0); repeat < 4; repeat++ {
-		m.brand.render(m.sty, width, start.Add(repeat*cycle))
-		if frame := m.brand.render(m.sty, width, start.Add(repeat*cycle+sweep/2)); frame == idle {
-			t.Fatalf("missing sweep %d", repeat+1)
+	var brand brandLine
+	idle := brand.render(sty, width, start, settings)
+	brand.flash("#123456", start, settings)
+	brand.startTurn(nil, "Rita", "#FEDCBA")
+	remote := &backgroundChat{}
+	brand.startTurn(remote, "Mateo", "#AB5678")
+
+	brand.render(sty, width, start, settings)
+	if frame := brand.render(sty, width, start.Add(sweep/2), settings); frame == idle || brand.agentFlair.sweep != 0 {
+		t.Fatal("the agent sweep interrupted the user sweep")
+	}
+	agentStart := start.Add(sweep)
+	for i, want := range []string{"Rita", "Mateo", "Rita", "Mateo"} {
+		at := agentStart.Add(time.Duration(i) * cycle)
+		brand.render(sty, width, at, settings)
+		if brand.current.agent != want || len(brand.userFlairs) != 0 {
+			t.Fatalf("expected agent %s after the single user sweep", want)
 		}
-		if frame := m.brand.render(m.sty, width, start.Add(repeat*cycle+sweep)); frame != idle {
-			t.Fatalf("missing pause after sweep %d", repeat+1)
+		if frame := brand.render(sty, width, at.Add(sweep/2), settings); frame == idle {
+			t.Fatalf("agent %s had no visible sweep", want)
+		}
+		if frame := brand.render(sty, width, at.Add(sweep), settings); frame != idle {
+			t.Fatalf("missing pause after sweep for %s", want)
 		}
 	}
-	if m.brand.flairActive(start.Add(3*cycle + sweep)) {
-		t.Fatal("flourish kept running past its final sweep")
+	brand.endTurns(remote, "Mateo")
+	next := agentStart.Add(4 * cycle)
+	brand.render(sty, width, next, settings)
+	if brand.current.agent != "Rita" {
+		t.Fatal("the remaining active agent did not continue sweeping")
+	}
+	brand.endTurns(nil, "Rita")
+	if brand.flairActive(next) || brand.render(sty, width, next, settings) != idle {
+		t.Fatal("the sweep continued after all turns finished")
 	}
 }
 
-func TestToolCallBannerUsesCallingAgentsColor(t *testing.T) {
-	m := Model{sty: LoadTheme("kitt"), orch: &orchestrator.Orchestrator{}, activeTools: make(map[string][]*ToolCallItem),
-		activeAI: map[string]*AIMsgItem{"Rita": {AgentColor: "#AABBCC", Streaming: true}}}
+func TestBrandFlairTracksTurnEventsAndIgnoresToolCalls(t *testing.T) {
+	m := Model{sty: LoadTheme("kitt"), orch: &orchestrator.Orchestrator{}, voice: voicePlayback{waiting: true},
+		agentTurns: make(map[string]*agentTurnState), activeTools: make(map[string][]*ToolCallItem)}
+	m.updateInner(turnStartMsg{agent: "Rita", at: time.Now()})
 	m.updateInner(toolCallMsg{agent: "Rita", color: "#123456", toolName: "search_web"})
-	if len(m.brand.flairs) != 1 || m.brand.flairs[0].color != "#123456" {
-		t.Fatalf("tool call did not use its own agent color: %+v", m.brand.flairs)
-	}
-	m.updateInner(toolCallMsg{agent: "Rita", color: "#123456", toolName: "fetch_url"})
-	if len(m.brand.flairs) != 1 {
-		t.Fatal("a rapid same-color tool call queued a duplicate sweep sequence")
+	if len(m.brand.turns) != 1 || len(m.brand.userFlairs) != 0 || !m.brand.flairActive(time.Now()) {
+		t.Fatal("tool activity changed the turn-based sweep")
 	}
 	m.updateInner(turnEndMsg{agent: "Rita"})
-	if len(m.brand.flairs) != 2 {
-		t.Fatal("a tool sweep suppressed the end-of-turn sweep")
+	if m.brand.flairActive(time.Now()) {
+		t.Fatal("the sweep continued into voice playback after the turn ended")
 	}
 }
 
@@ -164,36 +162,34 @@ func TestAgentFlairWaitsForTheIPhoneBannerToDraw(t *testing.T) {
 	var brand brandLine
 	const width = 72
 	const sweep = 500 * time.Millisecond
-	sty, eventTime := LoadTheme("kitt"), time.Now()
-	brand.flash("#123456", eventTime, config.AnimationSettings{FlourishDurationMS: 500, FlourishRepeats: 3})
-	later := eventTime.Add(8 * time.Second)
-	if !brand.flairActive(later) {
-		t.Fatal("the undrawn flourish expired while the banner was hidden")
-	}
-	idle := brand.render(sty, width, later)
+	settings := config.AnimationSettings{FlourishDurationMS: 500}
+	sty, now := LoadTheme("kitt"), time.Now()
+	idle := brand.render(sty, width, now, settings)
+	brand.startTurn(nil, "Rita", "#123456")
 	for i := range 3 {
-		// Leave more than a whole sweep between repaint opportunities.
-		start := later.Add(time.Duration(i) * 2 * time.Second)
-		brand.render(sty, width, start)
-		frame := start.Add(sweep / 2)
-		if brand.render(sty, width, frame) == idle {
+		start := now.Add(time.Duration(i+1) * 2 * time.Second)
+		brand.render(sty, width, start, settings)
+		if frame := brand.render(sty, width, start.Add(sweep/2), settings); frame == idle {
 			t.Fatalf("missing visible sweep %d after the delayed redraw", i+1)
 		}
 	}
 }
 
-func TestBannerFlourishEasesOutAndPersistsSpeedSettings(t *testing.T) {
+func TestBannerFlourishDecelerationSettings(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	m := Model{sty: LoadTheme("kitt"), animation: config.LoadGlobalSettings().Animation}
+	if m.animation.FlourishCurve != config.FlourishCurveLogarithmic {
+		t.Fatal("logarithmic deceleration should be the default")
+	}
 	m.flashBanner("#123456")
-	flair := m.brand.flairs[0]
-	const distance = 1000
-	step := flair.sweep / 4
+	logarithmic := m.brand.userFlairs[0]
+	const distance = 10000
+	step := logarithmic.sweep / 4
 	previous, previousDistance := int64(0), int64(distance)
 	for i := 1; i <= 4; i++ {
-		position := flair.distance(time.Duration(i)*step, distance)
+		position := logarithmic.distance(time.Duration(i)*step, distance)
 		if moved := position - previous; moved <= 0 || moved >= previousDistance {
 			t.Fatal("the default sweep did not decelerate throughout its run")
 		} else {
@@ -201,18 +197,19 @@ func TestBannerFlourishEasesOutAndPersistsSpeedSettings(t *testing.T) {
 		}
 		previous = position
 	}
-	if previous != distance || flair.remaining != 1 {
-		t.Fatal("the default flourish did not finish one full sweep")
+	integral := func(t float64) float64 {
+		return ((1+9*t)*math.Log1p(9*t) - 9*t) / (9 * math.Log(10))
 	}
-	m.handleSlashCommand("/animations flourish_start_speed 100")
-	m.handleSlashCommand("/animations flourish_end_speed 100")
-	start, end := config.LoadGlobalSettings().Animation.FlourishSpeeds()
-	if start != 100 || end != 100 {
-		t.Fatal("relative speeds did not persist")
+	expected := distance * (80 - 120*integral(0.5)) / (160 - 120*integral(1))
+	if midpoint := logarithmic.distance(logarithmic.sweep/2, distance); math.Abs(float64(midpoint)-expected) > 2 {
+		t.Fatalf("logarithmic midpoint = %d, want close to %f", midpoint, expected)
 	}
-	m.flashBanner("#123456")
-	linear := m.brand.flairs[len(m.brand.flairs)-1]
-	if midpoint := linear.distance(linear.sweep/2, distance); midpoint != distance/2 {
-		t.Fatalf("equal speeds should be linear, got midpoint %d", midpoint)
+	m.handleSlashCommand("/animations flourish_curve linear")
+	if actual := config.LoadGlobalSettings().Animation.FlourishCurve; actual != config.FlourishCurveLinear {
+		t.Fatalf("curve did not persist: %s", actual)
+	}
+	linear := newBrandFlair("#123456", m.animation)
+	if midpoint := linear.distance(linear.sweep/2, distance); midpoint != 6500 {
+		t.Fatalf("linear deceleration midpoint = %d, want 6500", midpoint)
 	}
 }

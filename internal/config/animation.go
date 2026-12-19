@@ -5,16 +5,16 @@ const DefaultComposerPauseMillis = 5000
 
 const (
 	DefaultFlourishDurationMS = 900
-	DefaultFlourishRepeats    = 1
 	DefaultFlourishStartSpeed = 160
 	DefaultFlourishEndSpeed   = 40
 	MaxFlourishSpeed          = 1000
-	MaxFlourishRepeats        = 100
 )
 
 const (
 	ShortcutScrollRightToLeft = "right_to_left"
 	ShortcutScrollLeftToRight = "left_to_right"
+	FlourishCurveLogarithmic  = "logarithmic"
+	FlourishCurveLinear       = "linear"
 )
 
 // AnimationSettings controls text motion and timing in milliseconds.
@@ -26,21 +26,24 @@ type AnimationSettings struct {
 	ComposerPauseMS    int    `json:"composer_pause_ms"`
 	ShortcutDirection  string `json:"shortcut_direction"`
 	FlourishDurationMS int    `json:"flourish_duration_ms"`
-	FlourishRepeats    int    `json:"flourish_repeats"`
 	FlourishPauseMS    int    `json:"flourish_pause_ms"`
 	FlourishStartSpeed int    `json:"flourish_start_speed"`
 	FlourishEndSpeed   int    `json:"flourish_end_speed"`
+	FlourishCurve      string `json:"flourish_curve"`
 }
 
 func defaultAnimationSettings() AnimationSettings {
 	return AnimationSettings{StartDelayMS: 1000, StepMS: 300, IPhoneStepMS: 450, RepeatDelayMS: 5000, ComposerPauseMS: DefaultComposerPauseMillis, ShortcutDirection: ShortcutScrollRightToLeft,
-		FlourishDurationMS: DefaultFlourishDurationMS, FlourishRepeats: DefaultFlourishRepeats,
+		FlourishDurationMS: DefaultFlourishDurationMS, FlourishCurve: FlourishCurveLogarithmic,
 		FlourishStartSpeed: DefaultFlourishStartSpeed, FlourishEndSpeed: DefaultFlourishEndSpeed}
 }
 
 func (a *AnimationSettings) normalize() {
 	defaults := defaultAnimationSettings()
-	a.FlourishDurationMS, a.FlourishPauseMS, a.FlourishRepeats = a.Flourish()
+	a.FlourishDurationMS, a.FlourishPauseMS = a.Flourish()
+	if a.FlourishCurve != FlourishCurveLinear {
+		a.FlourishCurve = FlourishCurveLogarithmic
+	}
 	a.FlourishStartSpeed, a.FlourishEndSpeed = a.FlourishSpeeds()
 	if a.ShortcutDirection != ShortcutScrollLeftToRight {
 		a.ShortcutDirection = ShortcutScrollRightToLeft
@@ -58,16 +61,13 @@ func (a *AnimationSettings) normalize() {
 	}
 }
 
-// Flourish returns the per-sweep duration, inter-sweep pause and number of sweeps.
-func (a AnimationSettings) Flourish() (durationMS, pauseMS, repeats int) {
-	durationMS, pauseMS, repeats = a.FlourishDurationMS, a.FlourishPauseMS, a.FlourishRepeats
+// Flourish returns the sweep duration and the gap between agent sweeps.
+func (a AnimationSettings) Flourish() (durationMS, pauseMS int) {
+	durationMS, pauseMS = a.FlourishDurationMS, a.FlourishPauseMS
 	if durationMS < 1 || durationMS > MaxAnimationMillis {
 		durationMS = DefaultFlourishDurationMS
 	}
-	if repeats < 1 || repeats > MaxFlourishRepeats {
-		repeats = DefaultFlourishRepeats
-	}
-	return durationMS, min(max(pauseMS, 0), MaxAnimationMillis), repeats
+	return durationMS, min(max(pauseMS, 0), MaxAnimationMillis)
 }
 
 // FlourishSpeeds returns the relative start and end speeds within a sweep.

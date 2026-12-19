@@ -630,6 +630,7 @@ func (m *Model) finalizeAllOnIdle() {
 		delete(m.activeTools, k)
 	}
 	m.agentTurns = map[string]*agentTurnState{}
+	m.brand.endTurns(nil, "")
 }
 
 func (m *Model) finalizeAllOnAbort() {
@@ -650,6 +651,7 @@ func (m *Model) finalizeAllOnAbort() {
 		delete(m.activeTools, k)
 	}
 	m.agentTurns = map[string]*agentTurnState{}
+	m.brand.endTurns(nil, "")
 }
 
 func (m *Model) activeToolForAgent(agent, toolName string) *ToolCallItem {
@@ -850,6 +852,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case closeBackgroundChatMsg:
 		if chat := m.backgroundChatFor(event.session); chat != nil {
 			chat.finish()
+			m.brand.endTurns(chat, "")
 			if m.iphoneBackgroundView().chat == chat {
 				return m, m.flushBackgroundUpdate(chat)
 			}
@@ -882,10 +885,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				chat.receive(m.sty, event.msg)
 				voiceCmd := m.backgroundVoice(event.session, event.msg)
 				switch entry := event.msg.(type) {
+				case turnStartMsg:
+					m.brand.startTurn(chat, entry.agent, m.bannerAgentColor(entry.agent))
 				case turnEndMsg:
-					m.flashAgentBanner(entry.agent, "", false)
-				case toolCallMsg:
-					m.flashAgentBanner(entry.agent, entry.color, true)
+					m.brand.endTurns(chat, entry.agent)
 				}
 				voiceCmd = tea.Batch(voiceCmd, m.ensureRollTick(false))
 				if m.iphoneBackgroundView().chat == chat {
@@ -1631,11 +1634,12 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(cmds...)
 
 	case turnStartMsg:
+		m.brand.startTurn(nil, msg.agent, m.bannerAgentColor(msg.agent))
 		m.agentTurns[msg.agent] = &agentTurnState{startedAt: msg.at}
 		return m, nil
 
 	case turnEndMsg:
-		m.flashAgentBanner(msg.agent, "", false)
+		m.brand.endTurns(nil, msg.agent)
 		m.finalizeActiveAI(msg.agent)
 		delete(m.agentTurns, msg.agent)
 		m.syncLayout()
@@ -1678,7 +1682,6 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 
 	case toolCallMsg:
-		m.flashAgentBanner(msg.agent, msg.color, true)
 		m.finalizeActiveAI(msg.agent)
 		queued := m.hasActiveTool(msg.agent)
 		tc := NewToolCallItem(m.sty, msg.agent, msg.color, msg.toolName, msg.args, queued)
@@ -2838,6 +2841,7 @@ func (m *Model) resetChatView() {
 	m.activeAI = map[string]*AIMsgItem{}
 	m.activeTools = map[string][]*ToolCallItem{}
 	m.agentTurns = map[string]*agentTurnState{}
+	m.brand.endTurns(nil, "")
 	m.items = m.initialChatItems()
 	m.flushedCount = 0
 	m.pendingClearBeforeFlush = true
@@ -3072,23 +3076,13 @@ type promptDisplayMsg struct {
 	text string
 }
 
-func (m *Model) flashAgentBanner(agent, color string, toolCall bool) {
-	if item := m.activeAI[agent]; (color == "" || color == "39") && item != nil {
-		color = item.AgentColor
+func (m *Model) bannerAgentColor(agent string) string {
+	if m.orch != nil && m.orch.Agents != nil {
+		if color, _ := m.agentMeta(agent); color != "" && color != "39" {
+			return color
+		}
 	}
-	if (color == "" || color == "39") && m.orch != nil && m.orch.Agents != nil {
-		color, _ = m.agentMeta(agent)
-	}
-	if color == "" || color == "39" {
-		color = m.sty.Palette.Accent
-	}
-	now := time.Now()
-	if toolCall && slices.ContainsFunc(m.brand.flairs, func(flair brandFlair) bool {
-		return flair.color == color && flair.active(now)
-	}) {
-		return
-	}
-	m.flashBanner(color)
+	return m.sty.Palette.Accent
 }
 
 func (m *Model) flashBanner(color string) {
@@ -3286,9 +3280,9 @@ func (m *Model) renderHeader() string {
 
 	rule := m.sty.Divider.Render(strings.Repeat("─", max(1, w-1)))
 	if m.chatViewport != nil {
-		return m.brand.render(m.sty, w, m.rollNow) + "\n" + headerBody + "\n" + rule
+		return m.brand.render(m.sty, w, m.rollNow, m.animation) + "\n" + headerBody + "\n" + rule
 	}
-	return rule + "\n" + headerBody + "\n" + m.brand.render(m.sty, w, m.rollNow)
+	return rule + "\n" + headerBody + "\n" + m.brand.render(m.sty, w, m.rollNow, m.animation)
 }
 
 const composerWaveInterval = 200 * time.Millisecond
@@ -3382,7 +3376,7 @@ func (m *Model) renderBottomArea() string {
 			parts = append(parts, m.renderOnboardingCard(m.onb, m.activeInputValue(), w, m.height))
 			if m.onb.step == onbStepColor {
 				if m.chatViewport == nil {
-					parts = append(parts, m.brand.render(m.sty, m.width, m.rollNow))
+					parts = append(parts, m.brand.render(m.sty, m.width, m.rollNow, m.animation))
 				}
 				return m.bottomWithActivity(parts, w, status)
 			}

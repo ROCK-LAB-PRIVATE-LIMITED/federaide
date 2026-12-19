@@ -37,6 +37,7 @@ type settingsFormState struct {
 	animationOnly     bool
 	animationValues   []string
 	shortcutDirection string
+	flourishCurve     string
 	voiceTriggers     []string
 
 	userName             string
