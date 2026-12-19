@@ -20,8 +20,10 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -47,11 +49,11 @@ type CLIOptions struct {
 }
 
 func ParseCLIArgs(args []string) (workspace string, resumeOffset int, initialPrompt string, showHelp bool, parseErr string) {
-	workspace, resumeOffset, initialPrompt, showHelp, _, _, parseErr = parseCLIArgsFull(args)
+	workspace, resumeOffset, initialPrompt, showHelp, _, _, _, parseErr = parseCLIArgsFull(args)
 	return
 }
 
-func parseCLIArgsFull(args []string) (workspace string, resumeOffset int, initialPrompt string, showHelp bool, debugMode bool, idePath *string, parseErr string) {
+func parseCLIArgsFull(args []string) (workspace string, resumeOffset int, initialPrompt string, showHelp bool, debugMode bool, idePath *string, recordArgs []string, parseErr string) {
 	isDigits := func(s string) bool {
 		if s == "" {
 			return false
@@ -65,6 +67,7 @@ func parseCLIArgsFull(args []string) (workspace string, resumeOffset int, initia
 	}
 	hasPrompt := false
 	hasResume := false
+	recordFrom := 0
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
@@ -72,6 +75,12 @@ func parseCLIArgsFull(args []string) (workspace string, resumeOffset int, initia
 			showHelp = true
 		case arg == "-debug" || arg == "--debug":
 			debugMode = true
+		case arg == "-rec" || arg == "-record" || arg == "--record":
+			if recordArgs == nil {
+				recordArgs = make([]string, 0, len(args)-1)
+			}
+			recordArgs = append(recordArgs, args[recordFrom:i]...)
+			recordFrom = i + 1
 		case arg == "--ide":
 			idePath = new(string)
 			if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
@@ -83,7 +92,7 @@ func parseCLIArgsFull(args []string) (workspace string, resumeOffset int, initia
 			idePath = &path
 		case arg == "-p" || arg == "--prompt":
 			if i+1 >= len(args) {
-				return "", 0, "", false, false, nil, uiText("cli_prompt_requires_string")
+				return "", 0, "", false, false, nil, nil, uiText("cli_prompt_requires_string")
 			}
 			hasPrompt = true
 			initialPrompt = args[i+1]
@@ -125,9 +134,12 @@ func parseCLIArgsFull(args []string) (workspace string, resumeOffset int, initia
 		}
 	}
 	if hasPrompt && hasResume {
-		return "", 0, "", false, debugMode, nil, uiText("cli_prompt_resume_conflict")
+		return "", 0, "", false, debugMode, nil, nil, uiText("cli_prompt_resume_conflict")
 	}
-	return workspace, resumeOffset, initialPrompt, showHelp, debugMode, idePath, ""
+	if recordArgs != nil {
+		recordArgs = append(recordArgs, args[recordFrom:]...)
+	}
+	return workspace, resumeOffset, initialPrompt, showHelp, debugMode, idePath, recordArgs, ""
 }
 
 func clearTerminal() {
@@ -219,7 +231,7 @@ func RunCLI(opts CLIOptions) {
 	}
 
 	setUILanguage(config.LoadGlobalSettings().UILanguage)
-	ws, resumeOffset, initialPrompt, showHelp, debugMode, idePath, parseErr := parseCLIArgsFull(os.Args[1:])
+	ws, resumeOffset, initialPrompt, showHelp, debugMode, idePath, recordArgs, parseErr := parseCLIArgsFull(os.Args[1:])
 	if parseErr != "" {
 		fmt.Fprintf(os.Stderr, uiText("error_s"), parseErr)
 		os.Exit(1)
@@ -245,6 +257,20 @@ func RunCLI(opts CLIOptions) {
 			os.Exit(1)
 		}
 		idePath = &absolute
+	}
+	if recordArgs != nil {
+		recorded, err := recordCLI(ws, recordArgs)
+		if err != nil {
+			var exitErr *exec.ExitError
+			if errors.As(err, &exitErr) && exitErr.ExitCode() > 0 {
+				os.Exit(exitErr.ExitCode())
+			}
+			fmt.Fprintf(os.Stderr, uiText("cli_recording_error"), err)
+			os.Exit(1)
+		}
+		if recorded {
+			return
+		}
 	}
 	interactiveOutput := term.IsTerminal(os.Stdout.Fd())
 	if interactiveOutput {
