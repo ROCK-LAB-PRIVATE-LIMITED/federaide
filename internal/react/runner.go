@@ -155,9 +155,12 @@ func BuildToolRegistry(
 			delete(def.Function.Parameters, "required")
 			props := def.Function.Parameters["properties"].(map[string]any)
 			props["output_id"] = map[string]any{"type": "string"}
-			props["offset"] = map[string]any{"type": "integer", "minimum": 0}
+			props["offset"] = map[string]any{
+				"type": "integer", "minimum": 1,
+				"description": i18n.T("terminal_output_count_desc", "Number of lines to return from the selected end. Defaults to the configured preview count."),
+			}
 			props["from"] = map[string]any{"type": "string", "enum": []string{"head", "tail"}}
-			def.Function.Description += " " + i18n.T("terminal_output_page_desc", "To read more of a previous result, pass only its output_id, from (head or tail), and the line offset.")
+			def.Function.Description += " " + i18n.T("terminal_output_page_desc", "To read more of a previous result, pass its output_id, from (head or tail), and offset as the total number of lines to return from that end.")
 		}
 		allowed, _ := terminalPolicy(agent, mode, name)
 		reg.entries[name] = ToolEntry{Def: def, BoundToLLM: allowed, Execute: func(ctx context.Context, args map[string]any) string {
@@ -996,7 +999,10 @@ func BuildToolRegistry(
 			if terminalRuntime.AuthorizeTool != nil && contractorArg(args, "folder") != "" {
 				return i18n.T("contractor_fixed_folder", "This contractor uses the folder approved for the dispatch.")
 			}
-			return runContractor(ctx, p, owner, paths.WorkspaceDir(), ks, hooks, args, permit, terminalRuntime.ContractorNotify)
+			liveYOLO := func() bool {
+				return terminalRuntime.AuthorizeTool == nil && terminalRuntime.Mode != nil && terminalRuntime.Mode() == ModeFullAuto && permit(ctx)
+			}
+			return runContractor(ctx, p, owner, paths.WorkspaceDir(), ks, hooks, args, permit, terminalRuntime.ContractorNotify, liveYOLO)
 		})
 	}
 	registerScheduleProposal(reg, hooks, mode, terminalRuntime.Mode, agent)
@@ -2005,9 +2011,10 @@ func hydrateMessages(history []session.HistoryMessage, isVisionCapable bool, hoo
 						if toolContent == "" {
 							toolContent = out.Content
 						}
+						_, requestedTerminalOutput := tc.Args["output_id"]
 						if strings.HasPrefix(tc.Name, contractor.Prefix) && out.Content != "" {
 							toolContent = contractorModelResult(tc.Name, out.Content)
-						} else if isTerminalOutputTool(tc.Name) && out.CompressedContent == "" {
+						} else if isTerminalOutputTool(tc.Name) && out.CompressedContent == "" && !requestedTerminalOutput {
 							toolContent = excerptOutputLines(toolContent, outputLinesPerEnd())
 						}
 						toolContent = session.AppendToolRemarks(toolContent, out.UserRemarks)

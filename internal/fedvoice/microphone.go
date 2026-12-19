@@ -86,14 +86,14 @@ func (s *WakewordStream) Read(ctx context.Context) (WakewordEvent, error) {
 	return event, err
 }
 
-func ReadVoiceSample(source io.Reader) ([]byte, error) {
-	const referenceLimit = 2 << 20
-	data, err := io.ReadAll(io.LimitReader(source, referenceLimit+1))
+func readDesignedVoice(source io.Reader) ([]byte, error) {
+	const designAudioLimit = 2 << 20
+	data, err := io.ReadAll(io.LimitReader(source, designAudioLimit+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(data) < 44 || len(data) > referenceLimit || string(data[:4]) != "RIFF" || string(data[8:12]) != "WAVE" {
-		return nil, errors.New(i18n.T("voice_reference_format", "Use a WAV voice reference of at most 2 MiB."))
+	if len(data) < 44 || len(data) > designAudioLimit || string(data[:4]) != "RIFF" || string(data[8:12]) != "WAVE" {
+		return nil, errors.New(i18n.T("voice_design_audio_invalid", "FedVoice returned an invalid or oversized voice design preview."))
 	}
 	return data, nil
 }
@@ -104,7 +104,7 @@ func (c *Client) Design(ctx context.Context, sample, directions string) ([]byte,
 		return nil, err
 	}
 	defer resp.Body.Close()
-	return ReadVoiceSample(resp.Body)
+	return readDesignedVoice(resp.Body)
 }
 
 func (c *Client) SaveVoice(ctx context.Context, name string, wav []byte, sample string) error {

@@ -1,6 +1,7 @@
 package react
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -206,54 +207,76 @@ func TestContractorOutputPagesCanRecoverRetainedUnicode(t *testing.T) {
 	}
 }
 
-func TestTerminalOutputVariantsShareLineSettingAndScope(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	settings := config.LoadGlobalSettings()
-	if settings.ToolOutputContextLines != 20 {
-		t.Fatal("incorrect default line count")
-	}
-	settings.ToolOutputContextLines = 2
-	if err := config.SaveGlobalSettings(settings); err != nil {
+type contractorRequestHooks struct {
+	Hooks
+	approvals, inputs int
+}
+
+func (h *contractorRequestHooks) OnLog(string, string) {}
+
+func (h *contractorRequestHooks) ConfirmToolExecution(context.Context, string, string, map[string]any) (bool, string) {
+	h.approvals++
+	return true, ""
+}
+
+func (h *contractorRequestHooks) RequestTerminalInput(context.Context, string, string, string, string, bool) (string, string) {
+	h.inputs++
+	return "send", "human answer"
+}
+
+func TestContractorAskAndYOLOHandleMultipleRequests(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
 		t.Fatal(err)
 	}
-	owner := tools.TerminalOwner{Team: home, Conversation: "current", Agent: "agent", Worker: "worker"}
-	other := owner
-	other.Worker = "other"
-	longLine := strings.Repeat("界", 40000)
-	raw := strings.Join([]string{"start", longLine, "third", "middle", "fifth", "sixth", "last"}, "\n")
-	for _, tool := range []string{"run_terminal_command", foregroundResumeTool, backgroundJobTool, backgroundResumeTool} {
-		t.Run(tool, func(t *testing.T) {
-			if !isTerminalOutputTool(tool) {
-				t.Fatal("terminal variant is missing from output paging")
-			}
-			preview := terminalModelOutput(tool, raw, nil, owner)
-			if !strings.HasPrefix(preview, "start\n"+longLine+"\n") || !strings.Contains(preview, "\nsixth\nlast\n") || strings.Contains(preview, "middle") {
-				t.Fatal("wrong initial excerpt")
-			}
-			_, hint, ok := strings.Cut(preview, "output_id=\"")
-			id, _, _ := strings.Cut(hint, "\"")
-			if !ok || id == "" {
-				t.Fatal("missing output ID")
-			}
-			args := map[string]any{"output_id": id, "from": "head", "offset": 2}
-			if got := readTerminalOutput(tool, args, owner); !strings.HasPrefix(got, "third\nmiddle\n") || !strings.Contains(got, "from=head") {
-				t.Fatal("incorrect head page")
-			}
-			args["from"] = "tail"
-			if got := readTerminalOutput(tool, args, owner); !strings.HasPrefix(got, "middle\nfifth\n") || !strings.Contains(got, "from=tail") {
-				t.Fatal("incorrect tail page")
-			}
-			if got := readTerminalOutput(tool, args, other); strings.Contains(got, "middle") {
-				t.Fatal("terminal output leaked to another worker")
+	for _, test := range []struct {
+		name, mode string
+		live       bool
+		approvals  int
+	}{
+		{"ask_in_yolo", contractor.ApprovalAsk, true, 1},
+		{"yolo_opted_in", contractor.ApprovalYOLO, true, 0},
+		{"yolo_not_active", contractor.ApprovalYOLO, false, 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Setenv("FEDLITE_REQUEST_CHILD", "1")
+			dir := t.TempDir()
+			paths := config.NewPaths(dir)
+			ks := config.NewKeystore(paths, false)
+			profile := contractor.Profile{Name: "test", Executable: exe, Format: "protocol", ApprovalMode: test.mode,
+				Arguments: []string{"-test.run=^TestContractorRequestChild$"}}
+			owner := tools.TerminalOwner{Team: paths.TeamDir(), Conversation: test.name, Agent: "Rita"}
+			defer CloseContractors(owner.Team, owner.Conversation, true)
+			hooks := &contractorRequestHooks{}
+			raw := runContractor(t.Context(), profile, owner, dir, ks, hooks, map[string]any{"action": "start", "prompt": "test"},
+				func(context.Context) bool { return true }, nil, func() bool { return test.live })
+			var result contractor.Snapshot
+			if err := json.Unmarshal([]byte(raw), &result); err != nil || result.State != "completed" || hooks.inputs != 1 || hooks.approvals != test.approvals {
+				t.Fatalf("approvals=%d inputs=%d result=%s error=%v", hooks.approvals, hooks.inputs, raw, err)
 			}
 		})
 	}
-	original := contractor.Snapshot{ID: "contractor-1", State: "completed", Output: raw}
-	got := contractorModelResult("contractor_codex", encodeContractorResult(original))
-	var preview contractor.Snapshot
-	if err := json.Unmarshal([]byte(got), &preview); err != nil || preview.Output != excerptOutputLines(raw, 2) {
-		t.Fatal("contractor did not honor the shared line setting")
+}
+
+func TestContractorRequestChild(t *testing.T) {
+	if os.Getenv("FEDLITE_REQUEST_CHILD") != "1" {
+		return
 	}
+	decoder := json.NewDecoder(os.Stdin)
+	var task map[string]any
+	if decoder.Decode(&task) != nil {
+		os.Exit(1)
+	}
+	fmt.Println(`{"type":"request","id":"input","kind":"input","prompt":"Question?","user_only":true}`)
+	var input struct{ Input string }
+	if decoder.Decode(&input) != nil || input.Input != "human answer" {
+		os.Exit(1)
+	}
+	fmt.Println(`{"type":"request","id":"approve","kind":"approval","prompt":"Permission?"}`)
+	var approval struct{ Approve bool }
+	if decoder.Decode(&approval) != nil || !approval.Approve {
+		os.Exit(1)
+	}
+	fmt.Println(`{"type":"result","text":"done"}`)
+	os.Exit(0)
 }

@@ -25,6 +25,12 @@ func CloseContractors(team, chat string, includeBackground bool) {
 	})
 }
 
+func StopContractors(team, chat string, includeBackground bool) {
+	contractorJobs.Stop(func(owner contractor.Owner, background bool) bool {
+		return owner.Team == team && owner.Chat == chat && (includeBackground || !background)
+	})
+}
+
 func CloseContractorWorker(owner tools.TerminalOwner) {
 	contractorJobs.Close(func(current contractor.Owner, background bool) bool {
 		return current == contractorOwner(owner) && !background
@@ -32,9 +38,13 @@ func CloseContractorWorker(owner tools.TerminalOwner) {
 }
 
 func contractorDefinition(name string, fixed bool) llm.ToolDefinition {
-	def := scheduleToolDefinition(name, i18n.T("contractor_tool_desc", "Start a named contractor with start or background. Use its job ID to wait, check status, send input, defer a request to the user with ask_user, or stop. A wait may return while the contractor is still running. Use output with a job ID and from=head or tail to read more. Continue in the same direction using page.next_offset."), "action")
+	def := scheduleToolDefinition(name, i18n.T("contractor_tool_desc", "Start a named contractor with start or background. Its job ID belongs to this chat. Use wait or resume without a prompt to rejoin a live job, status to inspect it, and output to retrieve more text. If can_resume is true, resume with a prompt starts a follow-up in the same harness session. If can_interject is true, interject sends guidance to an active turn. Minimize interjections and use them when the user explicitly asks to change the running work. Use ask_user with the pending request ID for approvals, secrets, and questions that require the user. Use input only for ordinary input the agent is allowed to answer."), "action")
 	props := def.Function.Parameters["properties"].(map[string]any)
-	props["action"] = map[string]any{"type": "string", "enum": []string{"start", "background", "wait", "status", "input", "ask_user", "stop", "output"}}
+	actions := []string{"start", "background", "wait", "resume", "status", "input", "ask_user", "stop", "output"}
+	if !fixed {
+		actions = append(actions, "interject")
+	}
+	props["action"] = map[string]any{"type": "string", "enum": actions}
 	for _, name := range []string{"job_id", "request_id", "input"} {
 		props[name] = map[string]string{"type": "string"}
 	}
@@ -57,7 +67,8 @@ func contractorArg(args map[string]any, name string) string {
 
 func contractorMutates(args map[string]any) bool {
 	action := contractorArg(args, "action")
-	return action != "wait" && action != "status" && action != "ask_user" && action != "output"
+	return action != "wait" && action != "status" && action != "ask_user" && action != "output" &&
+		(action != "resume" || contractorArg(args, "prompt") != "")
 }
 
 func validateContractorArgs(args map[string]any) string {
@@ -72,7 +83,7 @@ func validateContractorArgs(args map[string]any) string {
 		if strings.TrimSpace(contractorArg(args, "prompt")) == "" {
 			return invalidContractorArgs()
 		}
-	case "wait", "status", "input", "ask_user", "stop", "output":
+	case "wait", "resume", "interject", "status", "input", "ask_user", "stop", "output":
 		allowed["job_id"] = true
 		if contractorArg(args, "job_id") == "" {
 			return invalidContractorArgs()
@@ -96,8 +107,18 @@ func validateContractorArgs(args map[string]any) string {
 				return invalidContractorArgs()
 			}
 		}
-		if action == "wait" {
+		if action == "wait" || action == "resume" || action == "interject" {
 			allowed["timeout_seconds"] = true
+		}
+		if action == "resume" || action == "interject" {
+			allowed["prompt"] = true
+			if value, present := args["prompt"]; present {
+				if text, ok := value.(string); !ok || strings.TrimSpace(text) == "" {
+					return invalidContractorArgs()
+				}
+			} else if action == "interject" {
+				return invalidContractorArgs()
+			}
 		}
 	default:
 		return invalidContractorArgs()
@@ -123,7 +144,7 @@ func invalidContractorArgs() string {
 }
 
 func runContractor(ctx context.Context, profile contractor.Profile, owner tools.TerminalOwner, workspace string, ks *config.Keystore, hooks Hooks,
-	args map[string]any, permit func(context.Context) bool, callback func(string, contractor.Event)) string {
+	args map[string]any, permit func(context.Context) bool, callback func(string, contractor.Event), liveYOLO func() bool) string {
 	deny := func() string {
 		return i18n.T("contractor_denied", "Contractor permission changed or the action was cancelled.")
 	}
@@ -173,6 +194,23 @@ func runContractor(ctx context.Context, profile contractor.Profile, owner tools.
 			return i18n.T("contractor_job_missing", "No contractor job with that ID is available in this conversation.")
 		}
 		switch action {
+		case "resume":
+			if prompt := contractorArg(args, "prompt"); prompt != "" {
+				var notify func(contractor.Event)
+				if callback != nil {
+					notify = func(event contractor.Event) { callback(profile.ToolName(), event) }
+				}
+				var err error
+				j, err = contractorJobs.Resume(ctx, j, prompt, notify)
+				if err != nil {
+					return fail(err)
+				}
+			}
+		case "interject":
+			if err := j.Interject(ctx, contractorArg(args, "prompt")); err != nil {
+				return fail(err)
+			}
+			return contractorResult(ks, owner.Team, j.Snapshot())
 		case "stop":
 			j.Stop()
 		case "status":
@@ -187,53 +225,78 @@ func runContractor(ctx context.Context, profile contractor.Profile, owner tools.
 			if request == nil || request.ID != contractorArg(args, "request_id") {
 				return i18n.T("contractor_request_missing", "This contractor request is no longer pending.")
 			}
-			input, approve := contractorArg(args, "input"), false
-			if action == "ask_user" {
-				if hooks == nil {
-					j.Stop()
-					return i18n.T("contractor_no_approval_ui", "The contractor requested approval or input and no user interface was available.")
+			if action == "input" && !request.NeedsUserDecision() {
+				if err := j.Reply(request.ID, contractorArg(args, "input"), false, false); err != nil {
+					return fail(err)
 				}
-				prompt := ks.RedactManagedText(owner.Team, cleanContractorText(request.Prompt))
-				uiCtx, stop := context.WithCancel(ctx)
-				defer stop()
-				go func() {
-					select {
-					case <-j.Done():
-						stop()
-					case <-uiCtx.Done():
-					}
-				}()
-				if request.Kind == "approval" {
-					approve, _ = hooks.ConfirmToolExecution(uiCtx, owner.Agent, profile.ToolName(), map[string]any{"job_id": j.ID, "request": prompt, "approval_view": profile.EffectiveApprovalView()})
-				} else {
-					var decision string
-					decision, input = hooks.RequestTerminalInput(uiCtx, owner.Agent, profile.Name, j.ID, prompt, request.Secret)
-					if decision == "abort" {
-						j.Stop()
-						return deny()
-					}
-					if decision != "send" {
-						return contractorResult(ks, owner.Team, j.Snapshot())
-					}
-				}
-				if uiCtx.Err() != nil {
+			} else {
+				if !handleContractorRequest(ctx, j, profile, owner, ks, hooks, request, permit, liveYOLO) {
 					return contractorResult(ks, owner.Team, j.Snapshot())
 				}
 			}
-			if !permit(ctx) {
-				return deny()
-			}
-			if err := j.Reply(request.ID, input, approve, action == "ask_user"); err != nil {
-				return fail(err)
-			}
 		}
 	}
-	result := j.Wait(ctx, wait)
-	if (action == "start" || action == "wait") && result.Request != nil && result.Request.NeedsUserDecision() && profile.EffectiveApprovalMode() == contractor.ApprovalAsk && hooks != nil && permit(ctx) {
-		args := map[string]any{"action": "ask_user", "job_id": j.ID, "request_id": result.Request.ID}
-		return runContractor(ctx, profile, owner, workspace, ks, hooks, args, permit, callback)
+	approvalMode := profile.EffectiveApprovalMode()
+	for {
+		result := j.Wait(ctx, wait)
+		if result.Request == nil || action == "stop" || (approvalMode != contractor.ApprovalAsk && approvalMode != contractor.ApprovalYOLO) {
+			return contractorResult(ks, owner.Team, result)
+		}
+		if !handleContractorRequest(ctx, j, profile, owner, ks, hooks, result.Request, permit, liveYOLO) {
+			return contractorResult(ks, owner.Team, j.Snapshot())
+		}
 	}
-	return contractorResult(ks, owner.Team, result)
+}
+
+func handleContractorRequest(ctx context.Context, j *contractor.Job, profile contractor.Profile, owner tools.TerminalOwner,
+	ks *config.Keystore, hooks Hooks, request *contractor.Request, permit func(context.Context) bool, liveYOLO func() bool) bool {
+	if !permit(ctx) {
+		return false
+	}
+	release, ok := j.ClaimRequest(request.ID)
+	if !ok {
+		return false
+	}
+	defer release()
+
+	if request.Kind == "approval" && !request.Secret && !request.UserOnly &&
+		profile.EffectiveApprovalMode() == contractor.ApprovalYOLO && liveYOLO != nil && liveYOLO() {
+		if err := j.Reply(request.ID, "", true, true); err != nil {
+			return false
+		}
+		if hooks != nil {
+			hooks.OnLog(owner.Agent, i18n.Tf("contractor_yolo_approved", "Approved contractor request %s in YOLO mode.", request.ID))
+		}
+		return true
+	}
+	if hooks == nil {
+		return false
+	}
+	prompt := ks.RedactManagedText(owner.Team, cleanContractorText(request.Prompt))
+	uiCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	go func() {
+		select {
+		case <-j.Done():
+			stop()
+		case <-uiCtx.Done():
+		}
+	}()
+	input, approve := "", false
+	if request.Kind == "approval" {
+		approve, _ = hooks.ConfirmToolExecution(uiCtx, owner.Agent, profile.ToolName(),
+			map[string]any{"job_id": j.ID, "request": prompt, "approval_view": profile.EffectiveApprovalView()})
+	} else {
+		decision, text := hooks.RequestTerminalInput(uiCtx, owner.Agent, profile.Name, j.ID, prompt, request.Secret)
+		if decision == "abort" && uiCtx.Err() == nil {
+			j.Stop()
+		}
+		if decision != "send" {
+			return false
+		}
+		input = text
+	}
+	return uiCtx.Err() == nil && permit(ctx) && j.Reply(request.ID, input, approve, true) == nil
 }
 
 func authorizedContractorResult(ks *config.Keystore, team string, result contractor.Snapshot) contractor.Snapshot {
@@ -358,6 +421,6 @@ func (r *Runner) registerScheduledContractor(register func(llm.ToolDefinition, s
 		if reason := validateContractorArgs(args); reason != "" {
 			return reason, nil
 		}
-		return runContractor(ctx, profile, owner, r.paths.WorkspaceDir(), r.keystore, r.hooks, args, permit, r.terminalRuntime.ContractorNotify), nil
+		return runContractor(ctx, profile, owner, r.paths.WorkspaceDir(), r.keystore, r.hooks, args, permit, r.terminalRuntime.ContractorNotify, nil), nil
 	})
 }

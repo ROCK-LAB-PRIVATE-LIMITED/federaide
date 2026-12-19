@@ -68,6 +68,103 @@ func TestContractorProcess(t *testing.T) {
 		os.Exit(23)
 	case "hang":
 		time.Sleep(10 * time.Second)
+	case "claude-cli":
+		if recv()["request"].(map[string]any)["subtype"] != "initialize" || !slices.Contains(os.Args, "--permission-prompt-tool") {
+			os.Exit(31)
+		}
+		reply(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": "fedlite-setup"}})
+		if recv()["type"] != "user" {
+			os.Exit(32)
+		}
+		reply(map[string]any{"type": "system", "subtype": "init", "session_id": "claude-session"})
+		if !slices.Contains(os.Args, "--resume=claude-session") {
+			reply(map[string]any{"type": "control_request", "request_id": "tool-1", "request": map[string]any{
+				"subtype": "can_use_tool", "tool_name": "Write", "input": map[string]any{"file_path": "report.md"},
+			}})
+			response := recv()["response"].(map[string]any)
+			if response["request_id"] != "tool-1" || response["response"].(map[string]any)["behavior"] != "allow" {
+				os.Exit(33)
+			}
+		}
+		reply(map[string]any{"type": "result", "subtype": "success", "result": "Claude completed", "session_id": "claude-session"})
+	case "hermes-acp":
+		if recv()["method"] != "initialize" {
+			os.Exit(34)
+		}
+		reply(map[string]any{"jsonrpc": "2.0", "id": 1, "result": map[string]any{
+			"protocolVersion": 1, "agentCapabilities": map[string]any{"loadSession": true},
+		}})
+		setup := recv()
+		switch setup["method"] {
+		case "session/new":
+			reply(map[string]any{"jsonrpc": "2.0", "id": 2, "result": map[string]any{"sessionId": "hermes-session"}})
+		case "session/load":
+			if setup["params"].(map[string]any)["sessionId"] != "hermes-session" {
+				os.Exit(35)
+			}
+			reply(map[string]any{"jsonrpc": "2.0", "id": 2, "result": map[string]any{}})
+		default:
+			os.Exit(36)
+		}
+		if recv()["method"] != "session/prompt" {
+			os.Exit(37)
+		}
+		if setup["method"] == "session/new" {
+			reply(map[string]any{"jsonrpc": "2.0", "id": "permit", "method": "session/request_permission", "params": map[string]any{
+				"sessionId": "hermes-session", "toolCall": map[string]any{"title": "Write report"},
+				"options": []map[string]any{{"kind": "allow_always", "optionId": "permanent"}, {"kind": "allow_once", "optionId": "once"}},
+			}})
+			if recv()["result"].(map[string]any)["outcome"].(map[string]any)["optionId"] != "once" {
+				os.Exit(38)
+			}
+		}
+		reply(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{
+			"sessionId": "hermes-session", "update": map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{
+				"type": "text", "text": "Hermes completed",
+			}},
+		}})
+		reply(map[string]any{"jsonrpc": "2.0", "id": 3, "result": map[string]any{"stopReason": "end_turn"}})
+	case "json-approval":
+		if !scan.Scan() || scan.Text() != "task" {
+			os.Exit(39)
+		}
+		reply(map[string]any{"type": "request", "kind": "approval", "id": "custom", "prompt": "Write report"})
+		if !scan.Scan() || scan.Text() != "y" {
+			os.Exit(40)
+		}
+		reply(map[string]any{"result": "custom completed"})
+	case "codex-steer":
+		if recv()["method"] != "initialize" {
+			os.Exit(41)
+		}
+		reply(map[string]any{"id": 1, "result": map[string]any{}})
+		if recv()["method"] != "initialized" {
+			os.Exit(42)
+		}
+		thread := recv()
+		if thread["method"] == "thread/start" {
+			if thread["params"].(map[string]any)["ephemeral"] != false {
+				os.Exit(43)
+			}
+		} else if thread["method"] != "thread/resume" || thread["params"].(map[string]any)["threadId"] != "thread" {
+			os.Exit(44)
+		}
+		reply(map[string]any{"id": 2, "result": map[string]any{"thread": map[string]any{"id": "thread"}}})
+		if recv()["method"] != "turn/start" {
+			os.Exit(45)
+		}
+		reply(map[string]any{"id": 3, "result": map[string]any{"turn": map[string]any{"id": "turn"}}})
+		if thread["method"] == "thread/start" {
+			steer := recv()
+			params := steer["params"].(map[string]any)
+			if steer["method"] != "turn/steer" || params["expectedTurnId"] != "turn" ||
+				params["input"].([]any)[0].(map[string]any)["text"] != "Focus on the test" {
+				os.Exit(46)
+			}
+			reply(map[string]any{"id": steer["id"], "result": map[string]any{"turnId": "turn"}})
+		}
+		reply(map[string]any{"method": "turn/completed", "params": map[string]any{"threadId": "thread",
+			"turn": map[string]any{"id": "turn", "status": "completed"}}})
 	case "codex", "codex-write":
 		if recv()["method"] != "initialize" {
 			os.Exit(9)
@@ -343,5 +440,110 @@ func TestStopApprovalPolicyNeverSendsApproval(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(folder, "research.md")); !os.IsNotExist(err) {
 		t.Fatal("contractor wrote a file under the stop policy")
+	}
+}
+
+func TestNativeContractorStreamApprovalAndResume(t *testing.T) {
+	for _, fixture := range []struct{ helper, format, output string }{
+		{"claude-cli", "claude-cli", "Claude completed"},
+		{"hermes-acp", "acp", "Hermes completed"},
+	} {
+		t.Run(fixture.format, func(t *testing.T) {
+			var manager Manager
+			profile := helperProfile(t, fixture.helper, fixture.format)
+			owner := Owner{Team: "team", Chat: "chat", Agent: "agent"}
+			job, err := manager.Start(t.Context(), profile, owner, t.TempDir(), "task", false, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer job.Stop()
+			result := job.Wait(t.Context(), 3*time.Second)
+			if result.State != "waiting" || result.Request == nil || result.Request.Kind != "approval" {
+				t.Fatalf("approval not surfaced: %+v", result)
+			}
+			release, ok := job.ClaimRequest(result.Request.ID)
+			if !ok {
+				t.Fatal("could not claim approval")
+			}
+			if _, ok := job.ClaimRequest(result.Request.ID); ok {
+				t.Fatal("duplicate claim")
+			}
+			if err := job.Reply(result.Request.ID, "", true, false); err == nil {
+				t.Fatal("model answered a protected request")
+			}
+			if err := job.Reply(result.Request.ID, "", true, true); err != nil {
+				t.Fatal(err)
+			}
+			release()
+			result = job.Wait(t.Context(), 3*time.Second)
+			if result.State != "completed" || result.Output != fixture.output || !result.CanResume {
+				t.Fatalf("wrong completion: %+v", result)
+			}
+			foreign := owner
+			foreign.Chat = "another-chat"
+			if manager.Find(job.ID, foreign, profile) != nil {
+				t.Fatal("native session escaped its chat")
+			}
+			followup, err := manager.Resume(t.Context(), job, "continue", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer followup.Stop()
+			if result := followup.Wait(t.Context(), 3*time.Second); result.State != "completed" {
+				t.Fatalf("wrong resume result: %+v", result)
+			}
+			if _, err := manager.Resume(t.Context(), job, "duplicate", nil); err == nil {
+				t.Fatal("stale job forked the native session")
+			}
+		})
+	}
+}
+
+func TestCodexInterjectsAndResumesInTheOriginalChat(t *testing.T) {
+	var manager Manager
+	profile := helperProfile(t, "codex-steer", "codex-app-server")
+	job, err := manager.Start(t.Context(), profile, Owner{Chat: "chat"}, t.TempDir(), "task", false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer job.Stop()
+	deadline := time.Now().Add(3 * time.Second)
+	for !job.Snapshot().CanInterject && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if err := job.Interject(t.Context(), "Focus on the test"); err != nil {
+		t.Fatal(err)
+	}
+	if result := job.Wait(t.Context(), 3*time.Second); result.State != "completed" || !result.CanResume {
+		t.Fatalf("wrong completion: %+v", result)
+	}
+	followup, err := manager.Resume(t.Context(), job, "continue", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer followup.Stop()
+	if result := followup.Wait(t.Context(), 3*time.Second); result.State != "completed" {
+		t.Fatalf("wrong resume result: %+v", result)
+	}
+}
+
+func TestCustomJSONApprovalWritesTheConfiguredLine(t *testing.T) {
+	var manager Manager
+	profile := helperProfile(t, "json-approval", "json")
+	profile.ApprovalReply, profile.DenialReply = "y", "n"
+	job, err := manager.Start(t.Context(), profile, Owner{Chat: "chat"}, t.TempDir(), "task", false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer job.Stop()
+	result := job.Wait(t.Context(), 3*time.Second)
+	if result.Request == nil || result.Request.Kind != "approval" {
+		t.Fatalf("wrong request: %+v", result)
+	}
+	if err := job.Reply(result.Request.ID, "", true, true); err != nil {
+		t.Fatal(err)
+	}
+	if result := job.Wait(t.Context(), 3*time.Second); result.State != "completed" || !strings.Contains(result.Output, "custom completed") {
+		t.Fatalf("wrong result: %+v", result)
 	}
 }

@@ -431,18 +431,6 @@ func readAudio(path string, limit int64) ([]byte, error) {
 	return data, err
 }
 
-func (c *Client) Upload(ctx context.Context, name, path string) error {
-	data, err := readAudio(path, 2<<20)
-	if err != nil {
-		return err
-	}
-	resp, err := c.request(ctx, http.MethodPut, "/v1/voices/"+url.PathEscape(name), "audio/wav", bytes.NewReader(data))
-	if err == nil {
-		resp.Body.Close()
-	}
-	return err
-}
-
 func (c *Client) Transcribe(ctx context.Context, model, language, path string) (string, error) {
 	data, err := readAudio(path, audioLimit)
 	if err != nil {

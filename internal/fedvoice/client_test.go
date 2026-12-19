@@ -1,7 +1,6 @@
 package fedvoice
 
 import (
-	"bytes"
 	"context"
 	"encoding/pem"
 	"errors"
@@ -24,11 +23,6 @@ func TestAuthenticatedTLSVoiceGateway(t *testing.T) {
 		switch r.URL.Path {
 		case "/v1/capabilities":
 			_, _ = io.WriteString(w, `{"speech":{"stream":true},"voices":["Rita","shared/Gordon"]}`)
-		case "/v1/voices/Rita":
-			body, err := io.ReadAll(r.Body)
-			if err != nil || r.Method != http.MethodPut || !bytes.Equal(body, []byte("WAV fixture")) {
-				t.Errorf("invalid reference upload: %v", err)
-			}
 		case "/v1/audio/transcriptions":
 			if err := r.ParseMultipartForm(1 << 20); err != nil {
 				t.Error(err)
@@ -70,9 +64,6 @@ func TestAuthenticatedTLSVoiceGateway(t *testing.T) {
 	caps, err := client.Capabilities(t.Context())
 	if err != nil || !caps.Speech.Stream || len(caps.Voices) != 2 {
 		t.Fatalf("invalid server capabilities: %+v, %v", caps, err)
-	}
-	if err := client.Upload(t.Context(), "Rita", recording); err != nil {
-		t.Fatal(err)
 	}
 	text, err := client.Transcribe(t.Context(), "small", "auto", recording)
 	if err != nil || text != "Ready to speak." {

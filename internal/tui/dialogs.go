@@ -220,6 +220,15 @@ func contractorApprovalDetails(req confirmReqMsg) string {
 		if prompt, _ := req.args["prompt"].(string); prompt != "" {
 			lines = append(lines, uiText("contractor_launch_task")+" · "+prompt)
 		}
+	case "resume", "interject":
+		label := "contractor_approval_resume_job"
+		if action == "interject" {
+			label = "contractor_approval_interject_job"
+		}
+		lines = append(lines, fmt.Sprintf(uiText(label), req.args["job_id"]))
+		if prompt, _ := req.args["prompt"].(string); prompt != "" {
+			lines = append(lines, prompt)
+		}
 	case "input", "stop":
 		label := "contractor_approval_send_input"
 		if action == "stop" {

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/bubbles/textinput"
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/contractor"
 	"github.com/rock-lab/fedlite/internal/orchestrator"
@@ -22,10 +23,10 @@ func TestContractorSetupProbeProcess(t *testing.T) {
 	switch os.Args[marker+1] {
 	case "pass":
 		task, err := io.ReadAll(os.Stdin)
-		if err != nil || !strings.Contains(string(task), contractorProbeToken) {
+		if err != nil || !strings.Contains(string(task), "FEDLITE_CONTRACTOR_OK") {
 			os.Exit(2)
 		}
-		_, _ = fmt.Fprintln(os.Stdout, contractorProbeToken)
+		_, _ = fmt.Fprintln(os.Stdout, "FEDLITE_CONTRACTOR_OK")
 	case "wrong":
 		_, _ = fmt.Fprintln(os.Stdout, "unexpected output")
 	case "approval":
@@ -100,5 +101,35 @@ func TestContractorEditorSavesOnlyAfterSuccessfulProbe(t *testing.T) {
 	}
 	if saved, _ := config.Contractor(profile.ToolName()); saved.Arguments[2] != "pass" {
 		t.Fatal("failed edit replaced saved arguments")
+	}
+}
+
+func TestContractorListDeletesOnlyAfterConfirmation(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	settings := config.LoadGlobalSettings()
+	settings.Contractors = []contractor.Profile{
+		{Name: "invalid", Format: "unsupported"},
+		{Name: "other", Executable: "codex", Format: "codex-app-server"},
+	}
+	if err := config.SaveGlobalSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	panel := &contractorPanel{profiles: config.ConfiguredContractors(), listCursor: 1}
+	model := &Model{contractorPanel: panel, overlay: overlayContractors}
+	model.contractorKey(tea.KeyMsg{Type: tea.KeyCtrlD})
+	if panel.deleteProfile == nil || panel.deleteProfile.Name != "invalid" {
+		t.Fatal("saved invalid profile was missing from the delete flow")
+	}
+	model.contractorKey(tea.KeyMsg{Type: tea.KeyEnter})
+	if panel.deleteProfile != nil || len(config.ConfiguredContractors()) != 2 {
+		t.Fatal("the default confirmation choice did not cancel")
+	}
+	model.contractorKey(tea.KeyMsg{Type: tea.KeyDelete})
+	model.contractorKey(tea.KeyMsg{Type: tea.KeyDown})
+	model.contractorKey(tea.KeyMsg{Type: tea.KeyEnter})
+	if got := config.ConfiguredContractors(); len(got) != 1 || got[0].Name != "other" || len(panel.profiles) != 1 {
+		t.Fatalf("list did not refresh after deleting just the selected profile: %+v", got)
 	}
 }

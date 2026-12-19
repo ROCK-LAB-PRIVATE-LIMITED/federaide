@@ -32,7 +32,7 @@ type Request struct {
 	Secret   bool   `json:"secret,omitempty"`
 }
 
-func (r Request) NeedsUserDecision() bool { return r.Kind == "approval" || r.UserOnly }
+func (r Request) NeedsUserDecision() bool { return r.Kind == "approval" || r.UserOnly || r.Secret }
 
 type OutputPage struct {
 	Direction  string `json:"direction"`
@@ -42,12 +42,14 @@ type OutputPage struct {
 }
 
 type Snapshot struct {
-	Page       *OutputPage `json:"page,omitempty"`
-	ID         string      `json:"job_id"`
-	State      string      `json:"state"`
-	Output     string      `json:"output,omitempty"`
-	Diagnostic string      `json:"diagnostic,omitempty"`
-	Request    *Request    `json:"request,omitempty"`
+	Page         *OutputPage `json:"page,omitempty"`
+	ID           string      `json:"job_id"`
+	State        string      `json:"state"`
+	Output       string      `json:"output,omitempty"`
+	Diagnostic   string      `json:"diagnostic,omitempty"`
+	CanResume    bool        `json:"can_resume,omitempty"`
+	CanInterject bool        `json:"can_interject,omitempty"`
+	Request      *Request    `json:"request,omitempty"`
 }
 
 type Event struct {
@@ -56,27 +58,32 @@ type Event struct {
 }
 
 type Job struct {
-	secrets            []string
-	ID                 string
-	owner              Owner
-	profile            Profile
-	folder             string
-	background         bool
-	cancel             context.CancelFunc
-	done               chan struct{}
-	signals            chan struct{}
-	mu                 sync.Mutex
-	state              string
-	output, diagnostic bytes.Buffer
-	request            *Request
-	seenRequests       map[string]bool
-	answer             chan reply
+	secrets             []string
+	ID                  string
+	owner               Owner
+	profile             Profile
+	folder              string
+	background          bool
+	cancel              context.CancelFunc
+	done                chan struct{}
+	signals             chan struct{}
+	mu                  sync.Mutex
+	state               string
+	output, diagnostic  bytes.Buffer
+	request             *Request
+	seenRequests        map[string]bool
+	answer              chan reply
+	claimedRequest      string
+	sessionID, resumeID string
+	resumed             bool
+	interject           func(context.Context, string) error
 }
 type reply struct {
-	ID      string `json:"id"`
-	Type    string `json:"type"`
-	Input   string `json:"input,omitempty"`
-	Approve bool   `json:"approve"`
+	ID       string `json:"id"`
+	Type     string `json:"type"`
+	Input    string `json:"input,omitempty"`
+	Approve  bool   `json:"approve"`
+	approval bool
 }
 
 type Manager struct {
@@ -86,6 +93,10 @@ type Manager struct {
 }
 
 func (m *Manager) Start(ctx context.Context, p Profile, owner Owner, folder, prompt string, background bool, notify func(Event)) (*Job, error) {
+	return m.start(ctx, p, owner, folder, prompt, "", background, notify)
+}
+
+func (m *Manager) start(ctx context.Context, p Profile, owner Owner, folder, prompt, resumeID string, background bool, notify func(Event)) (*Job, error) {
 	if err := p.Validate(); err != nil {
 		return nil, err
 	}
@@ -101,7 +112,7 @@ func (m *Manager) Start(ctx context.Context, p Profile, owner Owner, folder, pro
 	}
 	run, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Duration(lifetime)*time.Second)
 	j := &Job{ID: "contractor-" + strconv.FormatUint(m.next.Add(1), 10), owner: owner, profile: p, folder: folder,
-		background: background, cancel: cancel, done: make(chan struct{}), signals: make(chan struct{}, 1), state: "running",
+		background: background, resumeID: resumeID, cancel: cancel, done: make(chan struct{}), signals: make(chan struct{}, 1), state: "running",
 		answer: make(chan reply, 1), seenRequests: make(map[string]bool)}
 	if err := m.launch(ctx, run, j, prompt, notify); err != nil {
 		cancel()
@@ -123,8 +134,20 @@ func (m *Manager) launch(startContext, ctx context.Context, j *Job, prompt strin
 	if p.Format == "claude-sdk" {
 		args = append([]string{"--input-type=module", "-e", claudeSDKBridge, "--"}, args...)
 	}
-	if (p.Format == "protocol" || p.Format == "claude-sdk" || p.Format == "codex-app-server") && inArg {
+	customJSON := p.Format == "json" && p.ApprovalReply != ""
+	protocol := p.Format == "protocol" || p.Format == "claude-sdk"
+	server := p.Format == "codex-app-server" || p.Format == "claude-cli" || p.Format == "acp"
+	if (protocol || server) && inArg {
 		return errors.New(i18n.T("contractor_error_protocol_profiles_send_the_task_over_stdin", "protocol profiles send the task over stdin"))
+	}
+	if p.Format == "claude-cli" {
+		args = append(args, "--print", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json",
+			"--permission-prompt-tool", "stdio", "--include-partial-messages")
+		if j.resumeID != "" {
+			args = append(args, "--resume="+j.resumeID)
+		} else if !j.resumableChat() {
+			args = append(args, "--no-session-persistence")
+		}
 	}
 	cmd := exec.CommandContext(ctx, p.Executable, args...)
 	cmd.Dir = j.folder
@@ -136,7 +159,7 @@ func (m *Manager) launch(startContext, ctx context.Context, j *Job, prompt strin
 	}
 	cmd.Stderr = writerFunc(func(p []byte) (int, error) { j.mu.Lock(); defer j.mu.Unlock(); return j.diagnostic.Write(p) })
 	var stdin io.WriteCloser
-	if p.Format == "protocol" || p.Format == "claude-sdk" || p.Format == "codex-app-server" {
+	if protocol || server || customJSON {
 		stdin, err = cmd.StdinPipe()
 		if err != nil {
 			_ = stdout.Close()
@@ -182,18 +205,24 @@ func (m *Manager) launch(startContext, ctx context.Context, j *Job, prompt strin
 	if notify != nil {
 		notify(Event{j.ID, "started"})
 	}
-	if p.Format == "protocol" || p.Format == "claude-sdk" {
-		go j.send(ctx, stdin, prompt)
+	if protocol || customJSON {
+		go j.send(ctx, stdin, prompt, customJSON, inArg)
 	}
 	go func() {
 		defer j.cancel()
 		var readErr error
-		server := p.Format == "codex-app-server"
-		if server {
+		switch p.Format {
+		case "codex-app-server":
 			readErr = j.codexServer(ctx, stdin, stdout, prompt, notify)
-			_ = stdin.Close()
-		} else {
+		case "claude-cli":
+			readErr = j.claudeCLI(ctx, stdin, stdout, prompt, notify)
+		case "acp":
+			readErr = j.acp(ctx, stdin, stdout, prompt, notify)
+		default:
 			readErr = j.read(stdout, notify)
+		}
+		if server {
+			_ = stdin.Close()
 		}
 		if readErr != nil || server {
 			_ = cmd.Cancel()
@@ -244,10 +273,17 @@ type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 
-func (j *Job) send(ctx context.Context, w io.WriteCloser, prompt string) {
+func (j *Job) send(ctx context.Context, w io.WriteCloser, prompt string, customJSON, inArg bool) {
 	defer w.Close()
 	enc := json.NewEncoder(w)
-	if enc.Encode(map[string]string{"type": "task", "prompt": prompt}) != nil {
+	var err error
+	switch {
+	case customJSON && !inArg:
+		_, err = fmt.Fprintln(w, prompt)
+	case !customJSON:
+		err = enc.Encode(map[string]string{"type": "task", "prompt": prompt})
+	}
+	if err != nil {
 		j.cancel()
 		return
 	}
@@ -258,7 +294,16 @@ func (j *Job) send(ctx context.Context, w io.WriteCloser, prompt string) {
 		case <-j.done:
 			return
 		case r := <-j.answer:
-			if enc.Encode(r) != nil {
+			if r.approval && j.profile.ApprovalReply != "" {
+				line := j.profile.DenialReply
+				if r.Approve {
+					line = j.profile.ApprovalReply
+				}
+				_, err = fmt.Fprintln(w, line)
+			} else {
+				err = enc.Encode(r)
+			}
+			if err != nil {
 				j.cancel()
 				return
 			}
@@ -275,7 +320,7 @@ func (j *Job) read(r io.Reader, notify func(Event)) error {
 		}), r)
 		return err
 	}
-	if j.profile.Format == "json" || j.profile.Format == "claude" {
+	if j.profile.Format == "json" && j.profile.ApprovalReply == "" || j.profile.Format == "claude" {
 		data, err := io.ReadAll(r)
 		if err != nil {
 			return err
@@ -317,7 +362,7 @@ func (j *Job) accept(raw []byte, notify func(Event)) error {
 	if !json.Valid(raw) {
 		return errors.New(i18n.T("contractor_error_invalid_structured_contractor_output", "invalid structured contractor output"))
 	}
-	if j.profile.Format == "json" {
+	if j.profile.Format == "json" && j.profile.ApprovalReply == "" {
 		j.setResult(string(raw), "result")
 		return nil
 	}
@@ -370,6 +415,19 @@ func (j *Job) accept(raw []byte, notify func(Event)) error {
 			} else {
 				j.setResult(msg.Text, "result")
 			}
+		}
+	case "json":
+		switch msg.Type {
+		case "request":
+			return j.publishRequest(msg.Request, notify)
+		case "progress":
+			j.setResult(msg.Text, "running")
+		case "permission_unavailable":
+			j.setResult(msg.Text, "permission_unavailable")
+		case "error":
+			j.setResult(msg.Text, "failed")
+		default:
+			j.setResult(string(raw), "result")
 		}
 	case "protocol", "claude-sdk":
 		switch msg.Type {
@@ -464,7 +522,8 @@ func (j *Job) Snapshot() Snapshot {
 	if j.request != nil {
 		state = "waiting"
 	}
-	snapshot := Snapshot{ID: j.ID, State: state, Output: j.output.String(), Diagnostic: j.diagnostic.String(), Request: j.request}
+	snapshot := Snapshot{ID: j.ID, State: state, Output: j.output.String(), Diagnostic: j.diagnostic.String(), Request: j.request,
+		CanResume: j.canResumeLocked(), CanInterject: j.interject != nil && j.state == "running" && j.request == nil}
 	if j.request != nil {
 		req := *j.request
 		req.Prompt = j.redact(req.Prompt)
@@ -507,7 +566,7 @@ func (j *Job) Reply(id, input string, approve, fromUser bool) error {
 	if req.Secret && input != "" {
 		j.secrets = append(j.secrets, input)
 	}
-	j.answer <- reply{ID: id, Type: "reply", Input: input, Approve: approve}
+	j.answer <- reply{ID: id, Type: "reply", Input: input, Approve: approve, approval: req.Kind == "approval"}
 	j.request = nil
 	return nil
 }
@@ -523,11 +582,21 @@ func (j *Job) Stop()                 { j.cancel() }
 func (j *Job) Done() <-chan struct{} { return j.done }
 
 func (m *Manager) Close(match func(Owner, bool) bool) {
+	m.stopMatching(match, true)
+}
+
+func (m *Manager) Stop(match func(Owner, bool) bool) {
+	m.stopMatching(match, false)
+}
+
+func (m *Manager) stopMatching(match func(Owner, bool) bool, forget bool) {
 	m.mu.Lock()
 	var closing []*Job
 	for id, j := range m.jobs {
 		if match(j.owner, j.background) {
-			delete(m.jobs, id)
+			if forget {
+				delete(m.jobs, id)
+			}
 			closing = append(closing, j)
 			j.Stop()
 		}

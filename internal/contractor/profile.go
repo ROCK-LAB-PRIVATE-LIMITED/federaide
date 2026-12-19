@@ -18,6 +18,8 @@ const Prefix = "contractor_"
 var validName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
 
 type Profile struct {
+	ApprovalReply      string   `json:"approval_reply,omitempty"`
+	DenialReply        string   `json:"denial_reply,omitempty"`
 	ApprovalMode       string   `json:"approval_mode,omitempty"`
 	ApprovalView       string   `json:"approval_view,omitempty"`
 	PermissionExitCode int      `json:"permission_exit_code,omitempty"`
@@ -35,6 +37,7 @@ const (
 	ApprovalAsk     = "ask"
 	ApprovalDefer   = "defer"
 	ApprovalStop    = "stop"
+	ApprovalYOLO    = "yolo"
 	ApprovalCompact = "compact"
 	ApprovalFull    = "full"
 )
@@ -58,14 +61,21 @@ func (p Profile) Validate() error {
 		return errors.New(i18n.T("contractor_error_expected_a_lowercase_name_and_an_executable", "expected a lowercase name and an executable"))
 	}
 	switch p.Format {
-	case "text", "json", "codex", "claude", "protocol", "codex-app-server", "claude-sdk", "hermes":
+	case "text", "json", "codex", "claude", "protocol", "codex-app-server", "claude-sdk", "hermes", "claude-cli", "acp":
 	default:
-		return errors.New(i18n.T("contractor_error_expected_text_json_codex_claude_codex_app_server_claude_sdk_or_protocol_format", "expected text, json, codex, claude, codex-app-server, claude-sdk, hermes, or protocol format"))
+		return errors.New(i18n.T("contractor_error_expected_text_json_codex_claude_codex_app_server_claude_sdk_or_protocol_format", "expected text, json, codex, claude, claude-cli, claude-sdk, codex-app-server, hermes, acp, or protocol format"))
 	}
 	switch p.EffectiveApprovalMode() {
-	case ApprovalAsk, ApprovalDefer, ApprovalStop:
+	case ApprovalAsk, ApprovalDefer, ApprovalStop, ApprovalYOLO:
 	default:
-		return errors.New(i18n.T("contractor_approval_mode_invalid", "Choose ask, defer, or stop for permission requests."))
+		return errors.New(i18n.T("contractor_approval_mode_invalid", "Choose ask, defer, stop, or yolo for permission requests."))
+	}
+	if p.ApprovalReply != "" || p.DenialReply != "" {
+		if (p.Format != "json" && p.Format != "protocol") || p.ApprovalReply == "" || p.DenialReply == "" ||
+			p.ApprovalReply == p.DenialReply || len(p.ApprovalReply) > 8192 || len(p.DenialReply) > 8192 ||
+			strings.ContainsAny(p.ApprovalReply+p.DenialReply, "\r\n\x00") {
+			return errors.New(i18n.T("contractor_custom_reply_invalid", "Set distinct single-line approval and denial replies for a JSON or custom protocol contractor."))
+		}
 	}
 	switch p.EffectiveApprovalView() {
 	case ApprovalCompact, ApprovalFull:

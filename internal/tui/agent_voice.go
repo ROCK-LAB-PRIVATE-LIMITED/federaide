@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -60,7 +58,6 @@ func agentVoiceNode() cmdNode {
 		cmdNode{Name: "list", Desc: uiText("voice_voices_description"), AutoGo: true},
 		cmdNode{Name: "stop", Desc: uiText("voice_stop_speech"), AutoGo: true},
 		cmdNode{Name: "preview", Desc: uiText("voice_preview_description"), AutoGo: true},
-		cmdNode{Name: "reference", Desc: uiText("agent_voice_reference"), NeedsArg: true},
 		cmdNode{Name: "design", Desc: uiText("agent_voice_design"), NeedsArg: true},
 		cmdNode{Name: "accept", Desc: uiText("agent_voice_accept"), AutoGo: true},
 		cmdNode{Name: "discard", Desc: uiText("agent_voice_discard"), AutoGo: true},
@@ -304,9 +301,9 @@ func (m *Model) agentVoiceAction(agent config.AgentConfig, args []string) tea.Cm
 				return agentVoiceAcceptMsg{localDraft, err}
 			})
 		}
-	case "reference", "design":
+	case "design":
 		if agent.VoiceProvider == elevenlabs.Provider {
-			return m.showToast(toastInfo, uiText("voice_elevenlabs_reference"))
+			return m.showToast(toastInfo, uiText("voice_elevenlabs_design"))
 		}
 		id, content, found := strings.Cut(value, " ")
 		if !found || !voiceID.MatchString(id) || strings.Contains(id, "/") {
@@ -315,36 +312,12 @@ func (m *Model) agentVoiceAction(agent config.AgentConfig, args []string) tea.Cm
 		draft := agentVoiceDraft{agent: agent.Name, id: id}
 		m.voiceDraftRequests++
 		draft.request = m.voiceDraftRequests
-		workspace := m.orch.Paths.WorkspaceDir()
 		return m.scopedVoiceTask(func(ctx context.Context) tea.Msg {
-			var err error
-			if operation == "reference" {
-				path := strings.Trim(strings.TrimSpace(content), "\"'")
-				if !filepath.IsAbs(path) && !strings.HasPrefix(path, "~") {
-					path = filepath.Join(workspace, path)
-				}
-				path = config.ExpandPath(path)
-				var info os.FileInfo
-				info, err = os.Stat(path)
-				if err == nil && !info.Mode().IsRegular() {
-					err = fmt.Errorf("%s", uiText("voice_reference_format"))
-				}
-				if err == nil {
-					var file *os.File
-					file, err = os.Open(path)
-					if err == nil {
-						defer file.Close()
-						draft.audio, err = fedvoice.ReadVoiceSample(file)
-					}
-				}
-			} else {
-				var client *fedvoice.Client
-				client, err = open(ctx)
-				if err == nil {
-					defer client.Close()
-					draft.sample = uiText("voice_sample")
-					draft.audio, err = client.Design(ctx, draft.sample, strings.TrimSpace(content))
-				}
+			client, err := open(ctx)
+			if err == nil {
+				defer client.Close()
+				draft.sample = uiText("voice_sample")
+				draft.audio, err = client.Design(ctx, draft.sample, strings.TrimSpace(content))
 			}
 			return agentVoiceDraftMsg{draft, err}
 		})

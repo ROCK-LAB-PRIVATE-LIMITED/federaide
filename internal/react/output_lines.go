@@ -116,19 +116,23 @@ func terminalModelOutput(tool, raw string, args map[string]any, owner tools.Term
 	id := fmt.Sprintf("terminal-output-%d", terminalOutputs.next)
 	terminalOutputs.items[id] = retainedTerminalOutput{owner: owner, tool: tool, text: raw}
 	terminalOutputs.order = append(terminalOutputs.order, id)
-	return preview + "\n\n" + i18n.Tf("terminal_output_more", "Read more via %s with output_id=%q, from=head or tail, and offset=%d lines.", tool, id, n)
+	return preview + "\n\n" + i18n.Tf("terminal_output_more", "Read more via %s with output_id=%q, from=head or tail, and offset set to the number of lines to return from that end (for example, offset=%d).", tool, id, 2*n)
 }
 
 func readTerminalOutput(tool string, args map[string]any, owner tools.TerminalOwner) string {
 	id, _ := args["output_id"].(string)
-	offset, ok := outputOffset(args)
+	count, ok := outputOffset(args)
+	if _, provided := args["offset"]; !provided {
+		count = outputLinesPerEnd()
+	}
+	invalid := i18n.T("terminal_output_invalid", "Provide a terminal output ID, head or tail, and a positive number of lines in offset.")
 	for key := range args {
 		if key != "output_id" && key != "from" && key != "offset" {
-			return i18n.T("terminal_output_invalid", "Provide a terminal output ID, head or tail, and a nonnegative line offset.")
+			return invalid
 		}
 	}
-	if id == "" || !ok || !validOutputDirection(args) {
-		return i18n.T("terminal_output_invalid", "Provide a terminal output ID, head or tail, and a nonnegative line offset.")
+	if id == "" || !ok || count < 1 || !validOutputDirection(args) {
+		return invalid
 	}
 	terminalOutputs.Lock()
 	result, ok := terminalOutputs.items[id]
@@ -136,10 +140,12 @@ func readTerminalOutput(tool string, args map[string]any, owner tools.TerminalOw
 	if !ok || result.owner != owner || result.tool != tool {
 		return i18n.T("terminal_output_missing", "Terminal output is unavailable in this conversation.")
 	}
-	from := outputDirection(args)
-	page, _, next := outputLinePage(result.text, from, offset, outputLinesPerEnd())
-	if next > 0 {
-		page += "\n\n" + i18n.Tf("terminal_output_next", "Continue via %s with output_id=%q, from=%s, and offset=%d lines.", tool, id, from, next)
+	lines := splitOutputLines(result.text)
+	if count >= len(lines) {
+		return result.text
 	}
-	return page
+	if outputDirection(args) == "tail" {
+		return strings.Join(lines[len(lines)-count:], "\n")
+	}
+	return strings.Join(lines[:count], "\n")
 }

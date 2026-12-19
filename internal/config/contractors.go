@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"slices"
 	"strings"
 
@@ -25,4 +26,26 @@ func Contractor(tool string) (contractor.Profile, bool) {
 		}
 	}
 	return contractor.Profile{}, false
+}
+
+// ConfiguredContractors lists saved profiles, including ones that need repair.
+func ConfiguredContractors() []contractor.Profile {
+	profiles := LoadGlobalSettings().Contractors
+	slices.SortStableFunc(profiles, func(a, b contractor.Profile) int { return strings.Compare(a.Name, b.Name) })
+	return profiles
+}
+
+// ErrContractorProfileChanged indicates that the reviewed profile is no longer current.
+var ErrContractorProfileChanged = errors.New("contractor profile changed")
+
+func DeleteContractor(name, revision string) error {
+	settings := LoadGlobalSettings()
+	index := slices.IndexFunc(settings.Contractors, func(p contractor.Profile) bool {
+		return p.Name == name && p.Fingerprint("") == revision
+	})
+	if index < 0 {
+		return ErrContractorProfileChanged
+	}
+	settings.Contractors = slices.Delete(settings.Contractors, index, index+1)
+	return SaveGlobalSettings(settings)
 }

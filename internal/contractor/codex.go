@@ -10,6 +10,9 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/rock-lab/fedlite/internal/i18n"
 )
@@ -27,6 +30,12 @@ type rpcMessage struct {
 func (j *Job) codexServer(ctx context.Context, stdin io.Writer, stdout io.Reader, prompt string, notify func(Event)) error {
 	enc := json.NewEncoder(stdin)
 	reader := bufio.NewReader(stdout)
+	var writeMu sync.Mutex
+	write := func(value any) error {
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		return enc.Encode(value)
+	}
 	send := func(method string, id int, params any) error {
 		message := map[string]any{"method": method}
 		if id != 0 {
@@ -35,13 +44,49 @@ func (j *Job) codexServer(ctx context.Context, stdin io.Writer, stdout io.Reader
 		if params != nil {
 			message["params"] = params
 		}
-		return enc.Encode(message)
+		return write(message)
 	}
 	if err := send("initialize", 1, map[string]any{"clientInfo": map[string]string{"name": "fedlite", "title": "Fedlite Contractors", "version": "1"},
 		"capabilities": map[string]bool{"experimentalApi": true}}); err != nil {
 		return err
 	}
 	var threadID, turnID string
+	var interjections sync.Map
+	var nextID atomic.Int64
+	nextID.Store(100)
+	enableSteering := func() {
+		if threadID == "" || turnID == "" {
+			return
+		}
+		thread, turn := threadID, turnID
+		j.setInterjection(func(callCtx context.Context, text string) error {
+			id := int(nextID.Add(1))
+			key := strconv.Itoa(id)
+			ack := make(chan error, 1)
+			interjections.Store(key, ack)
+			defer interjections.Delete(key)
+			if err := send("turn/steer", id, map[string]any{
+				"threadId": thread, "expectedTurnId": turn, "input": nativePrompt(text),
+			}); err != nil {
+				return err
+			}
+			timer := time.NewTimer(5 * time.Second)
+			defer timer.Stop()
+			select {
+			case <-timer.C:
+				return errors.New(i18n.T("contractor_interject_timeout", "Codex did not acknowledge the interjection. Check status before retrying."))
+			case err := <-ack:
+				return err
+			case <-callCtx.Done():
+				return callCtx.Err()
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-j.Done():
+				return errors.New(i18n.T("contractor_interject_turn_ended", "The turn ended before the interjection was acknowledged."))
+			}
+		})
+	}
+	defer j.setInterjection(nil)
 	for {
 		line, readErr := reader.ReadBytes('\n')
 		if len(line) == 0 && readErr != nil {
@@ -56,19 +101,35 @@ func (j *Job) codexServer(ctx context.Context, stdin io.Writer, stdout io.Reader
 		}
 		switch {
 		case event.Method != "" && len(event.ID) != 0:
-			if err := j.codexRequest(ctx, enc, event, threadID, turnID, notify); err != nil {
+			if err := j.codexRequest(ctx, write, event, threadID, turnID, notify); err != nil {
 				return err
 			}
 		case len(event.ID) != 0:
-			if len(event.Error) != 0 {
+			if pending, ok := interjections.Load(string(event.ID)); ok {
+				var err error
+				if len(event.Error) != 0 && string(event.Error) != "null" {
+					err = fmt.Errorf("Codex: %s", event.Error)
+				}
+				pending.(chan error) <- err
+				continue
+			}
+			id := string(event.ID)
+			if id != "1" && id != "2" && id != "3" {
+				continue
+			}
+			if len(event.Error) != 0 && string(event.Error) != "null" {
 				return fmt.Errorf("Codex rejected the request: %s", event.Error)
 			}
-			switch string(event.ID) {
+			switch id {
 			case "1":
 				if err := send("initialized", 0, nil); err != nil {
 					return err
 				}
-				if err := send("thread/start", 2, map[string]any{"cwd": j.folder, "ephemeral": true}); err != nil {
+				method, params := "thread/start", map[string]any{"cwd": j.folder, "ephemeral": !j.resumableChat()}
+				if j.resumeID != "" {
+					method, params = "thread/resume", map[string]any{"threadId": j.resumeID, "cwd": j.folder}
+				}
+				if err := send(method, 2, params); err != nil {
 					return err
 				}
 			case "2":
@@ -77,13 +138,15 @@ func (j *Job) codexServer(ctx context.Context, stdin io.Writer, stdout io.Reader
 					return errors.New(i18n.T("contractor_error_codex_did_not_return_a_thread_id", "Codex did not return a thread ID"))
 				}
 				threadID = started.Thread.ID
-				if err := send("turn/start", 3, map[string]any{"threadId": threadID, "input": []map[string]string{{"type": "text", "text": prompt}}}); err != nil {
+				j.setSessionID(threadID)
+				if err := send("turn/start", 3, map[string]any{"threadId": threadID, "input": nativePrompt(prompt)}); err != nil {
 					return err
 				}
 			case "3":
 				var started struct{ Turn struct{ ID string } }
 				if json.Unmarshal(event.Result, &started) == nil && turnID == "" {
 					turnID = started.Turn.ID
+					enableSteering()
 				}
 			}
 		default:
@@ -103,6 +166,7 @@ func (j *Job) codexServer(ctx context.Context, stdin io.Writer, stdout io.Reader
 			case "turn/started":
 				if turnID == "" {
 					turnID = data.Turn.ID
+					enableSteering()
 				}
 			case "item/completed":
 				if data.TurnID == turnID && data.Item.Type == "agentMessage" {
@@ -122,7 +186,7 @@ func (j *Job) codexServer(ctx context.Context, stdin io.Writer, stdout io.Reader
 	return errors.New(i18n.T("contractor_error_codex_closed_the_stream_before_the_turn_completed", "Codex closed the stream before the turn completed"))
 }
 
-func (j *Job) codexRequest(ctx context.Context, enc *json.Encoder, event rpcMessage, threadID, turnID string, notify func(Event)) error {
+func (j *Job) codexRequest(ctx context.Context, write func(any) error, event rpcMessage, threadID, turnID string, notify func(Event)) error {
 	var data struct {
 		ThreadID, TurnID, ConversationID string
 		Permissions                      json.RawMessage
@@ -146,7 +210,7 @@ func (j *Job) codexRequest(ctx context.Context, enc *json.Encoder, event rpcMess
 	if threadID == "" || turnID == "" || !matches {
 		return fmt.Errorf("%w %s", errPermissionUnavailable, i18n.Tf("contractor_codex_request_scope", "Codex request %s did not match this job’s active conversation and turn.", event.Method))
 	}
-	send := func(result any) error { return enc.Encode(rpcMessage{ID: event.ID, Result: marshalResult(result)}) }
+	send := func(result any) error { return write(rpcMessage{ID: event.ID, Result: marshalResult(result)}) }
 	requestID := string(event.ID)
 	switch event.Method {
 	case "item/commandExecution/requestApproval", "item/fileChange/requestApproval", "item/permissions/requestApproval", "execCommandApproval", "applyPatchApproval":

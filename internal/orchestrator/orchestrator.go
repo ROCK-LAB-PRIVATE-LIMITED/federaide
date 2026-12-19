@@ -333,7 +333,11 @@ func (o *Orchestrator) abort(switchingChat, stopBackgroundJobs bool) {
 	o.isCompressing = false
 	o.turnLock.Unlock()
 
-	react.CloseContractors(scope.TeamDir(), scope.CurrentSessionID(), stopBackgroundJobs)
+	if switchingChat {
+		react.CloseContractors(scope.TeamDir(), scope.CurrentSessionID(), stopBackgroundJobs)
+	} else {
+		react.StopContractors(scope.TeamDir(), scope.CurrentSessionID(), stopBackgroundJobs)
+	}
 	if stopBackgroundJobs {
 		tools.CloseAllTerminalSessions()
 	} else {
