@@ -151,6 +151,17 @@ func (p *InteractivePTY) Wait() error {
 	return p.cmd.Wait()
 }
 
+// HasForegroundJob reports whether a Unix shell has given the terminal to a program.
+func (p *InteractivePTY) HasForegroundJob() bool {
+	terminal, ok := p.Pty.(gopty.UnixPty)
+	if !ok || p.cmd.Process == nil {
+		return false
+	}
+	var group int
+	_ = terminal.Control(func(fd uintptr) { group = ptyForegroundGroup(fd, p.cmd.Process.Pid) })
+	return group != 0
+}
+
 func (p *InteractivePTY) Close() error {
 	var err error
 	p.closeOnce.Do(func() { err = p.Pty.Close() })

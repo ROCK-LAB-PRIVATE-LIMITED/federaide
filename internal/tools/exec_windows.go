@@ -57,3 +57,5 @@ func killPIDTree(pid int) {
 
 // Windows stops the shell and its descendants together via killPIDTree.
 func stopPTYForeground(uintptr, int) {}
+
+func ptyForegroundGroup(uintptr, int) int { return 0 }

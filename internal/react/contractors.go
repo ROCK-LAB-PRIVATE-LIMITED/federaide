@@ -21,6 +21,8 @@ var contractorJobs contractor.Manager
 // Serialize live-job tracking, saved-session resumes, and forgetting a reference.
 var contractorSessionMu sync.Mutex
 
+func ActiveContractors(team string) []contractor.Activity { return contractorJobs.Active(team) }
+
 func contractorOwner(owner tools.TerminalOwner) contractor.Owner {
 	return contractor.Owner{Team: owner.Team, Chat: owner.Conversation, Agent: owner.Agent, Worker: owner.Worker}
 }

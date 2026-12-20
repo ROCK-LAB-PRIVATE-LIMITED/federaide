@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/rock-lab/fedlite/internal/shortcuts"
 )
 
 type noMemoryShortcutMsg struct{}
@@ -90,11 +91,16 @@ func normalizeTerminalKey(msg tea.Msg, extendedNavigation bool) tea.Msg {
 
 	const shift, alt, ctrl = 1, 2, 4
 	bits := (mod - 1) &^ (64 | 128) // Caps Lock and Num Lock.
+	var functionKey tea.KeyType
+	if code >= 57364 && code <= 57375 {
+		functionKey = [...]tea.KeyType{tea.KeyF1, tea.KeyF2, tea.KeyF3, tea.KeyF4, tea.KeyF5, tea.KeyF6,
+			tea.KeyF7, tea.KeyF8, tea.KeyF9, tea.KeyF10, tea.KeyF11, tea.KeyF12}[code-57364]
+	}
 	if !iphoneMode.Load() {
 		var micKey tea.KeyType
 		switch {
-		case code == 57375 && bits == 0:
-			micKey = tea.KeyF12
+		case functionKey != 0 && bits == 0 && shortcuts.FunctionKeyAction(strings.ToUpper(functionKey.String())) == shortcuts.HoldMic:
+			micKey = functionKey
 		case (code == 'r' || code == 'R') && bits == ctrl:
 			micKey = tea.KeyCtrlR
 		}
@@ -136,8 +142,7 @@ func normalizeTerminalKey(msg tea.Msg, extendedNavigation bool) tea.Msg {
 		if !desktopKeys || bits != 0 {
 			return msg
 		}
-		km.Type = [...]tea.KeyType{tea.KeyF1, tea.KeyF2, tea.KeyF3, tea.KeyF4, tea.KeyF5, tea.KeyF6,
-			tea.KeyF7, tea.KeyF8, tea.KeyF9, tea.KeyF10, tea.KeyF11, tea.KeyF12}[code-57364]
+		km.Type = functionKey
 	case 8, 127, 57347:
 		km.Type = tea.KeyBackspace
 	case 9, 57346:

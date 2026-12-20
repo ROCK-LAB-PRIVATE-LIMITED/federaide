@@ -16,9 +16,10 @@ import (
 	"github.com/muesli/termenv"
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/elevenlabs"
-	"github.com/rock-lab/fedlite/internal/voxfederaide"
 	"github.com/rock-lab/fedlite/internal/orchestrator"
 	"github.com/rock-lab/fedlite/internal/session"
+	"github.com/rock-lab/fedlite/internal/shortcuts"
+	"github.com/rock-lab/fedlite/internal/voxfederaide"
 )
 
 func TestOffscreenBackgroundSpeechSharesForegroundQueue(t *testing.T) {
@@ -177,6 +178,34 @@ func TestMicrophoneKeyRelease(t *testing.T) {
 	} {
 		if got := normalizeTerminalKey(voiceTestCSI(test.sequence), false); got != test.want {
 			t.Errorf("%q = %v, want %v", test.sequence, got, test.want)
+		}
+	}
+}
+
+func TestOriginalFunctionKeysDecodeToSharedBindings(t *testing.T) {
+	previousPhoneMode := iphoneMode.Swap(false)
+	t.Cleanup(func() { iphoneMode.Store(previousPhoneMode) })
+	actions := []string{"/team", "/sessions", "/settings", "/edit", "/agents", shortcuts.CycleView,
+		shortcuts.CreateFolder, shortcuts.ChangeFolder, "/runsettings", shortcuts.PythonVenv, "", shortcuts.HoldMic}
+	bindings := shortcuts.FunctionKeys()
+	if len(bindings) != len(actions)-1 {
+		t.Fatalf("expected all eleven original shortcuts, got %v", bindings)
+	}
+	for i, action := range actions {
+		name := fmt.Sprintf("F%d", i+1)
+		encoded := voiceTestCSI(fmt.Sprintf("%d;1:1u", 57364+i))
+		var key tea.KeyType
+		switch decoded := normalizeTerminalKey(encoded, false).(type) {
+		case tea.KeyMsg:
+			key = decoded.Type
+		case microphonePressKey:
+			key = decoded.key
+		default:
+			t.Fatalf("%s decoded as %T", name, decoded)
+		}
+		if strings.ToUpper(key.String()) != name || bindings[name] != action ||
+			shortcuts.FunctionKeyAction(name) != action {
+			t.Errorf("%s decoded as %v with binding %q, expected %q", name, key, bindings[name], action)
 		}
 	}
 }

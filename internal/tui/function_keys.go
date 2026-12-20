@@ -13,6 +13,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/shortcuts"
 )
 
 func (m *Model) desktopFunctionKey(key tea.KeyMsg) (tea.Cmd, bool) {
@@ -24,19 +25,14 @@ func (m *Model) desktopFunctionKey(key tea.KeyMsg) (tea.Cmd, bool) {
 	if inIDE && (m.ide.creating || m.ide.git != nil || m.ide.search != nil || m.ide.jump != nil || m.ide.pending) {
 		return nil, false
 	}
-	var command string
-	switch key.Type {
-	case tea.KeyF1:
-		command = "/team"
-	case tea.KeyF2:
-		command = "/sessions"
-	case tea.KeyF3:
-		command = "/settings"
-	case tea.KeyF4:
-		command = "/edit"
-	case tea.KeyF5:
-		command = "/agents"
-	case tea.KeyF6:
+	action := shortcuts.FunctionKeyAction(strings.ToUpper(key.Type.String()))
+	if key.Type == tea.KeyCtrlR {
+		action = shortcuts.HoldMic
+	}
+	switch action {
+	case "":
+		return nil, false
+	case shortcuts.CycleView:
 		if inIDE && m.ide.terminal != nil {
 			if m.ide.editorVisible {
 				m.ide.editorVisible = false
@@ -45,35 +41,25 @@ func (m *Model) desktopFunctionKey(key tea.KeyMsg) (tea.Cmd, bool) {
 			m.ide.editorVisible = true
 		}
 		return m.toggleIDE(), true
-	case tea.KeyF7, tea.KeyF8, tea.KeyF10:
-		action := "ide_create_folder"
-		if key.Type == tea.KeyF8 {
-			action = "ide_change_folder"
-		} else if key.Type == tea.KeyF10 {
-			action = "ide_venv_manager"
-		}
+	case shortcuts.CreateFolder, shortcuts.ChangeFolder, shortcuts.PythonVenv:
 		if !inIDE {
 			cmd := m.openIDEScreen(m.orch.Paths.WorkspaceDir(), true)
 			if m.overlay == overlayIDE && m.ide.creating {
-				m.beginIDEPathAction(action)
+				cmd = m.beginIDEPathAction(action)
 			}
 			return cmd, true
 		}
 		return m.beginIDEPathAction(action), true
-	case tea.KeyF9:
-		command = "/runsettings"
-	case tea.KeyF12, tea.KeyCtrlR:
+	case shortcuts.HoldMic:
 		if inIDE {
 			return nil, false
 		}
 		return m.holdMic(key.Type, false, false), true
-	default:
-		return nil, false
 	}
 	if inIDE {
 		m.overlay = overlayNone
 	}
-	cmd, _ := m.handleSlashCommand(command)
+	cmd, _ := m.handleSlashCommand(action)
 	m.syncLayout()
 	return cmd, true
 }
@@ -85,9 +71,9 @@ type idePathActionDone struct {
 
 func idePathActionTitle(action string) string {
 	switch action {
-	case "ide_create_folder":
+	case shortcuts.CreateFolder:
 		return uiText("ide_create_folder")
-	case "ide_change_folder":
+	case shortcuts.ChangeFolder:
 		return uiText("ide_change_folder")
 	default:
 		return uiText("ide_venv_manager")
@@ -105,7 +91,7 @@ func (m *Model) beginIDEPathAction(action string) tea.Cmd {
 	s.beginNewFile(dir)
 	s.pathAction, s.pathBase = action, dir
 	s.path.Prompt = "> "
-	if action == "ide_venv_manager" {
+	if action == shortcuts.PythonVenv {
 		s.path.SetValue("")
 		s.path.Placeholder = uiText("ide_venv_help")
 	}
@@ -124,7 +110,7 @@ func (m *Model) submitIDEPathAction() tea.Cmd {
 		}
 		return filepath.Join(s.pathBase, path)
 	}
-	if action == "ide_change_folder" {
+	if action == shortcuts.ChangeFolder {
 		path := resolve(input)
 		info, err := os.Stat(path)
 		if err != nil || !info.IsDir() {
@@ -137,7 +123,7 @@ func (m *Model) submitIDEPathAction() tea.Cmd {
 		return m.loadIDEFile(path)
 	}
 	s.pending = true
-	if action == "ide_create_folder" {
+	if action == shortcuts.CreateFolder {
 		path := resolve(input)
 		return func() tea.Msg {
 			return idePathActionDone{s, os.Mkdir(path, 0o755)}

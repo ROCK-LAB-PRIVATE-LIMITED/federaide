@@ -74,6 +74,11 @@ type Event struct {
 	State string
 }
 
+type Activity struct {
+	ID, Name string
+	Waiting  bool
+}
+
 type Job struct {
 	secrets             []string
 	ID                  string
@@ -585,6 +590,29 @@ func (m *Manager) Find(id string, owner Owner, profile Profile) *Job {
 		return nil
 	}
 	return j
+}
+
+// Active returns display metadata without collecting prompts or command output.
+func (m *Manager) Active(team string) []Activity {
+	if team == "" {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var active []Activity
+	for _, j := range m.jobs {
+		if j.owner.Team != team {
+			continue
+		}
+		j.mu.Lock()
+		select {
+		case <-j.done:
+		default:
+			active = append(active, Activity{ID: j.ID, Name: j.profile.Name, Waiting: j.request != nil})
+		}
+		j.mu.Unlock()
+	}
+	return active
 }
 
 func (j *Job) owns(caller Owner) bool {

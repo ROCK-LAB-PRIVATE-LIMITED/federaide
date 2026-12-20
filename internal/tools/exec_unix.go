@@ -52,9 +52,16 @@ func killPIDTree(pid int) {
 }
 
 // A job-control shell puts a running program in a separate foreground group.
-func stopPTYForeground(fd uintptr, shellPID int) {
+func ptyForegroundGroup(fd uintptr, shellPID int) int {
 	group, err := unix.IoctlGetInt(int(fd), unix.TIOCGPGRP)
 	if err == nil && group > 0 && group != shellPID {
+		return group
+	}
+	return 0
+}
+
+func stopPTYForeground(fd uintptr, shellPID int) {
+	if group := ptyForegroundGroup(fd, shellPID); group != 0 {
 		_ = syscall.Kill(-group, syscall.SIGKILL)
 	}
 }

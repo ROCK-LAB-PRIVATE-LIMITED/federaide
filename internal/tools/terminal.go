@@ -130,6 +130,27 @@ func HasActiveTerminalSessions() bool {
 	return false
 }
 
+// ActiveBackgroundTerminalIDs lists live background commands owned by the team.
+func ActiveBackgroundTerminalIDs(team string) []string {
+	if team == "" {
+		return nil
+	}
+	termMgr.mu.Lock()
+	defer termMgr.mu.Unlock()
+	var ids []string
+	for id, s := range termMgr.sessions {
+		if !s.background || s.owner.Team != team {
+			continue
+		}
+		s.mu.Lock()
+		if !s.exited && !s.closed {
+			ids = append(ids, id)
+		}
+		s.mu.Unlock()
+	}
+	return ids
+}
+
 func CloseAllTerminalSessions() { closeTerminalSessions(func(*terminalSession) bool { return true }) }
 func CloseForegroundTerminalSessions() {
 	closeTerminalSessions(func(s *terminalSession) bool { return !s.background })
