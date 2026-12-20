@@ -43,6 +43,11 @@ fedlite
 or clears an unsent draft, and **Ctrl+C** copies the last agent reply.
 **Esc** jumps to the latest message in the desktop and Termux chat viewport.
 
+Run `fedlite -rec` to record from launch until you quit. With asciinema
+installed, Fedlite saves `footage.cast` in the startup workspace and uses
+`footage1.cast`, `footage2.cast`, and so on when the earlier names are taken.
+Without asciinema, Fedlite starts normally.
+
 When an agent runs a shell command inside a Git working tree, the live chat
 can show added, modified, and deleted files. New text files can show line
 counts at any size. Tracked files that started clean can show counts when
@@ -92,10 +97,16 @@ Existing credentials stay in the backend where they were saved. Run
 `/settings use_os_keychain yes` to use the OS keychain when available.
 The iPhone/iSH build always uses the encrypted file.
 
-### FedVoice
+Fedlite stores agent tool permissions in the local keyring, scoped to the
+team. On the first unlocked load, it imports existing tool settings and
+removes them from the agent profile files. Teams can still sync profiles
+through Git. Each device manages its own tool permissions, and an agent
+restored without a local policy starts with tools disabled.
 
-FedVoice is optional. Run `/voice` on a desktop build to see setup and playback
-commands. For a LAN HTTP gateway, use `/voice server http://fedvoice:8080`.
+### VoxFederaide
+
+VoxFederaide is optional. Run `/voice` on a desktop build to see setup and playback
+commands. For a LAN HTTP gateway, use `/voice server http://voxfederaide:8080`.
 For HTTPS, use the `https://` address and run `/voice cert /path/to/lan-cert.pem`
 if the gateway uses its own certificate. Copy your account token to the clipboard
 and run `/voice key` to save it in the keystore for that address.
@@ -120,22 +131,47 @@ to your private account and assign it to the agent. Finish editing to save
 the agent's settings.
 
 `/voice stt yes` enables microphone recording independently of playback.
-Install `ffmpeg` for capture and hold **F12** or **Ctrl+R** to talk. Release
+Fedlite can use Windows audio for capture and playback. On macOS and Linux,
+install `ffmpeg` for capture and `ffplay` or `mpv` for playback. Hold **F12**
+or **Ctrl+R** to talk. Release
 to put the transcript in the composer. `/voice send yes` sends on release.
 The mic icon shows a level meter while listening, and the response heading
 shows a spinner while transcription is pending.
-`/voice hotword yes` enables Zipformer wakewords. `/mictest` shows signal
+`/voice hotword yes` enables Zipformer wakewords. In hotword mode, press
+**F12** or **Ctrl+R** to mute or resume the microphone. The footer shows
+🎙️× when it’s muted. `/mictest` shows signal
 levels, detected text, and simulated chat actions. Use `/mictest stop` to
 leave the test.
 
 `/voice models` lists available server models. Choose a transcription model
 with `/voice model <id>` or use `/voice transcribe <audio-file>` for a saved
-recording. The server operator manages model downloads. iPhone/iSH omits FedVoice.
+recording. The server operator manages model downloads. iPhone/iSH omits VoxFederaide.
+
+For ElevenLabs, copy the API key to the clipboard and run
+`/voice elevenlabs-key` by itself. The team key works for playback and dictation.
+Use `/edit <agent> voice provider elevenlabs` and `/edit <agent> voice yes`
+to enable playback for an agent. Select dictation with
+`/voice stt-provider elevenlabs` and `/voice stt yes`. ElevenLabs dictation
+uses push-to-talk. `/voice` shows the dictation provider and the active
+agent’s playback provider. `/mictest` lets you check the local microphone.
 
 Desktop function keys mirror the main FEDERaiDE app. F1 opens Teams, F2
 Sessions, F3 Settings, F4 the active agent's editor, and F5 the agent switcher.
 F6 cycles views, F7 creates a folder, F8 changes the working directory,
 F9 opens Run Settings, and F10 manages the Python virtual environment.
+
+### Add MCP servers
+
+Open `/mcp setup`, or press **Ctrl+N** in `/mcp`. Paste the named JSON
+snippet from the server’s docs and press **Ctrl+S** to validate it locally.
+Review the new entries, then press **Ctrl+R** to merge them into the current
+team’s configuration and refresh. An existing server with the same name is
+left intact.
+
+For plain installation notes, press **Ctrl+G** to draft entries using your
+configured model. This sends only the notes in the setup editor. Keep secrets
+out of those notes. Edit the draft locally with **Ctrl+E**, then review again
+before connecting. Only run local commands and connect to endpoints you trust.
 
 ### Interface language
 
@@ -362,3 +398,29 @@ Use **/skills** to see the active agent's reusable tools and passive playbooks. 
 Use **/secrets** to add a team mnemonic and value in the keyring. In a skill argument, write **%mnemonic%** to resolve the value locally. For source code and build commands, reference **FEDLITE_SECRET_NAME**, using the mnemonic in uppercase with hyphens replaced by underscores. The skill process receives only the environment secrets referenced by its package. The model receives redacted copies of outbound text, including prompts, skill descriptions, tool arguments and results, and online embedding inputs.
 
 In the secrets panel, **Ctrl+D** deletes the selected entry and **Ctrl+P** purges the current team's entries. Press the same shortcut again to confirm.
+
+### Terminal Output
+
+Agents see the first and last 20 lines of long terminal results by default. Change the preview size with `/settings tool_output_context_lines <lines>`. To read more, the agent calls the same terminal tool with the preview's `output_id`. Set `from` to `head` or `tail` and use `offset` for the total number of lines to return from that end. For example, `from: "head", offset: 80` returns the first 80 lines, or the entire result if it is shorter.
+
+The default text `read` and terminal tool preview show the first and last 20 lines. Change the preview count in settings, or request a specific text range with `start_line` and `end_line`. The text reader rejects unsupported binary data. Agent terminals drain binary output without displaying it and retain a bounded transcript so large streams cannot keep growing in memory.
+
+### Contractors
+
+Open `/contractors` and choose **Add contractor** to configure a harness, or run `/contractors edit <name>` to edit one. Choose **Delete contractor** or run `/contractors delete <name>` to review a removal. When adding or editing, choose a preset, confirm its executable and arguments, and review the folder and timeout. **Test and save** runs a short task and checks for the expected reply before saving. Each name creates a separate tool, such as `contractor_codex` or `contractor_claude`. Enable the named tool for a foreground agent in its tools picker. For scheduled runs, select the profile in the schedule’s tools picker and save its approved task prompt or explicitly permit the agent to choose the prompt with `{"allow_dynamic_prompt":true}`. For incoming dispatches, give the profile an absolute folder and grant it to the sending team in `/dispatch_permissions`. Changing a profile or an approved background folder requires fresh approval.
+
+For a local smoke test on macOS or Linux, choose **Custom executable · plain text**. Name the profile `smoke`, set the executable to `/usr/bin/printf`, and add two arguments separately, `%s\n` and `{prompt}`. Accept the defaults and choose **Test and save**. Then enable `smoke` in the foreground agent’s tools picker (Ctrl+O) and ask the agent to call `contractor_smoke` with action `start` and prompt `hello`. The tool result should contain `hello`. Repeat with action `background` to check the callback. Choose the **Codex · interactive approvals** preset to test a real Codex installation instead.
+
+Choose **Claude Code CLI · interactive stream** for the installed `claude` command or **Hermes Agent · interactive ACP** for `hermes acp`. These presets pass supported permission requests through the harness stream. Claude Code also surfaces `AskUserQuestion`, and Codex App Server surfaces supported questions and MCP forms. The Claude Agent SDK profile remains available for custom integrations. The headless Codex, Claude, and Hermes presets read one-shot outputs, and plain-text wrappers can report blocked approvals with the configured `permission_exit_code`.
+
+A custom bridge can use newline-delimited JSON in `protocol` format. Fedlite sends `{"type":"task","prompt":"…"}`. A bridge can emit `{"type":"request","id":"q1","kind":"input","prompt":"…","secret":false}` or an `approval` request using the same fields. Fedlite sends a `reply` with the request ID and an `input` or `approve` field. A bridge finishes with a `result`, `error`, or `permission_unavailable` event. For a direct CLI job that reports `can_input`, the agent reads the output before deciding how to respond. In foreground YOLO, it can call `approve` to send the configured approval line, or `input` with no request ID to send a line. It can call `ask_user` with a prompt and no request ID to show the same input card used for terminals. Fedlite does not infer approvals from console text. The default reply is `y` followed by Return for approval, and `n` followed by Return for denial. Set **Custom approval reply** or **Custom denial reply** to override either line. For direct CLIs, pass the task as a standalone `{prompt}` argument so stdin stays available for the reply. Programs that accept tasks on stdin and read to EOF retain their one-shot behavior. JSON wrappers with an explicit custom reply can also receive the task as the first line on stdin.
+
+Completed and interrupted Codex App Server and Claude Code CLI jobs can return a `resume_ref`. Give that reference to an agent in a later Fedlite chat, or ask it to look up recent threads with the contractor’s `threads` action. The continuation uses the same harness session and original folder. To remove a tracked reference, ask the agent to forget that saved session and confirm the request. The harness session stays intact. Any scheduled resume using that reference will fail. Fedlite stores the reference in the keystore under the originating team and agent. A provider usage limit reports `rate_limited`, preserves partial output, and includes a reset time if the provider reports one. The same head-and-tail setting applies to task output and diagnostics.
+
+To schedule a continuation, ask the agent in Safe or Semi-Auto to propose a one-time resume with the reference and a local start time, then review the pinned contractor and folder and approve with your keyring password. If the provider is still at its limit, the resumed run reports the limit again. Fedlite agents treat contractor-created results and files as read-only unless you explicitly authorize edits.
+
+Use `wait` or `resume` with the job ID to rejoin a running job. Use `resume` with a new prompt after completion to continue the harness conversation in the original Fedlite chat with Codex App Server, Claude Code CLI, or an ACP harness that supports loading sessions. Codex App Server also supports live `interject`. Use it when the user explicitly wants to redirect an active turn. A `background` run returns a job ID immediately and queues requests and completion in the originating chat. Use `output` with the job ID and the returned page offset to read more from the selected end.
+
+The default profile asks on wait outside YOLO. In foreground YOLO, the agent receives the approval request first and can call `approve` with the request ID to send the native response. **Let the agent bring the request to the user** and **Stop the job on a permission request** override that default. Scheduled jobs and incoming dispatches keep their existing approval policy. Questions that require a human answer and secrets still go to the user. Use Ctrl+E to expand approval details with the default view. One decision covers the complete request.
+
+The folder supplies the child process’s starting directory. The contractor’s own sandbox, tools, and permissions determine what it can access. Install harness executables, wrappers, configuration files, and SDK dependencies in trusted locations before granting a profile to a scheduler or team.
