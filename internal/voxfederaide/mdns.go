@@ -1,4 +1,4 @@
-package fedvoice
+package voxfederaide
 
 import (
 	"context"
@@ -11,11 +11,12 @@ import (
 	"golang.org/x/net/dns/dnsmessage"
 )
 
-const discoveryName = "fedvoice.local."
+const discoveryName = "voxfederaide.local."
+const legacyHost = "fed" + "voice"
 
 // lookupMDNS asks for a unicast answer to an mDNS query. This works on clients
 // whose ordinary DNS resolver does not handle .local names.
-func lookupMDNS(ctx context.Context) ([]netip.Addr, error) {
+func lookupMDNS(ctx context.Context, hostname string) ([]netip.Addr, error) {
 	conn, err := net.ListenUDP("udp4", nil)
 	if err != nil {
 		return nil, err
@@ -23,7 +24,7 @@ func lookupMDNS(ctx context.Context) ([]netip.Addr, error) {
 	defer conn.Close()
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
-	name := dnsmessage.MustNewName(discoveryName)
+	name := dnsmessage.MustNewName(hostname)
 	query := dnsmessage.Message{Header: dnsmessage.Header{ID: 1}, Questions: []dnsmessage.Question{
 		{Name: name, Type: dnsmessage.TypeA, Class: dnsmessage.ClassINET},
 	}}
@@ -48,23 +49,23 @@ func lookupMDNS(ctx context.Context) ([]netip.Addr, error) {
 				return nil, err
 			}
 			if sender.Port() == 5353 {
-				if ips := mdnsVoiceAddresses(buffer[:n]); len(ips) != 0 {
+				if ips := mdnsVoiceAddresses(buffer[:n], hostname); len(ips) != 0 {
 					return ips, nil
 				}
 			}
 		}
 	}
-	return nil, &net.DNSError{Name: discoveryName, Err: "no mDNS reply", IsTimeout: true}
+	return nil, &net.DNSError{Name: hostname, Err: "no mDNS reply", IsTimeout: true}
 }
 
-func mdnsVoiceAddresses(packet []byte) []netip.Addr {
+func mdnsVoiceAddresses(packet []byte, hostname string) []netip.Addr {
 	var reply dnsmessage.Message
 	if err := reply.Unpack(packet); err != nil || !reply.Response || reply.ID != 1 {
 		return nil
 	}
 	var ips []netip.Addr
 	for _, answer := range reply.Answers {
-		if !strings.EqualFold(answer.Header.Name.String(), discoveryName) ||
+		if !strings.EqualFold(answer.Header.Name.String(), hostname) ||
 			answer.Header.Class&0x7fff != dnsmessage.ClassINET || answer.Header.TTL == 0 {
 			continue
 		}
@@ -81,12 +82,12 @@ func mdnsVoiceAddresses(packet []byte) []netip.Addr {
 
 func lookupVoiceLAN(ctx context.Context, network, host string) ([]netip.Addr, error) {
 	name := strings.TrimSuffix(strings.ToLower(host), ".")
-	if name == "fedvoice" {
+	if name == "voxfederaide" || name == legacyHost {
 		check, cancel := context.WithTimeout(ctx, 700*time.Millisecond)
 		defer cancel()
 		return net.DefaultResolver.LookupNetIP(check, network, host)
 	}
-	if name != "fedvoice.local" {
+	if name+"." != discoveryName && name != legacyHost+".local" {
 		return net.DefaultResolver.LookupNetIP(ctx, network, host)
 	}
 
@@ -104,7 +105,7 @@ func lookupVoiceLAN(ctx context.Context, network, host string) ([]netip.Addr, er
 		results <- result{ips, err}
 	}()
 	go func() {
-		ips, err := lookupMDNS(check)
+		ips, err := lookupMDNS(check, name+".")
 		results <- result{ips, err}
 	}()
 	var err error

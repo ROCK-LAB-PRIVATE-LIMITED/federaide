@@ -1,4 +1,4 @@
-package fedvoice
+package voxfederaide
 
 import (
 	"bytes"
@@ -93,7 +93,7 @@ func readDesignedVoice(source io.Reader) ([]byte, error) {
 		return nil, err
 	}
 	if len(data) < 44 || len(data) > designAudioLimit || string(data[:4]) != "RIFF" || string(data[8:12]) != "WAVE" {
-		return nil, errors.New(i18n.T("voice_design_audio_invalid", "FedVoice returned an invalid or oversized voice design preview."))
+		return nil, errors.New(i18n.T("voice_design_audio_invalid", "VoxFederaide returned an invalid or oversized voice design preview."))
 	}
 	return data, nil
 }

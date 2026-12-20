@@ -20,7 +20,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/muesli/termenv"
 	"github.com/rock-lab/fedlite/internal/config"
-	"github.com/rock-lab/fedlite/internal/fedvoice"
+	"github.com/rock-lab/fedlite/internal/voxfederaide"
 	"github.com/rock-lab/fedlite/internal/session"
 	"github.com/rock-lab/fedlite/internal/tui"
 )
@@ -636,7 +636,7 @@ func TestPastedMediaPathsChangeChatLabelAfterConversion(t *testing.T) {
 	capture.waitFor(t, "missing.png")
 }
 
-func TestFedVoiceSpeaksFinalReplyWithAssignedVoice(t *testing.T) {
+func TestVoxFederaideSpeaksFinalReplyWithAssignedVoice(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses a POSIX playback fixture")
 	}
@@ -645,12 +645,12 @@ func TestFedVoiceSpeaksFinalReplyWithAssignedVoice(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	requests := make(chan fedvoice.Speech, 2)
+	requests := make(chan voxfederaide.Speech, 2)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.URL.Path != "/v1/audio/speech" || req.Header.Get("Authorization") != "Bearer test-voice-key" {
 			t.Error("speech request used the wrong endpoint or account")
 		}
-		var speech fedvoice.Speech
+		var speech voxfederaide.Speech
 		if err := json.NewDecoder(req.Body).Decode(&speech); err != nil {
 			t.Error(err)
 		}
@@ -668,15 +668,15 @@ func TestFedVoiceSpeaksFinalReplyWithAssignedVoice(t *testing.T) {
 
 	m, orch, hooks := newChatTestModel(t)
 	settings := config.LoadGlobalSettings()
-	settings.FedVoiceServer, settings.FedVoiceEnabled = server.URL, true
+	settings.VoxFederaideServer, settings.VoxFederaideEnabled = server.URL, true
 	if err := config.SaveGlobalSettings(settings); err != nil {
 		t.Fatal(err)
 	}
-	if err := orch.Keystore.Set(fedvoice.TokenKey(server.URL), "test-voice-key"); err != nil {
+	if err := orch.Keystore.Set(voxfederaide.TokenKey(server.URL), "test-voice-key"); err != nil {
 		t.Fatal(err)
 	}
 	agent := orch.ActiveAgent()
-	agent.FedVoice = "account-voice"
+	agent.VoxFederaide = "account-voice"
 	agent.BaseURL = "http://127.0.0.1:9234/v1"
 	streaming := false
 	agent.EnableStreaming = &streaming

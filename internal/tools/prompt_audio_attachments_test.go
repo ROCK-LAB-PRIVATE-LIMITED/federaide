@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rock-lab/fedlite/internal/fedvoice"
+	"github.com/rock-lab/fedlite/internal/voxfederaide"
 	"github.com/rock-lab/fedlite/internal/llm"
 	"github.com/rock-lab/fedlite/internal/tools"
 	"github.com/rock-lab/fedlite/internal/video"
@@ -20,7 +20,7 @@ func TestAudioAttachmentPreservesPromptAndAddsTranscript(t *testing.T) {
 	}
 	workspace := t.TempDir()
 	t.Setenv("HOME", workspace)
-	if err := os.WriteFile(filepath.Join(workspace, "interview.wav"), fedvoice.WAV(make([]byte, 3200)), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(workspace, "interview.wav"), voxfederaide.WAV(make([]byte, 3200)), 0600); err != nil {
 		t.Fatal(err)
 	}
 	ctx := tools.WithVideoInput(t.Context(), func(context.Context, []byte) (string, error) {

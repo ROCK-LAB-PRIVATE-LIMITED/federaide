@@ -77,26 +77,26 @@ type SpeechEndpoint struct {
 }
 
 type GlobalSettings struct {
-	ToolOutputContextLines int                  `json:"tool_output_context_lines,omitempty"`
-	Contractors            []contractor.Profile `json:"contractors,omitempty"`
-	STTEndpoint            *SpeechEndpoint      `json:"stt_endpoint,omitempty"`
-	FedVoiceEnabled        bool                 `json:"fedvoice_enabled,omitempty"`
-	FedVoiceGuidance       bool                 `json:"fedvoice_guidance,omitempty"`
-	FedVoiceServer         string               `json:"fedvoice_server,omitempty"`
-	FedVoiceAccount        string               `json:"fedvoice_account,omitempty"`
-	FedVoiceCertificate    string               `json:"fedvoice_certificate,omitempty"`
-	FedVoiceSTTModel       string               `json:"fedvoice_stt_model,omitempty"`
-	FedVoiceSTTEnabled     bool                 `json:"fedvoice_stt_enabled,omitempty"`
-	VoiceSTTProvider       string               `json:"voice_stt_provider,omitempty"`
-	VideoFrames            int                  `json:"video_frames,omitempty"`
-	ElevenLabsSTTModel     string               `json:"elevenlabs_stt_model,omitempty"`
-	FedVoiceHotword        bool                 `json:"fedvoice_hotword,omitempty"`
-	FedVoiceMicDevice      string               `json:"fedvoice_mic_device,omitempty"`
-	FedVoiceSend           bool                 `json:"fedvoice_send_on_release,omitempty"`
-	FedVoiceTriggers       map[string]string    `json:"fedvoice_triggers,omitempty"`
-	FedVoiceVAD            map[string]float64   `json:"fedvoice_vad,omitempty"`
-	UILanguage             string               `json:"ui_language,omitempty"`
-	Animation              AnimationSettings    `json:"animation"`
+	ToolOutputContextLines  int                  `json:"tool_output_context_lines,omitempty"`
+	Contractors             []contractor.Profile `json:"contractors,omitempty"`
+	STTEndpoint             *SpeechEndpoint      `json:"stt_endpoint,omitempty"`
+	VoxFederaideEnabled     bool                 `json:"voxfederaide_enabled,omitempty"`
+	VoxFederaideGuidance    bool                 `json:"voxfederaide_guidance,omitempty"`
+	VoxFederaideServer      string               `json:"voxfederaide_server,omitempty"`
+	VoxFederaideAccount     string               `json:"voxfederaide_account,omitempty"`
+	VoxFederaideCertificate string               `json:"voxfederaide_certificate,omitempty"`
+	VoxFederaideSTTModel    string               `json:"voxfederaide_stt_model,omitempty"`
+	VoxFederaideSTTEnabled  bool                 `json:"voxfederaide_stt_enabled,omitempty"`
+	VoiceSTTProvider        string               `json:"voice_stt_provider,omitempty"`
+	VideoFrames             int                  `json:"video_frames,omitempty"`
+	ElevenLabsSTTModel      string               `json:"elevenlabs_stt_model,omitempty"`
+	VoxFederaideHotword     bool                 `json:"voxfederaide_hotword,omitempty"`
+	VoxFederaideMicDevice   string               `json:"voxfederaide_mic_device,omitempty"`
+	VoxFederaideSend        bool                 `json:"voxfederaide_send_on_release,omitempty"`
+	VoxFederaideTriggers    map[string]string    `json:"voxfederaide_triggers,omitempty"`
+	VoxFederaideVAD         map[string]float64   `json:"voxfederaide_vad,omitempty"`
+	UILanguage              string               `json:"ui_language,omitempty"`
+	Animation               AnimationSettings    `json:"animation"`
 
 	ActiveTeamDir              string      `json:"active_team_dir"`
 	RegisteredTeams            []TeamEntry `json:"registered_teams"`
@@ -150,8 +150,8 @@ type VoiceTTSRoute struct {
 }
 
 type AgentConfig struct {
-	FedVoice                  string   `json:"fedvoice,omitempty"`
-	FedVoiceTTS               *bool    `json:"fedvoice_tts,omitempty"`
+	VoxFederaide              string   `json:"voxfederaide,omitempty"`
+	VoxFederaideTTS           *bool    `json:"voxfederaide_tts,omitempty"`
 	VoiceProvider             string   `json:"voice_provider,omitempty"`
 	VoiceSTTProvider          string   `json:"voice_stt_provider,omitempty"`
 	VoiceTTSEndpoint          string   `json:"voice_tts_endpoint,omitempty"`
@@ -188,6 +188,63 @@ type AgentConfig struct {
 	EmotionalExpressiveness   string   `json:"emotional_expressiveness"`
 
 	VoiceTTSRoutes map[string]VoiceTTSRoute `json:"voice_tts_routes,omitempty"`
+}
+
+// LegacyVoiceProvider identifies settings written before the voice gateway rename.
+const LegacyVoiceProvider = "fed" + "voice"
+
+func (g *GlobalSettings) UnmarshalJSON(data []byte) error {
+	type settings GlobalSettings
+	if err := unmarshalRenamedVoiceFields(data, (*settings)(g)); err != nil {
+		return err
+	}
+	if g.VoiceSTTProvider == LegacyVoiceProvider {
+		g.VoiceSTTProvider = "voxfederaide"
+	}
+	return nil
+}
+
+func (a *AgentConfig) UnmarshalJSON(data []byte) error {
+	type agent AgentConfig
+	if err := unmarshalRenamedVoiceFields(data, (*agent)(a)); err != nil {
+		return err
+	}
+	if a.VoiceProvider == LegacyVoiceProvider {
+		a.VoiceProvider = "voxfederaide"
+	}
+	if a.VoiceSTTProvider == LegacyVoiceProvider {
+		a.VoiceSTTProvider = "voxfederaide"
+	}
+	if route, ok := a.VoiceTTSRoutes[LegacyVoiceProvider]; ok {
+		if _, exists := a.VoiceTTSRoutes["voxfederaide"]; !exists {
+			a.VoiceTTSRoutes["voxfederaide"] = route
+		}
+		delete(a.VoiceTTSRoutes, LegacyVoiceProvider)
+	}
+	return nil
+}
+
+func unmarshalRenamedVoiceFields(data []byte, target any) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	renamed := false
+	for key, value := range fields {
+		if key != LegacyVoiceProvider && !strings.HasPrefix(key, LegacyVoiceProvider+"_") {
+			continue
+		}
+		newKey := "voxfederaide" + strings.TrimPrefix(key, LegacyVoiceProvider)
+		if _, exists := fields[newKey]; !exists {
+			fields[newKey] = value
+		}
+		delete(fields, key)
+		renamed = true
+	}
+	if renamed {
+		data, _ = json.Marshal(fields)
+	}
+	return json.Unmarshal(data, target)
 }
 
 const (

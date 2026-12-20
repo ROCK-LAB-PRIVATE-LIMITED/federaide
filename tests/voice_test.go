@@ -21,7 +21,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 	"github.com/rock-lab/fedlite/internal/affect"
 	"github.com/rock-lab/fedlite/internal/config"
-	"github.com/rock-lab/fedlite/internal/fedvoice"
+	"github.com/rock-lab/fedlite/internal/voxfederaide"
 )
 
 func TestTTSWaitSpinnerEndsWhenTheFirstPCMArrives(t *testing.T) {
@@ -37,7 +37,7 @@ func TestTTSWaitSpinnerEndsWhenTheFirstPCMArrives(t *testing.T) {
 			http.NotFound(w, r)
 			return
 		}
-		wav := fedvoice.WAV(make([]byte, 3200))
+		wav := voxfederaide.WAV(make([]byte, 3200))
 		w.Header().Set("Content-Type", "audio/wav")
 		w.Write(wav[:44])
 		w.(http.Flusher).Flush()
@@ -55,11 +55,11 @@ func TestTTSWaitSpinnerEndsWhenTheFirstPCMArrives(t *testing.T) {
 	defer cancel()
 
 	settings := config.LoadGlobalSettings()
-	settings.FedVoiceServer = server.URL
+	settings.VoxFederaideServer = server.URL
 	if err := config.SaveGlobalSettings(settings); err != nil {
 		t.Fatal(err)
 	}
-	if err := orch.Keystore.Set(fedvoice.TokenKey(server.URL), "voice-test-key"); err != nil {
+	if err := orch.Keystore.Set(voxfederaide.TokenKey(server.URL), "voice-test-key"); err != nil {
 		t.Fatal(err)
 	}
 	bin := t.TempDir()
@@ -71,7 +71,7 @@ func TestTTSWaitSpinnerEndsWhenTheFirstPCMArrives(t *testing.T) {
 	_, capture := startIDEWorkspaceTest(t, &model, hooks)
 	agent := orch.ActiveAgent()
 	enabled := true
-	agent.FedVoiceTTS = &enabled
+	agent.VoxFederaideTTS = &enabled
 	if err := orch.Agents.SaveAgent(agent); err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestHoldToTalkTranscribesOnRelease(t *testing.T) {
 	called := make(chan struct{}, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/audio/transcriptions" || r.Header.Get("Authorization") != "Bearer voice-test-key" {
-			t.Errorf("unexpected FedVoice request: %s", r.URL.Path)
+			t.Errorf("unexpected VoxFederaide request: %s", r.URL.Path)
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
@@ -126,12 +126,12 @@ func TestHoldToTalkTranscribesOnRelease(t *testing.T) {
 	defer server.Close()
 
 	settings := config.LoadGlobalSettings()
-	settings.FedVoiceServer = server.URL
-	settings.FedVoiceSTTEnabled = true
+	settings.VoxFederaideServer = server.URL
+	settings.VoxFederaideSTTEnabled = true
 	if err := config.SaveGlobalSettings(settings); err != nil {
 		t.Fatal(err)
 	}
-	if err := orch.Keystore.Set(fedvoice.TokenKey(server.URL), "voice-test-key"); err != nil {
+	if err := orch.Keystore.Set(voxfederaide.TokenKey(server.URL), "voice-test-key"); err != nil {
 		t.Fatal(err)
 	}
 	fakeBin := t.TempDir()
@@ -220,13 +220,13 @@ func testHotwordStop(t *testing.T, named bool) {
 				frames++
 				switch frames {
 				case 2:
-					err = wsjson.Write(ctx, conn, fedvoice.WakewordEvent{Action: "start", Text: firstWord})
+					err = wsjson.Write(ctx, conn, voxfederaide.WakewordEvent{Action: "start", Text: firstWord})
 				case 5:
 					if named {
-						err = wsjson.Write(ctx, conn, fedvoice.WakewordEvent{Action: "start", Target: "RITA", Text: "Agent Rita"})
+						err = wsjson.Write(ctx, conn, voxfederaide.WakewordEvent{Action: "start", Target: "RITA", Text: "Agent Rita"})
 					}
 				case 10:
-					err = wsjson.Write(ctx, conn, fedvoice.WakewordEvent{Action: "stop", Text: "Pause dictation"})
+					err = wsjson.Write(ctx, conn, voxfederaide.WakewordEvent{Action: "stop", Text: "Pause dictation"})
 				case 16:
 					close(listeningDuringSTT)
 				}
@@ -249,15 +249,15 @@ func testHotwordStop(t *testing.T, named bool) {
 	defer cancel()
 
 	settings := config.LoadGlobalSettings()
-	settings.FedVoiceServer, settings.FedVoiceSTTEnabled, settings.FedVoiceHotword = server.URL, true, true
-	settings.FedVoiceTriggers = map[string]string{"stop": "PAUSE DICTATION"}
+	settings.VoxFederaideServer, settings.VoxFederaideSTTEnabled, settings.VoxFederaideHotword = server.URL, true, true
+	settings.VoxFederaideTriggers = map[string]string{"stop": "PAUSE DICTATION"}
 	if named {
-		settings.FedVoiceTriggers["agent"] = "AGENT"
+		settings.VoxFederaideTriggers["agent"] = "AGENT"
 	}
 	if err := config.SaveGlobalSettings(settings); err != nil {
 		t.Fatal(err)
 	}
-	if err := orch.Keystore.Set(fedvoice.TokenKey(server.URL), "voice-test-key"); err != nil {
+	if err := orch.Keystore.Set(voxfederaide.TokenKey(server.URL), "voice-test-key"); err != nil {
 		t.Fatal(err)
 	}
 	bin := t.TempDir()
@@ -308,9 +308,9 @@ func TestWakewordSettingsModalSavesCustomPhrases(t *testing.T) {
 	}
 	if !waitForIDECondition(t.Context(), func() bool {
 		gs := config.LoadGlobalSettings()
-		return gs.FedVoiceTriggers["start"] == "HEY FEDLITE, BEGIN" && gs.FedVoiceTriggers["stop"] == "PAUSE DICTATION"
+		return gs.VoxFederaideTriggers["start"] == "HEY FEDLITE, BEGIN" && gs.VoxFederaideTriggers["stop"] == "PAUSE DICTATION"
 	}) {
-		t.Fatalf("modal did not save edited wakewords: %+v", config.LoadGlobalSettings().FedVoiceTriggers)
+		t.Fatalf("modal did not save edited wakewords: %+v", config.LoadGlobalSettings().VoxFederaideTriggers)
 	}
 }
 
@@ -347,7 +347,7 @@ func TestReadbackAndAutomaticVocalisation(t *testing.T) {
 			}
 			fmt.Fprintf(w, `{"speech":{"model":"%s","directions":%t}}`, profile, acceptsDirections.Load())
 		case "/v1/audio/speech", "/v1/audio/speech/guided":
-			var req fedvoice.Speech
+			var req voxfederaide.Speech
 			wantInstructions := ""
 			if strings.HasSuffix(r.URL.Path, "/guided") {
 				wantInstructions = "Quiet enthusiasm"
@@ -361,24 +361,24 @@ func TestReadbackAndAutomaticVocalisation(t *testing.T) {
 				calls <- req.Input
 			}
 			w.Header().Set("Content-Type", "audio/wav")
-			w.Write(fedvoice.WAV(make([]byte, 3200)))
+			w.Write(voxfederaide.WAV(make([]byte, 3200)))
 		default:
 			http.NotFound(w, r)
 		}
 	}))
 	defer server.Close()
 	settings := config.LoadGlobalSettings()
-	settings.FedVoiceServer = server.URL
+	settings.VoxFederaideServer = server.URL
 	if err := config.SaveGlobalSettings(settings); err != nil {
 		t.Fatal(err)
 	}
-	if err := orch.Keystore.Set(fedvoice.TokenKey(server.URL), "voice-test-key"); err != nil {
+	if err := orch.Keystore.Set(voxfederaide.TokenKey(server.URL), "voice-test-key"); err != nil {
 		t.Fatal(err)
 	}
 	agent := orch.ActiveAgent()
 	agent.BaseURL = server.URL + "/v1"
 	enabled := true
-	agent.FedVoiceTTS = &enabled
+	agent.VoxFederaideTTS = &enabled
 	if err := orch.Agents.SaveAgent(agent); err != nil {
 		t.Fatal(err)
 	}
@@ -409,7 +409,7 @@ func TestReadbackAndAutomaticVocalisation(t *testing.T) {
 	}
 	expectCall(original)
 	capture.waitFor(t, original)
-	settings.FedVoiceGuidance = true
+	settings.VoxFederaideGuidance = true
 	if err := config.SaveGlobalSettings(settings); err != nil {
 		t.Fatal(err)
 	}

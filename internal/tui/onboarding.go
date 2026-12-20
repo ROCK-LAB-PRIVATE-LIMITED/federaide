@@ -203,8 +203,8 @@ func (m *Model) showOnboardingStep(step onboardingStep) {
 			value = o.draft.Backstory
 		case onbStepVoice:
 			value = settingBoolText(agentVoiceEnabled(o.draft, config.LoadGlobalSettings()))
-			if o.draft.FedVoice != "" {
-				value += " " + o.draft.FedVoice
+			if o.draft.VoxFederaide != "" {
+				value += " " + o.draft.VoxFederaide
 			}
 		}
 	}
@@ -381,12 +381,12 @@ func (m *Model) advanceOnboarding(raw string) tea.Cmd {
 			if len(fields) > 2 || len(fields) == 2 && !voiceID.MatchString(fields[1]) {
 				return m.showToast(toastInfo, uiText("agent_voice_edit_hint"))
 			}
-			o.draft.FedVoiceTTS = &enabled
+			o.draft.VoxFederaideTTS = &enabled
 			if len(fields) == 2 {
-				o.draft.FedVoice = fields[1]
+				o.draft.VoxFederaide = fields[1]
 			}
 		} else if strings.EqualFold(fields[0], "use") && len(fields) == 2 && voiceID.MatchString(fields[1]) {
-			o.draft.FedVoice = fields[1]
+			o.draft.VoxFederaide = fields[1]
 			m.showOnboardingStep(onbStepVoice)
 			return nil
 		} else {

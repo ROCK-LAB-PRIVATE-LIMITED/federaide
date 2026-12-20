@@ -1,4 +1,4 @@
-package fedvoice
+package voxfederaide
 
 import (
 	"net/netip"
@@ -20,13 +20,13 @@ func TestMulticastVoiceReplyFiltersHostAndAddress(t *testing.T) {
 		makeAnswer(discoveryName, [4]byte{127, 0, 0, 1}, 30),
 		makeAnswer(discoveryName, [4]byte{192, 168, 1, 3}, 0),
 		makeAnswer("other.local.", [4]byte{192, 168, 1, 4}, 30),
-		makeAnswer("FedVoice.local.", [4]byte{192, 168, 1, 5}, 30),
+		makeAnswer("VoxFederaide.local.", [4]byte{192, 168, 1, 5}, 30),
 	}}
 	packet, err := response.Pack()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if addrs := mdnsVoiceAddresses(packet); !slices.Equal(addrs, []netip.Addr{netip.MustParseAddr("192.168.1.5")}) {
+	if addrs := mdnsVoiceAddresses(packet, discoveryName); !slices.Equal(addrs, []netip.Addr{netip.MustParseAddr("192.168.1.5")}) {
 		t.Fatalf("mDNS targets: %v", addrs)
 	}
 }

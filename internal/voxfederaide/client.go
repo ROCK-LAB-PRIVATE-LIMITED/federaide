@@ -1,4 +1,4 @@
-package fedvoice
+package voxfederaide
 
 import (
 	"bufio"
@@ -28,11 +28,11 @@ import (
 	"github.com/rock-lab/fedlite/internal/i18n"
 )
 
-const DefaultServer = "http://fedvoice:8080"
+const DefaultServer = "http://voxfederaide:8080"
 const audioLimit = 16 << 20
 const guidedSpeechPath = "/v1/audio/speech/guided"
 
-var ErrGuidanceUnavailable = errors.New("FedVoice guidance is unavailable")
+var ErrGuidanceUnavailable = errors.New("VoxFederaide guidance is unavailable")
 
 type HTTPError struct {
 	Status int
@@ -41,9 +41,9 @@ type HTTPError struct {
 
 func (e HTTPError) Error() string {
 	if e.Detail == "" {
-		return fmt.Sprintf("FedVoice HTTP %d", e.Status)
+		return fmt.Sprintf("VoxFederaide HTTP %d", e.Status)
 	}
-	return fmt.Sprintf("FedVoice HTTP %d: %s", e.Status, e.Detail)
+	return fmt.Sprintf("VoxFederaide HTTP %d: %s", e.Status, e.Detail)
 }
 
 var lanHostname = regexp.MustCompile(`(?i)^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.?$`)
@@ -103,7 +103,7 @@ func ServerAddress(raw string) (string, error) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" ||
 		u.Fragment != "" || u.ForceQuery || (u.Path != "" && u.Path != "/") {
-		return "", errors.New(i18n.T("voice_address_invalid", "Invalid FedVoice server address."))
+		return "", errors.New(i18n.T("voice_address_invalid", "Invalid VoxFederaide server address."))
 	}
 	if u.Scheme != "https" && (u.Scheme != "http" || !validLANHost(u.Hostname())) {
 		return "", privateHTTPError()
@@ -121,7 +121,7 @@ func UserServerAddress(value string) (string, error) {
 	u, _ := url.Parse(address)
 	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
 	ip, ipErr := netip.ParseAddr(host)
-	if host != "fedvoice" && host != "fedvoice.local" && host != "localhost" &&
+	if host != "voxfederaide" && host+"." != discoveryName && host != legacyHost && host != legacyHost+".local" && host != "localhost" &&
 		(ipErr != nil || !ip.Unmap().IsPrivate() && !ip.IsLoopback()) {
 		return address, nil
 	}
@@ -160,8 +160,8 @@ func lanAddresses(ctx context.Context, host string, lookup func(context.Context,
 	}
 	addrs, err := lookup(ctx, "ip", host)
 	private := privateAddresses(addrs)
-	if (err != nil || len(private) == 0) && strings.EqualFold(strings.TrimSuffix(host, "."), "fedvoice") && ctx.Err() == nil {
-		addrs, err = lookup(ctx, "ip", "fedvoice.local")
+	if (err != nil || len(private) == 0) && strings.EqualFold(strings.TrimSuffix(host, "."), "voxfederaide") && ctx.Err() == nil {
+		addrs, err = lookup(ctx, "ip", "voxfederaide.local")
 		private = privateAddresses(addrs)
 	}
 	if err != nil {
@@ -185,7 +185,7 @@ func privateAddresses(addrs []netip.Addr) []netip.Addr {
 
 func TokenKey(address string) string {
 	sum := sha256.Sum256([]byte(address))
-	return "fedvoice_key_" + hex.EncodeToString(sum[:16])
+	return "voxfederaide_key_" + hex.EncodeToString(sum[:16])
 }
 
 func NewClient(address, caPath, token string) (*Client, error) {
@@ -211,10 +211,10 @@ func NewClientWithCA(address string, cert []byte, token string) (*Client, error)
 	}
 	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12}
 	if len(cert) != 0 {
-		// A configured FedVoice certificate is the trust root for this client.
+		// A configured VoxFederaide certificate is the trust root for this client.
 		roots := x509.NewCertPool()
 		if !roots.AppendCertsFromPEM(cert) {
-			return nil, errors.New(i18n.T("voice_cert_invalid", "Invalid FedVoice certificate."))
+			return nil, errors.New(i18n.T("voice_cert_invalid", "Invalid VoxFederaide certificate."))
 		}
 		tlsConfig.RootCAs = roots
 	}
@@ -327,7 +327,7 @@ func (c *Client) Synthesize(ctx context.Context, speech Speech) ([]byte, error) 
 	audio, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err == nil && (len(audio) < 12 || len(audio) > limit || string(audio[8:12]) != "WAVE" ||
 		(string(audio[:4]) != "RIFF" && string(audio[:4]) != "RF64")) {
-		return nil, errors.New(i18n.T("voice_unexpected_audio", "FedVoice returned a non-WAV response."))
+		return nil, errors.New(i18n.T("voice_unexpected_audio", "VoxFederaide returned a non-WAV response."))
 	}
 	return audio, err
 }
@@ -347,7 +347,7 @@ func (c *Client) speechResponse(ctx context.Context, speech Speech) (*http.Respo
 	}
 	if mime := resp.Header.Get("Content-Type"); !strings.HasPrefix(mime, "audio/wav") && !strings.HasPrefix(mime, "audio/x-wav") {
 		resp.Body.Close()
-		return nil, errors.New(i18n.T("voice_unexpected_audio", "FedVoice returned a non-WAV response."))
+		return nil, errors.New(i18n.T("voice_unexpected_audio", "VoxFederaide returned a non-WAV response."))
 	}
 	return resp, nil
 }

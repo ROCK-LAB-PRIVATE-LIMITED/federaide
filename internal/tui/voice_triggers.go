@@ -44,6 +44,6 @@ func (m *Model) saveVoiceTriggers(gs config.GlobalSettings, values []string) tea
 			triggers[key] = phrase
 		}
 	}
-	gs.FedVoiceTriggers = triggers
+	gs.VoxFederaideTriggers = triggers
 	return m.saveVoiceSettings(gs)
 }

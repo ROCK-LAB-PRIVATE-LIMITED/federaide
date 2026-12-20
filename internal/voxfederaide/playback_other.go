@@ -1,6 +1,6 @@
 //go:build !windows
 
-package fedvoice
+package voxfederaide
 
 import (
 	"context"

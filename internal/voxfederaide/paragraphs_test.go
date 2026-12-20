@@ -1,4 +1,4 @@
-package fedvoice
+package voxfederaide
 
 import (
 	"slices"

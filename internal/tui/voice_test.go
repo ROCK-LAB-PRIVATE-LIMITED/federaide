@@ -16,7 +16,7 @@ import (
 	"github.com/muesli/termenv"
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/elevenlabs"
-	"github.com/rock-lab/fedlite/internal/fedvoice"
+	"github.com/rock-lab/fedlite/internal/voxfederaide"
 	"github.com/rock-lab/fedlite/internal/orchestrator"
 	"github.com/rock-lab/fedlite/internal/session"
 )
@@ -35,7 +35,7 @@ func TestOffscreenBackgroundSpeechSharesForegroundQueue(t *testing.T) {
 	agents := session.NewAgentManager(paths, keys)
 	enabled := true
 	for _, name := range []string{"Foreground", "Rita", "Mateo"} {
-		if err := agents.SaveAgent(config.AgentConfig{Name: name, FedVoiceTTS: &enabled}); err != nil {
+		if err := agents.SaveAgent(config.AgentConfig{Name: name, VoxFederaideTTS: &enabled}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -67,13 +67,13 @@ func TestOffscreenBackgroundSpeechSharesForegroundQueue(t *testing.T) {
 
 func TestVoiceServerInputInfersHTTPOnlyForLAN(t *testing.T) {
 	for _, test := range []struct{ input, want string }{
-		{"fedvoice", "http://fedvoice:8080"},
-		{"fedvoice.local:8080", "http://fedvoice.local:8080"},
+		{"voxfederaide", "http://voxfederaide:8080"},
+		{"voxfederaide.local:8080", "http://voxfederaide.local:8080"},
 		{"192.168.1.20:8080", "http://192.168.1.20:8080"},
 		{"https://192.168.1.20:8080", "https://192.168.1.20:8080"},
 		{"voice.example.com", "https://voice.example.com"},
 	} {
-		got, err := fedvoice.UserServerAddress(test.input)
+		got, err := voxfederaide.UserServerAddress(test.input)
 		if err != nil || got != test.want {
 			t.Errorf("%q produced %q, %v; want %q", test.input, got, err, test.want)
 		}
@@ -81,12 +81,12 @@ func TestVoiceServerInputInfersHTTPOnlyForLAN(t *testing.T) {
 }
 
 func TestAgentSpeechCredentialsAreScopedToRoute(t *testing.T) {
-	settings := config.GlobalSettings{FedVoiceServer: "http://fedvoice:8080", FedVoiceAccount: "owner"}
-	agent := config.AgentConfig{Name: "Rita", VoiceProvider: "fedvoice", VoiceTTSEndpoint: "https://voice.example", VoiceTTSAccount: "rita"}
+	settings := config.GlobalSettings{VoxFederaideServer: "http://voxfederaide:8080", VoxFederaideAccount: "owner"}
+	agent := config.AgentConfig{Name: "Rita", VoiceProvider: "voxfederaide", VoiceTTSEndpoint: "https://voice.example", VoiceTTSAccount: "rita"}
 	key := agentSpeechKey(agent, settings, "/team")
-	effective := agentFedVoiceEndpoint(agent, settings)
-	if effective.FedVoiceServer != agent.VoiceTTSEndpoint || effective.FedVoiceAccount != "rita" {
-		t.Fatalf("unexpected effective speech route: %s, %s", effective.FedVoiceServer, effective.FedVoiceAccount)
+	effective := agentVoxFederaideEndpoint(agent, settings)
+	if effective.VoxFederaideServer != agent.VoiceTTSEndpoint || effective.VoxFederaideAccount != "rita" {
+		t.Fatalf("unexpected effective speech route: %s, %s", effective.VoxFederaideServer, effective.VoxFederaideAccount)
 	}
 	variants := []config.AgentConfig{agent, agent, agent, agent, agent}
 	variants[0].Name = "Gary"
@@ -121,7 +121,7 @@ func TestVoiceKeySaveVerifiesGatewayAndKeepsPreviousKeyOnRejection(t *testing.T)
 		_, _ = fmt.Fprint(w, `{"account":"owner","speech":{"model":"voxcpm2"}}`)
 	}))
 	defer server.Close()
-	gs := config.GlobalSettings{FedVoiceServer: server.URL}
+	gs := config.GlobalSettings{VoxFederaideServer: server.URL}
 	message, err := verifyAndSaveVoiceKey(t.Context(), gs, keys, "expected-key")
 	if err != nil || !strings.Contains(message, "owner") || !strings.Contains(message, server.URL) {
 		t.Fatalf("validation result: %q %v", message, err)
@@ -130,7 +130,7 @@ func TestVoiceKeySaveVerifiesGatewayAndKeepsPreviousKeyOnRejection(t *testing.T)
 		!strings.Contains(err.Error(), "401") || strings.Contains(err.Error(), "private fixture detail") {
 		t.Fatalf("unexpected rejection: %v", err)
 	}
-	if got, err := keys.Get(fedvoice.TokenKey(server.URL)); err != nil || got != "expected-key" {
+	if got, err := keys.Get(voxfederaide.TokenKey(server.URL)); err != nil || got != "expected-key" {
 		t.Fatalf("rejected key replaced the saved key: %v", err)
 	}
 }
@@ -148,8 +148,8 @@ func TestSpokenTextSpacesEmDashes(t *testing.T) {
 		{"**One-two** [three—four](https://example.org/a-b)", "One-two three — four"},
 		{"-5 and pre-release", "-5 and pre-release"},
 	} {
-		if got := fedvoice.SpokenText(test.input); got != test.want {
-			t.Errorf("fedvoice.SpokenText(%q) = %q, want %q", test.input, got, test.want)
+		if got := voxfederaide.SpokenText(test.input); got != test.want {
+			t.Errorf("voxfederaide.SpokenText(%q) = %q, want %q", test.input, got, test.want)
 		}
 	}
 }
@@ -182,10 +182,10 @@ func TestMicrophoneKeyRelease(t *testing.T) {
 }
 
 func TestAgentVoiceOverrideAndTriggerCleanup(t *testing.T) {
-	legacy := config.GlobalSettings{FedVoiceEnabled: true}
+	legacy := config.GlobalSettings{VoxFederaideEnabled: true}
 	disabled, enabled := false, true
-	if agentVoiceEnabled(config.AgentConfig{FedVoiceTTS: &disabled}, legacy) ||
-		!agentVoiceEnabled(config.AgentConfig{FedVoiceTTS: &enabled}, config.GlobalSettings{}) ||
+	if agentVoiceEnabled(config.AgentConfig{VoxFederaideTTS: &disabled}, legacy) ||
+		!agentVoiceEnabled(config.AgentConfig{VoxFederaideTTS: &enabled}, config.GlobalSettings{}) ||
 		!agentVoiceEnabled(config.AgentConfig{}, legacy) {
 		t.Fatal("per-agent choice did not override the legacy default")
 	}
@@ -195,20 +195,20 @@ func TestAgentVoiceOverrideAndTriggerCleanup(t *testing.T) {
 }
 
 func TestGlobalSTTDoesNotChangeSpeechEndpoint(t *testing.T) {
-	settings := config.GlobalSettings{FedVoiceServer: "https://speech.example", FedVoiceAccount: "speaker",
+	settings := config.GlobalSettings{VoxFederaideServer: "https://speech.example", VoxFederaideAccount: "speaker",
 		STTEndpoint: &config.SpeechEndpoint{Server: "https://dictation.example", Account: "listener"}}
 	dictation := sttSettings(settings)
-	if dictation.FedVoiceServer != "https://dictation.example" || dictation.FedVoiceAccount != "listener" ||
-		agentFedVoiceEndpoint(config.AgentConfig{}, settings).FedVoiceServer != "https://speech.example" {
+	if dictation.VoxFederaideServer != "https://dictation.example" || dictation.VoxFederaideAccount != "listener" ||
+		agentVoxFederaideEndpoint(config.AgentConfig{}, settings).VoxFederaideServer != "https://speech.example" {
 		t.Fatal("dictation changed the legacy speech route")
 	}
 }
 
 func TestVoiceGuidanceUsesOnlyInstructions(t *testing.T) {
-	if got := fedvoice.ParseVocalisation(`{"speech":"Altered reply","instructions":"Steady and reassuring."}`); got != "Steady and reassuring." {
+	if got := voxfederaide.ParseVocalisation(`{"speech":"Altered reply","instructions":"Steady and reassuring."}`); got != "Steady and reassuring." {
 		t.Fatalf("unexpected direction: %q", got)
 	}
-	if got := fedvoice.ParseVocalisation(`{"speech":"Altered reply"}`); got != "" {
+	if got := voxfederaide.ParseVocalisation(`{"speech":"Altered reply"}`); got != "" {
 		t.Fatalf("model-supplied speech became a direction: %q", got)
 	}
 }
@@ -303,18 +303,18 @@ func TestMicrophoneStatusShowsDictationColorAndIndependentSTTSpinner(t *testing.
 
 func TestSwitchSpeechProviderRestoresLegacyCredentialScope(t *testing.T) {
 	guidance := true
-	agent := config.AgentConfig{Name: "Rita", VoiceTTSEndpoint: "http://fedvoice:8080", VoiceTTSAccount: "owner",
-		VoiceTTSCertificate: "cert.pem", VoiceTTSGuidance: &guidance, FedVoice: "rita", ElevenLabsVoice: "another"}
+	agent := config.AgentConfig{Name: "Rita", VoiceTTSEndpoint: "http://voxfederaide:8080", VoiceTTSAccount: "owner",
+		VoiceTTSCertificate: "cert.pem", VoiceTTSGuidance: &guidance, VoxFederaide: "rita", ElevenLabsVoice: "another"}
 	settings := config.GlobalSettings{}
 	key := agentSpeechKey(agent, settings, "team")
 	agent = switchSpeechProvider(agent, "elevenlabs")
 	agent.VoiceTTSEndpoint = "https://eleven.example"
 	elevenKey := agentSpeechKey(agent, settings, "team")
-	agent = switchSpeechProvider(agent, "fedvoice")
-	if agent.VoiceTTSEndpoint != "http://fedvoice:8080" || agent.VoiceTTSAccount != "owner" ||
+	agent = switchSpeechProvider(agent, "voxfederaide")
+	if agent.VoiceTTSEndpoint != "http://voxfederaide:8080" || agent.VoiceTTSAccount != "owner" ||
 		agent.VoiceTTSCertificate != "cert.pem" || agent.VoiceTTSGuidance == nil || !*agent.VoiceTTSGuidance ||
-		agentSpeechKey(agent, settings, "team") != key || agent.FedVoice != "rita" {
-		t.Fatal("switching back lost a legacy FedVoice setting or its key scope")
+		agentSpeechKey(agent, settings, "team") != key || agent.VoxFederaide != "rita" {
+		t.Fatal("switching back lost a legacy VoxFederaide setting or its key scope")
 	}
 	agent = switchSpeechProvider(agent, "elevenlabs")
 	if agent.VoiceTTSEndpoint != "https://eleven.example" || agentSpeechKey(agent, settings, "team") != elevenKey ||
@@ -364,7 +364,7 @@ func TestHotwordMicToggleIgnoresKeyRepeatsAndShowsMute(t *testing.T) {
 	previousPhoneMode := iphoneMode.Swap(false)
 	t.Cleanup(func() { iphoneMode.Store(previousPhoneMode) })
 	settings := config.DefaultGlobalSettings()
-	settings.FedVoiceSTTEnabled, settings.FedVoiceHotword = true, true
+	settings.VoxFederaideSTTEnabled, settings.VoxFederaideHotword = true, true
 	if err := config.SaveGlobalSettings(settings); err != nil {
 		t.Fatal(err)
 	}

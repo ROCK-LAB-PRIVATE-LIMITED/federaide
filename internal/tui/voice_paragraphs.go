@@ -9,7 +9,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/rock-lab/fedlite/internal/config"
-	"github.com/rock-lab/fedlite/internal/fedvoice"
+	"github.com/rock-lab/fedlite/internal/voxfederaide"
 )
 
 type voiceParagraphQueue struct {
@@ -80,7 +80,7 @@ func (m *Model) queueStreamParagraphs(reply *AIMsgItem, final bool) tea.Cmd {
 		}
 		return nil
 	}
-	parts := fedvoice.SpeechParagraphs(reply.pendingContent, final)
+	parts := voxfederaide.SpeechParagraphs(reply.pendingContent, final)
 	if len(parts) <= reply.speechLines {
 		if final && q != nil {
 			q.push(nil, true)
@@ -96,9 +96,9 @@ func (m *Model) queueStreamParagraphs(reply *AIMsgItem, final bool) tea.Cmd {
 	q = newVoiceParagraphQueue()
 	q.push(pending, final)
 	reply.speechParagraphs = q
-	id := agent.FedVoice
+	id := agent.VoxFederaide
 	if id == "" {
-		id = "shared/" + fedvoice.AgentVoiceID(agent.Name)
+		id = "shared/" + voxfederaide.AgentVoiceID(agent.Name)
 	}
 	scope := m.orch.Sessions.Scope()
 	m.voice.queue = append(m.voice.queue, voiceItem{id: id, agent: agent.Name, reply: reply, paragraphs: q,

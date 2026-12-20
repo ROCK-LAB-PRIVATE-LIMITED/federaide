@@ -1130,7 +1130,7 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case voiceReplyMsg:
 		if !iphoneMode.Load() && !m.micTest && !m.voicePreview && m.mic.phase != "hold" && m.mic.phase != "transcribing" {
 			if agent, ok := m.orch.Agents.GetAgent(msg.agent.Name); ok && !agent.VoiceTTSSentences && agentVoiceEnabled(agent, config.LoadGlobalSettings()) {
-				return m, m.enqueueVoice(agent.FedVoice, agent.Name, msg.text, &agent, msg.affect)
+				return m, m.enqueueVoice(agent.VoxFederaide, agent.Name, msg.text, &agent, msg.affect)
 			}
 		}
 		return m, nil

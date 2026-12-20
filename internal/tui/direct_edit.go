@@ -75,7 +75,7 @@ func formatAgentSettingsSummary(ag config.AgentConfig, hasKey, hasBackupKey bool
 		}
 	}
 	if !iphoneMode.Load() {
-		fmt.Fprintf(&sb, "\n  voice = %s · %s", settingBoolText(agentVoiceEnabled(ag, config.LoadGlobalSettings())), ag.FedVoice)
+		fmt.Fprintf(&sb, "\n  voice = %s · %s", settingBoolText(agentVoiceEnabled(ag, config.LoadGlobalSettings())), ag.VoxFederaide)
 	}
 	return sb.String()
 }

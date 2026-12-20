@@ -17,7 +17,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/elevenlabs"
-	"github.com/rock-lab/fedlite/internal/fedvoice"
+	"github.com/rock-lab/fedlite/internal/voxfederaide"
 	"github.com/rock-lab/fedlite/internal/session"
 )
 
@@ -69,22 +69,22 @@ func setVoiceVAD(gs *config.GlobalSettings, key, value string) bool {
 	if _, ok := defaultVoiceVAD[key]; !ok || err != nil || math.IsNaN(n) || n < 0 || n > 5 || key == "energy" && n > 1 {
 		return false
 	}
-	if gs.FedVoiceVAD == nil {
-		gs.FedVoiceVAD = map[string]float64{}
+	if gs.VoxFederaideVAD == nil {
+		gs.VoxFederaideVAD = map[string]float64{}
 	}
-	gs.FedVoiceVAD[key] = n
+	gs.VoxFederaideVAD[key] = n
 	return true
 }
 
 func micVAD(gs config.GlobalSettings, key string) float64 {
-	if value, ok := gs.FedVoiceVAD[key]; ok {
+	if value, ok := gs.VoxFederaideVAD[key]; ok {
 		return value
 	}
 	return defaultVoiceVAD[key]
 }
 
 func micTrigger(gs config.GlobalSettings, key string) string {
-	if value, ok := gs.FedVoiceTriggers[key]; ok {
+	if value, ok := gs.VoxFederaideTriggers[key]; ok {
 		return value
 	}
 	return defaultVoiceTriggers[key]
@@ -97,10 +97,10 @@ func microphoneModel(gs config.GlobalSettings) string {
 		}
 		return gs.ElevenLabsSTTModel
 	}
-	if gs.FedVoiceSTTModel == "" {
+	if gs.VoxFederaideSTTModel == "" {
 		return "tiny"
 	}
-	return gs.FedVoiceSTTModel
+	return gs.VoxFederaideSTTModel
 }
 
 func (m *Model) stopMic() {
@@ -135,7 +135,7 @@ func waitMic(ctx context.Context, previous <-chan struct{}) bool {
 }
 
 func (m *Model) hotwordEnabled(gs config.GlobalSettings) bool {
-	return gs.VoiceSTTProvider != elevenlabs.Provider && (m.micTest || gs.FedVoiceSTTEnabled && gs.FedVoiceHotword)
+	return gs.VoiceSTTProvider != elevenlabs.Provider && (m.micTest || gs.VoxFederaideSTTEnabled && gs.VoxFederaideHotword)
 }
 
 func (m *Model) holdMic(key tea.KeyType, enhanced, repeat bool) tea.Cmd {
@@ -171,7 +171,7 @@ func (m *Model) holdMic(key tea.KeyType, enhanced, repeat bool) tea.Cmd {
 		m.syncLayout()
 		return release
 	}
-	if !gs.FedVoiceSTTEnabled && !m.micTest {
+	if !gs.VoxFederaideSTTEnabled && !m.micTest {
 		return m.showToast(toastInfo, uiText("voice_stt_disabled"))
 	}
 	if m.mic.phase == "transcribing" {
@@ -192,7 +192,7 @@ func (m *Model) holdMic(key tea.KeyType, enhanced, repeat bool) tea.Cmd {
 		recordCtx, end := context.WithTimeout(capture, 120*time.Second)
 		var err error
 		if waitMic(recordCtx, previous) {
-			err = fedvoice.Record(recordCtx, gs.FedVoiceMicDevice, func(frame []byte) error {
+			err = voxfederaide.Record(recordCtx, gs.VoxFederaideMicDevice, func(frame []byte) error {
 				recording = append(recording, frame...)
 				updateMicLevel(level, voiceEnergy(frame))
 				return nil
@@ -201,7 +201,7 @@ func (m *Model) holdMic(key tea.KeyType, enhanced, repeat bool) tea.Cmd {
 		close(done)
 		end()
 		action := "append"
-		if gs.FedVoiceSend {
+		if gs.VoxFederaideSend {
 			action = "submit"
 		}
 		event := micEvent{generation: gen, action: action, err: err}
@@ -267,14 +267,14 @@ func (m *Model) finishHold() {
 
 func transcribeMic(ctx context.Context, gs config.GlobalSettings, keys *config.Keystore, team string, pcm []byte) (string, error) {
 	if gs.VoiceSTTProvider == elevenlabs.Provider {
-		return transcribeElevenLabs(ctx, gs, keys, team, fedvoice.WAV(pcm))
+		return transcribeElevenLabs(ctx, gs, keys, team, voxfederaide.WAV(pcm))
 	}
 	client, err := openSTTClient(ctx, gs, keys)
 	if err != nil {
 		return "", err
 	}
 	defer client.Close()
-	return client.TranscribeWAV(ctx, microphoneModel(gs), fedvoice.WAV(pcm))
+	return client.TranscribeWAV(ctx, microphoneModel(gs), voxfederaide.WAV(pcm))
 }
 
 func transcribeElevenLabs(ctx context.Context, gs config.GlobalSettings, keys *config.Keystore, team string, wav []byte) (string, error) {
@@ -313,7 +313,7 @@ func (m *Model) handleMicTest(args []string) tea.Cmd {
 	}
 	m.appendLog(uiText("voice_mictest_title"), fmt.Sprintf(uiText("voice_mictest_info"), microphoneModel(gs),
 		micTrigger(gs, "start"), micTrigger(gs, "stop"), micTrigger(gs, "send"), micTrigger(gs, "delete"),
-		micTrigger(gs, "agent"), gs.FedVoiceMicDevice, micVAD(gs, "energy"), micVAD(gs, "silence"),
+		micTrigger(gs, "agent"), gs.VoxFederaideMicDevice, micVAD(gs, "energy"), micVAD(gs, "silence"),
 		micVAD(gs, "preroll"), micVAD(gs, "minimum")))
 	m.syncLayout()
 	return m.maybeWakeword()
@@ -350,7 +350,7 @@ func (m *Model) maybeWakeword() tea.Cmd {
 		}
 		if eleven {
 			ready := false
-			err := fedvoice.Record(ctx, gs.FedVoiceMicDevice, func(frame []byte) error {
+			err := voxfederaide.Record(ctx, gs.VoxFederaideMicDevice, func(frame []byte) error {
 				if !ready {
 					report("ready", "", nil)
 					ready = true
@@ -439,10 +439,10 @@ func streamWakewords(ctx context.Context, gs config.GlobalSettings, keys *config
 	}
 	sort.Strings(names)
 	names = names[:min(64, len(names))]
-	if err := wire.Configure(listen, gs.FedVoiceTriggers, names); err != nil {
+	if err := wire.Configure(listen, gs.VoxFederaideTriggers, names); err != nil {
 		return err
 	}
-	results := make(chan fedvoice.WakewordEvent, 16)
+	results := make(chan voxfederaide.WakewordEvent, 16)
 	readError := make(chan error, 1)
 	go func() {
 		for {
@@ -477,7 +477,7 @@ func streamWakewords(ctx context.Context, gs config.GlobalSettings, keys *config
 	go func() {
 		defer close(done)
 		transcribeWakewordDictation(listen, gs, dictation, func(ctx context.Context, job wakewordDictation) (string, error) {
-			return client.TranscribeWAV(ctx, microphoneModel(gs), fedvoice.WAV(job.pcm))
+			return client.TranscribeWAV(ctx, microphoneModel(gs), voxfederaide.WAV(job.pcm))
 		}, report)
 	}()
 	defer func() {
@@ -500,7 +500,7 @@ func streamWakewords(ctx context.Context, gs config.GlobalSettings, keys *config
 		}
 	}
 
-	err = fedvoice.Record(listen, gs.FedVoiceMicDevice, func(frame []byte) error {
+	err = voxfederaide.Record(listen, gs.VoxFederaideMicDevice, func(frame []byte) error {
 		if err := wire.Send(listen, frame); err != nil {
 			return err
 		}

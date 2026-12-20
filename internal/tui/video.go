@@ -31,7 +31,7 @@ func (m *Model) handleVideoCommand(args []string) tea.Cmd {
 func videoDictation(keys *config.Keystore) func(team, agent string) video.Transcriber {
 	return func(team, _ string) video.Transcriber {
 		settings := sttSettings(config.LoadGlobalSettings())
-		if !settings.FedVoiceSTTEnabled {
+		if !settings.VoxFederaideSTTEnabled {
 			return nil
 		}
 		return func(ctx context.Context, wav []byte) (string, error) {

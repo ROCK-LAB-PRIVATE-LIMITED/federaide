@@ -13,7 +13,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/elevenlabs"
-	"github.com/rock-lab/fedlite/internal/fedvoice"
+	"github.com/rock-lab/fedlite/internal/voxfederaide"
 )
 
 type agentVoiceDraft struct {
@@ -33,10 +33,10 @@ type agentVoiceAcceptMsg struct {
 }
 
 func agentVoiceEnabled(agent config.AgentConfig, settings config.GlobalSettings) bool {
-	if agent.FedVoiceTTS != nil {
-		return *agent.FedVoiceTTS
+	if agent.VoxFederaideTTS != nil {
+		return *agent.VoxFederaideTTS
 	}
-	return settings.FedVoiceEnabled
+	return settings.VoxFederaideEnabled
 }
 
 func agentVoiceNode() cmdNode {
@@ -68,11 +68,11 @@ func speechProviderName(provider string) string {
 	if provider == elevenlabs.Provider {
 		return "ElevenLabs"
 	}
-	return "FedVoice"
+	return "VoxFederaide"
 }
 
 func voiceProviderOptions() []cmdNode {
-	return []cmdNode{{Name: "fedvoice", Desc: uiText("voice_provider_fedvoice")},
+	return []cmdNode{{Name: "voxfederaide", Desc: uiText("voice_provider_voxfederaide")},
 		{Name: elevenlabs.Provider, Desc: uiText("voice_provider_elevenlabs")}}
 }
 
@@ -106,7 +106,7 @@ func (m *Model) agentVoiceAction(agent config.AgentConfig, args []string) tea.Cm
 	if len(args) == 0 {
 		m.appendLog(uiText("voice"), fmt.Sprintf(uiText("agent_voice_usage"), agent.Name))
 		settings := config.LoadGlobalSettings()
-		endpoint := voiceServer(agentFedVoiceEndpoint(agent, settings))
+		endpoint := voiceServer(agentVoxFederaideEndpoint(agent, settings))
 		if agent.VoiceProvider == elevenlabs.Provider {
 			endpoint, _ = elevenlabs.SpeechEndpoint(agent.VoiceTTSEndpoint)
 		}
@@ -118,7 +118,7 @@ func (m *Model) agentVoiceAction(agent config.AgentConfig, args []string) tea.Cm
 	}
 	settings, keys := config.LoadGlobalSettings(), m.orch.Keystore
 	team := m.orch.Paths.TeamDir()
-	open := func(ctx context.Context) (*fedvoice.Client, error) {
+	open := func(ctx context.Context) (*voxfederaide.Client, error) {
 		return openAgentVoiceClient(ctx, agent, settings, keys, team)
 	}
 	value := strings.TrimSpace(strings.Join(args[1:], " "))
@@ -158,13 +158,13 @@ func (m *Model) agentVoiceAction(agent config.AgentConfig, args []string) tea.Cm
 				if agent.VoiceProvider == elevenlabs.Provider {
 					return voiceOutputMsg{text: uiText("elevenlabs_key_saved"), err: keys.Set(keyName, key)}
 				}
-				message, err := verifyAndSaveVoiceKeyAs(ctx, agentFedVoiceEndpoint(agent, settings), keys, key, keyName)
+				message, err := verifyAndSaveVoiceKeyAs(ctx, agentVoxFederaideEndpoint(agent, settings), keys, key, keyName)
 				return voiceOutputMsg{text: message, err: err}
 			})
 		}
 		if agent.VoiceProvider != elevenlabs.Provider {
 			switch {
-			case operation == "account" && (value == "default" || fedvoice.ValidIdentifier(value)):
+			case operation == "account" && (value == "default" || voxfederaide.ValidIdentifier(value)):
 				agent.VoiceTTSAccount = value
 				if value == "default" {
 					agent.VoiceTTSAccount = ""
@@ -188,7 +188,7 @@ func (m *Model) agentVoiceAction(agent config.AgentConfig, args []string) tea.Cm
 			return m.saveAgentVoice(agent)
 		}
 	case "provider":
-		if value == "fedvoice" || value == elevenlabs.Provider {
+		if value == "voxfederaide" || value == elevenlabs.Provider {
 			agent = switchSpeechProvider(agent, value)
 			m.stopAgentSpeech(agent.Name)
 			return m.saveAgentVoiceRoute(agent)
@@ -205,7 +205,7 @@ func (m *Model) agentVoiceAction(agent config.AgentConfig, args []string) tea.Cm
 		}
 	case "yes", "no":
 		enabled := operation == "yes"
-		agent.FedVoiceTTS = &enabled
+		agent.VoxFederaideTTS = &enabled
 		if !enabled {
 			m.stopAgentSpeech(agent.Name)
 		}
@@ -225,7 +225,7 @@ func (m *Model) agentVoiceAction(agent config.AgentConfig, args []string) tea.Cm
 			return m.saveAgentVoice(agent)
 		}
 		if voiceID.MatchString(value) {
-			agent.FedVoice = value
+			agent.VoxFederaide = value
 			return m.saveAgentVoice(agent)
 		}
 	case "list":
@@ -277,11 +277,11 @@ func (m *Model) agentVoiceAction(agent config.AgentConfig, args []string) tea.Cm
 			m.stopMic()
 			m.voicePreview = true
 			return m.voiceCommand(func(ctx context.Context) voiceOutputMsg {
-				return voiceOutputMsg{text: uiText("agent_voice_draft_ready"), preview: true, err: fedvoice.Play(ctx, bytes.NewReader(localDraft.audio))}
+				return voiceOutputMsg{text: uiText("agent_voice_draft_ready"), preview: true, err: voxfederaide.Play(ctx, bytes.NewReader(localDraft.audio))}
 			})
 		}
 		if value == "" {
-			value = agent.FedVoice
+			value = agent.VoxFederaide
 		}
 		return m.queueVoice(value, agent.Name, uiText("voice_sample"))
 	case "discard":
@@ -326,8 +326,8 @@ func (m *Model) agentVoiceAction(agent config.AgentConfig, args []string) tea.Cm
 }
 
 func switchSpeechProvider(agent config.AgentConfig, provider string) config.AgentConfig {
-	if agent.VoiceProvider == "" && provider == "fedvoice" || agent.VoiceProvider == provider {
-		// Preserve the implicit FedVoice provider, which is also part of older key names.
+	if agent.VoiceProvider == "" && provider == "voxfederaide" || agent.VoiceProvider == provider {
+		// Preserve the implicit VoxFederaide provider, which is also part of older key names.
 		return agent
 	}
 	if agent.VoiceTTSRoutes == nil {
@@ -339,7 +339,7 @@ func switchSpeechProvider(agent config.AgentConfig, provider string) config.Agen
 		Endpoint: agent.VoiceTTSEndpoint, Account: agent.VoiceTTSAccount,
 		Certificate: agent.VoiceTTSCertificate, Guidance: agent.VoiceTTSGuidance,
 	}
-	if provider == "fedvoice" {
+	if provider == "voxfederaide" {
 		if _, explicit := agent.VoiceTTSRoutes[provider]; !explicit {
 			if _, implicit := agent.VoiceTTSRoutes[""]; implicit {
 				provider = ""
@@ -380,7 +380,7 @@ func agentVoiceServer(provider, value string) (string, error) {
 		}
 		return endpoint, nil
 	}
-	return fedvoice.UserServerAddress(value)
+	return voxfederaide.UserServerAddress(value)
 }
 
 func (m *Model) saveAgentVoiceRoute(agent config.AgentConfig) tea.Cmd {
@@ -414,9 +414,9 @@ func (m *Model) finishAgentVoiceAccept(msg agentVoiceAcceptMsg) tea.Cmd {
 	if m.voiceDraft.agent == msg.agent && m.voiceDraft.id == msg.id && bytes.Equal(m.voiceDraft.audio, msg.audio) {
 		m.voiceDraft = agentVoiceDraft{}
 	}
-	agent.FedVoice = msg.id
+	agent.VoxFederaide = msg.id
 	if m.onb != nil && m.onb.step == onbStepVoice && strings.EqualFold(m.onb.draft.Name, msg.agent) {
-		m.onb.draft.FedVoice = msg.id
+		m.onb.draft.VoxFederaide = msg.id
 		m.showOnboardingStep(onbStepVoice)
 		return m.showToast(toastSuccess, uiText("agent_voice_accepted"))
 	}

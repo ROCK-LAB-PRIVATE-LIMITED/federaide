@@ -1,4 +1,4 @@
-package fedvoice
+package voxfederaide
 
 import (
 	"context"
@@ -108,15 +108,15 @@ func TestHTTPVoiceDNSOnlyReturnsPrivateDialTargets(t *testing.T) {
 	public := netip.MustParseAddr("203.0.113.9")
 	lookup := func(_ context.Context, _, host string) ([]netip.Addr, error) {
 		switch host {
-		case "fedvoice":
+		case "voxfederaide":
 			return nil, errors.New("no unqualified DNS record")
-		case "fedvoice.local":
+		case "voxfederaide.local":
 			return []netip.Addr{public, private}, nil
 		default:
 			return []netip.Addr{public}, nil
 		}
 	}
-	if addrs, err := lanAddresses(t.Context(), "fedvoice", lookup); err != nil || len(addrs) != 1 || addrs[0] != private {
+	if addrs, err := lanAddresses(t.Context(), "voxfederaide", lookup); err != nil || len(addrs) != 1 || addrs[0] != private {
 		t.Fatalf("LAN alias resolved to %v (%v)", addrs, err)
 	}
 	if _, err := lanAddresses(t.Context(), "public.example", lookup); err == nil {
