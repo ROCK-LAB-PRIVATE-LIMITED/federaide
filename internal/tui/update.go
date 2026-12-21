@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"net/http"
-	"os"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -31,7 +30,7 @@ func (m *Model) startUpdate() tea.Cmd {
 	m.appUpdate = job
 	iphone := IsIPhoneMode()
 	return func() tea.Msg {
-		dest, err := os.Executable()
+		dest, err := selfupdate.Executable()
 		if err != nil {
 			return updateResult{err: err}
 		}
