@@ -40,8 +40,13 @@ type Result struct {
 	TranscriptSource                       string
 	YouTubePreview                         bool
 	Frames                                 []Frame
-	Thumbnail                              string
+	Thumbnail, Spectrum                    string
 	AudioError, MediaError                 error
+	SpectrumError                          error
+}
+
+func Prepare(ctx context.Context, source, cache string, count int, transcribe Transcriber) (Result, error) {
+	return PrepareWithProgress(ctx, source, cache, count, transcribe, nil)
 }
 
 func IsFile(path string) bool {

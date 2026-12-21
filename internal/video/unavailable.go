@@ -2,10 +2,13 @@
 
 package video
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 const Available = false
 
-func Prepare(context.Context, string, string, int, Transcriber) (Result, error) {
+func PrepareWithProgress(context.Context, string, string, int, Transcriber, func(time.Duration)) (Result, error) {
 	return Result{}, ErrUnavailable
 }

@@ -20,6 +20,7 @@ require (
 	github.com/doug/termtex v0.0.0-20260918165034-c407d5cf5251
 	github.com/go-avkit/avkit v0.25.1
 	github.com/go-avkit/decode v0.20.4
+	github.com/go-fft/fft v0.45.0
 	github.com/go-images/heif v0.1.0
 	github.com/go-opentype/fonts v0.14.0
 	github.com/go-opentype/opentype v0.22.0
@@ -68,7 +69,6 @@ require (
 	github.com/go-avkit/h265 v0.24.2 // indirect
 	github.com/go-avkit/vpx v0.5.2 // indirect
 	github.com/go-dsp/signal v0.2.0 // indirect
-	github.com/go-fft/fft v0.45.0 // indirect
 	github.com/go-gfx/gfx v0.41.0 // indirect
 	github.com/go-images/jpeg v0.3.0 // indirect
 	github.com/go-images/jpeg2000 v0.14.0 // indirect

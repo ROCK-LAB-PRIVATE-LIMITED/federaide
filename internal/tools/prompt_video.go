@@ -120,7 +120,17 @@ func renderTimedInput(ctx context.Context, source, label string, logFn func(stri
 	if logFn != nil {
 		logFn(i18n.T("video_preparing", "Preparing media attachment…"))
 	}
-	out, err := video.Prepare(ctx, source, filepath.Join(config.SysDir(), "video_frames"), state.frames, state.transcribe)
+	var waterfallProgress func(time.Duration)
+	if logFn != nil {
+		waterfallProgress = func(processed time.Duration) {
+			if processed == 0 {
+				logFn(i18n.T("video_audio_waterfall_calculating", "Calculating audio FFT waterfall…"))
+			} else {
+				logFn(i18n.Tf("video_audio_waterfall_progress", "Calculating audio FFT waterfall… %s of audio processed.", video.Timestamp(processed)))
+			}
+		}
+	}
+	out, err := video.PrepareWithProgress(ctx, source, filepath.Join(config.SysDir(), "video_frames"), state.frames, state.transcribe, waterfallProgress)
 	if err != nil {
 		return timedInputFailure(ctx, err, logFn), false
 	}
@@ -147,6 +157,12 @@ func renderTimedInput(ctx context.Context, source, label string, logFn func(stri
 			}
 		}
 	}
+	if out.Spectrum != "" {
+		fmt.Fprintf(&text, "%s\n[Attached Image: %s]\n",
+			i18n.T("video_audio_spectrum", "Audio FFT waterfall (time across, frequency up, color in dBFS)"), out.Spectrum)
+	} else if out.SpectrumError != nil && !errors.Is(out.AudioError, out.SpectrumError) {
+		fmt.Fprintln(&text, i18n.Tf("video_audio_spectrum_failed", "Audio FFT waterfall unavailable: %s", safeMediaText(out.SpectrumError.Error(), 600)))
+	}
 	for _, frame := range out.Frames {
 		fmt.Fprintf(&text, "Video frame at %s\n[Attached Image: %s]\n", video.Timestamp(frame.Time), frame.Path)
 	}
@@ -161,7 +177,12 @@ func renderTimedInput(ctx context.Context, source, label string, logFn func(stri
 	}
 	text.WriteString("[End media attachment]\n")
 	if logFn != nil {
-		logFn(i18n.Tf("video_attached_frames", "Media attached with %d sampled frames.", len(out.Frames)))
+		if len(out.Frames) > 0 || out.Spectrum == "" {
+			logFn(i18n.Tf("video_attached_frames", "Media attached with %d sampled frames.", len(out.Frames)))
+		}
+		if out.Spectrum != "" {
+			logFn(i18n.T("video_audio_waterfall_attached", "Audio FFT waterfall attached."))
+		}
 		if status != "" {
 			logFn(status)
 		} else if out.Transcript != "" {

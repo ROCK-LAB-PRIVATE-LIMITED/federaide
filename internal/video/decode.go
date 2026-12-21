@@ -11,7 +11,6 @@ import (
 	"image/png"
 	"io"
 	"math"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,16 +24,11 @@ const (
 	Available  = true
 	mediaLimit = 96 << 20
 	maxLength  = 30 * time.Minute
+	audioRate  = 16000
 )
 
-func Prepare(ctx context.Context, source, cache string, count int, transcribe Transcriber) (Result, error) {
-	audioOnly := IsAudio(source)
-	if parsed, err := url.Parse(source); err == nil && parsed.Host != "" {
-		audioOnly = IsAudio(parsed.Path)
-	}
-	if audioOnly && transcribe == nil {
-		return Result{}, ErrSTTOff
-	}
+// PrepareWithProgress reports the amount of audio processed for the waterfall.
+func PrepareWithProgress(ctx context.Context, source, cache string, count int, transcribe Transcriber, progress func(time.Duration)) (Result, error) {
 	parent := ctx
 	ctx, cancel := context.WithTimeout(parent, 6*time.Minute)
 	defer cancel()
@@ -69,13 +63,10 @@ func Prepare(ctx context.Context, source, cache string, count int, transcribe Tr
 			if videoTrack {
 				result.Frames, mediaErr = sampleFrames(ctx, reader, dir, count)
 			}
-			switch {
-			case !audioTrack:
+			if audioTrack {
+				prepareAudioTrack(ctx, reader, dir, transcribe, progress, &result)
+			} else {
 				result.AudioError = ErrNoAudio
-			case transcribe == nil:
-				result.AudioError = ErrSTTOff
-			default:
-				result.Transcript, result.AudioError = transcribeTrack(ctx, reader, transcribe)
 			}
 		}
 		result.MediaError = mediaErr
@@ -83,16 +74,19 @@ func Prepare(ctx context.Context, source, cache string, count int, transcribe Tr
 	if result.Transcript != "" {
 		result.TranscriptSource = "configured dictation provider"
 	}
-	if len(result.Frames) == 0 && result.Thumbnail == "" {
+	if len(result.Frames) == 0 && result.Thumbnail == "" && result.Spectrum == "" {
 		_ = os.RemoveAll(dir)
 	}
 	if parent.Err() != nil {
 		_ = os.RemoveAll(dir)
 		return Result{}, parent.Err()
 	}
-	if !result.YouTubePreview && len(result.Frames) == 0 && result.Thumbnail == "" && result.Title == "" && result.Transcript == "" {
+	if !result.YouTubePreview && len(result.Frames) == 0 && result.Thumbnail == "" && result.Spectrum == "" && result.Title == "" && result.Transcript == "" {
 		if result.MediaError != nil {
 			return Result{}, result.MediaError
+		}
+		if result.SpectrumError != nil {
+			return Result{}, result.SpectrumError
 		}
 		if result.AudioError != nil {
 			return Result{}, result.AudioError
@@ -282,45 +276,96 @@ func frameImage(p *decode.Frame, maxSide int) (*image.YCbCr, error) {
 		copyPlane(out.Cb, p.Cb, p.CStride, cw, ch, p.BitDepthC), copyPlane(out.Cr, p.Cr, p.CStride, cw, ch, p.BitDepthC))
 }
 
-func transcribeTrack(ctx context.Context, reader *container.Reader, transcribe Transcriber) (string, error) {
-	id, err := decode.FirstAudioTrack(reader)
-	if err != nil {
-		return "", err
+func prepareAudioTrack(ctx context.Context, reader *container.Reader, dir string, transcribe Transcriber, progress func(time.Duration), result *Result) {
+	waterfall := newAudioWaterfall()
+	nextUpdate := time.Now().Add(time.Second)
+	if progress != nil {
+		progress(0)
 	}
-	config, err := reader.TrackConfig(id)
-	if err != nil {
-		return "", err
+	result.SpectrumError = decodeAudioTrack(ctx, reader, func(sample int16) error {
+		waterfall.add(sample)
+		if progress != nil && waterfall.samples%audioRate == 0 && time.Now().After(nextUpdate) {
+			progress(time.Duration(waterfall.samples) * time.Second / audioRate)
+			nextUpdate = time.Now().Add(time.Second)
+		}
+		return nil
+	})
+	if result.SpectrumError == nil {
+		path := filepath.Join(dir, "audio-waterfall.png")
+		if err := savePNG(path, waterfall.image()); err != nil {
+			_ = os.Remove(path)
+			result.SpectrumError = err
+		} else {
+			result.Spectrum = path
+		}
 	}
-	audio, err := decode.NewAudioTrack(config, decode.AudioConfig{})
-	if err != nil {
-		return "", err
+
+	// Finish the PNG before optional provider I/O. Decode again for speech so
+	// only one WAV chunk is held in memory and no intermediate audio is saved.
+	if transcribe == nil {
+		result.AudioError = ErrSTTOff
+	} else {
+		result.Transcript, result.AudioError = transcribeAudioTrack(ctx, reader, transcribe)
 	}
-	defer audio.Close()
-	samples, err := reader.Samples(id)
-	if err != nil {
-		return "", err
-	}
+}
+
+func transcribeAudioTrack(ctx context.Context, reader *container.Reader, transcribe Transcriber) (string, error) {
+	const chunkBytes = audioRate * 45 * 2
+	pcm := make([]byte, 0, chunkBytes)
 	var transcript strings.Builder
-	const rate, chunkSamples = 16000, 16000 * 45
-	pcm := make([]byte, 0, chunkSamples*2)
-	var phase, valueCount, inputRate int
-	var sum float64
-	var outputSamples int
+	var sentSamples int
 	send := func() error {
 		if len(pcm) == 0 {
 			return nil
 		}
-		begin := time.Duration(outputSamples-len(pcm)/2) * time.Second / rate
-		text, err := transcribe(ctx, monoWAV(pcm, rate))
+		begin := time.Duration(sentSamples) * time.Second / audioRate
+		text, err := transcribe(ctx, monoWAV(pcm, audioRate))
 		if text = strings.TrimSpace(text); text != "" {
 			fmt.Fprintf(&transcript, "%s %s\n", Timestamp(begin), text)
 		}
+		sentSamples += len(pcm) / 2
 		pcm = pcm[:0]
 		if err != nil {
 			return fmt.Errorf("dictation provider at %s: %w", Timestamp(begin), err)
 		}
 		return nil
 	}
+	err := decodeAudioTrack(ctx, reader, func(sample int16) error {
+		pcm = binary.LittleEndian.AppendUint16(pcm, uint16(sample))
+		if len(pcm) == chunkBytes {
+			return send()
+		}
+		return nil
+	})
+	if err == nil {
+		err = send()
+	}
+	if err == nil && transcript.Len() == 0 {
+		err = ErrNoSpeech
+	}
+	return transcript.String(), err
+}
+
+func decodeAudioTrack(ctx context.Context, reader *container.Reader, emit func(int16) error) error {
+	id, err := decode.FirstAudioTrack(reader)
+	if err != nil {
+		return err
+	}
+	config, err := reader.TrackConfig(id)
+	if err != nil {
+		return err
+	}
+	audio, err := decode.NewAudioTrack(config, decode.AudioConfig{})
+	if err != nil {
+		return err
+	}
+	defer audio.Close()
+	samples, err := reader.Samples(id)
+	if err != nil {
+		return err
+	}
+	var phase, valueCount, inputRate, outputSamples int
+	var sum float64
 	appendAudio := func(buffers []decode.Audio) error {
 		for _, buffer := range buffers {
 			size := buffer.Format.Size()
@@ -345,25 +390,26 @@ func transcribeTrack(ctx context.Context, reader *container.Reader, transcribe T
 				}
 				sum += mixed / float64(buffer.Channels)
 				valueCount++
-				phase += rate
+				phase += audioRate
 				value := sum / float64(valueCount)
 				if math.IsNaN(value) {
 					value = 0
 				}
 				for phase >= inputRate {
 					phase -= inputRate
-					pcm = binary.LittleEndian.AppendUint16(pcm, uint16(int16(min(32767, max(-32768, value*32768)))))
 					outputSamples++
-					if outputSamples > int(maxLength.Seconds())*rate {
+					if outputSamples > int(maxLength.Seconds())*audioRate {
 						return errors.New("audio exceeds 30 minutes")
 					}
-					if len(pcm) == chunkSamples*2 {
-						if err := send(); err != nil {
-							return err
-						}
+					sample := int16(min(32767, max(-32768, value*32768)))
+					if outputSamples%audioRate == 0 && ctx.Err() != nil {
+						return ctx.Err()
+					}
+					if err := emit(sample); err != nil {
+						return err
 					}
 				}
-				if phase < rate {
+				if phase < audioRate {
 					sum, valueCount = 0, 0
 				}
 			}
@@ -371,32 +417,28 @@ func transcribeTrack(ctx context.Context, reader *container.Reader, transcribe T
 		return nil
 	}
 	for _, sample := range samples {
-		if ctx.Err() != nil {
-			return transcript.String(), ctx.Err()
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 		block, err := audio.DecodeSample(sample)
 		if err != nil {
-			return transcript.String(), err
+			return err
 		}
 		if err := appendAudio(block); err != nil {
-			return transcript.String(), err
+			return err
 		}
 	}
 	tail, err := audio.Flush()
-	if err == nil {
-		err = appendAudio(tail)
+	if err != nil {
+		return err
 	}
-	if err == nil {
-		err = send()
+	if err := appendAudio(tail); err != nil {
+		return err
 	}
-	if err == nil && transcript.Len() == 0 {
-		if outputSamples == 0 {
-			err = ErrNoSamples
-		} else {
-			err = ErrNoSpeech
-		}
+	if outputSamples == 0 {
+		return ErrNoSamples
 	}
-	return transcript.String(), err
+	return ctx.Err()
 }
 
 func monoWAV(pcm []byte, rate uint32) []byte {
