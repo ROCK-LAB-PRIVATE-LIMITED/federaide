@@ -28,22 +28,15 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Inject pyproject.toml Version into Landing Page & Sitemap
+      - name: Inject VERSION into Landing Page & Sitemap
         run: |
           python - << 'EOF'
-          import re, tomllib, datetime
+          import re, datetime
 
-          # 1. Read version from pyproject.toml
-          with open("pyproject.toml", "rb") as f:
-              data = tomllib.load(f)
-              version = data.get("project", {}).get("version")
-              if not version:
-                  version = data.get("tool", {}).get("poetry", {}).get("version")
-
-          if not version:
-              raise ValueError("Could not extract version from pyproject.toml")
-
-          print(f" Extracted version from pyproject.toml: {version}")
+          with open("VERSION", encoding="utf-8") as f:
+              version = f.read().strip().removeprefix("v")
+          if not re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+", version):
+              raise ValueError("Invalid VERSION")
 
           # 2. Update softwareVersion in landing/index.html
           with open("landing/index.html", "r", encoding="utf-8") as f:

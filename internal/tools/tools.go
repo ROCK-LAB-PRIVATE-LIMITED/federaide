@@ -1,0 +1,950 @@
+/*
+ * FEDERaiDE-Lite is a TUI agent harness that runs (almost) everywhere.
+ * Copyright (C) 2026-2027  ROCK LAB PRIVATE LIMITED
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published
+ * by the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+package tools
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math/rand"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/debuglog"
+	"github.com/rock-lab/fedlite/internal/i18n"
+	"github.com/rock-lab/fedlite/internal/publichttp"
+	"golang.org/x/net/html"
+	"websearch"
+	"websearch/provider"
+	"websearch/provider/errs"
+)
+
+var (
+	searchMu         sync.Mutex
+	lastSearchTime   float64
+	b64JunkRe        = regexp.MustCompile(`[A-Za-z0-9+/=]{100,}`)
+	promptRefRe      = regexp.MustCompile(`(?s:` + pathPasteOpen + `(.*?)` + pathPasteClose + `)|(^|\s)&("[^"\r\n]+"|'[^'\r\n]+'|(?:\\ |\S)+)`)
+	protectedPasteRe = regexp.MustCompile(`(?s)<!--\s*FEDLITE_PASTE\b[^>]*-->[\s\S]*?<!--\s*/FEDLITE_PASTE\s*-->|\[ImageBase64:\s*[^\]]+\]`)
+)
+
+func GetSafePath(workspaceDir, targetPath string) (absPath string, relPath string, err error) {
+	baseAbs, err := filepath.Abs(workspaceDir)
+	if err != nil {
+		return "", "", err
+	}
+	var resolved string
+	if filepath.IsAbs(targetPath) {
+		resolved = filepath.Clean(targetPath)
+	} else {
+		resolved = filepath.Clean(filepath.Join(baseAbs, targetPath))
+	}
+	rel, err := filepath.Rel(baseAbs, resolved)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", "", errors.New("Security Violation: Path is outside the allowed directory. Access Denied.")
+	}
+	return resolved, rel, nil
+}
+
+func FormatNumberedLines(lines []string, startLineNum int, totalLines int) string {
+	if len(lines) == 0 {
+		return ""
+	}
+	maxLine := startLineNum + len(lines) - 1
+	if totalLines > maxLine {
+		maxLine = totalLines
+	}
+	width := len(fmt.Sprintf("%d", maxLine))
+	var out []string
+	for i, line := range lines {
+		clean := strings.TrimRight(line, "\r\n")
+		out = append(out, fmt.Sprintf("%*d: %s", width, startLineNum+i, clean))
+	}
+	return strings.Join(out, "\n")
+}
+
+var (
+	ampersandImageExts = map[string]bool{
+		".jpg": true, ".jpeg": true, ".jfif": true, ".jpe": true, ".jif": true,
+		".png": true, ".gif": true, ".webp": true, ".bmp": true, ".heic": true, ".heif": true,
+	}
+	ampersandIgnoreDirs = map[string]bool{
+		".git": true, "node_modules": true, "__pycache__": true,
+		"venv": true, ".venv": true, ".federate_worktrees": true, ".fedlite_worktrees": true,
+	}
+)
+
+// ExpandAmpersandRefs expands &file and &folder tokens inside the workspace.
+// Single text files use numbered lines; image files attach via [Attached Image: ...];
+// folders recursively attach UTF-8 text with `--- relpath ---` headers within a byte budget.
+func ExpandAmpersandRefs(workspaceDir, prompt string, logFn func(string)) string {
+	return ExpandAmpersandRefsContext(context.Background(), workspaceDir, prompt, logFn)
+}
+
+func ExpandAmpersandRefsContext(ctx context.Context, workspaceDir, prompt string, logFn func(string)) string {
+	expanded, _ := expandPromptReferences(ctx, workspaceDir, prompt, logFn, false)
+	return expanded
+}
+
+// ExpandPromptWithDisplay also provides a display copy when a media reference
+// changes what the user should see. The outgoing prompt keeps cached PNG paths
+// until the model client encodes them as base64.
+func ExpandPromptWithDisplay(ctx context.Context, workspaceDir, prompt string, logFn func(string)) (string, string) {
+	return expandPromptReferences(ctx, workspaceDir, prompt, logFn, true)
+}
+
+func expandPromptReferences(ctx context.Context, workspaceDir, prompt string, logFn func(string), withDisplay bool) (string, string) {
+	if !HasPromptReferences(prompt) {
+		return prompt, ""
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	original := prompt
+	if videoEnabled() {
+		if ctx.Value(videoInputKey{}) == nil {
+			ctx = WithVideoInput(ctx, nil)
+		}
+		prompt = wrapPlainTimedPaths(workspaceDir, prompt)
+	}
+	locs := promptRefRe.FindAllStringSubmatchIndex(prompt, -1)
+	if len(locs) == 0 {
+		return prompt + renderVideoLinks(ctx, original, logFn), ""
+	}
+
+	protectedRanges := protectedPasteRe.FindAllStringIndex(prompt, -1)
+	inProtected := func(pos int) bool {
+		for _, r := range protectedRanges {
+			if pos >= r[0] && pos < r[1] {
+				return true
+			}
+		}
+		return false
+	}
+
+	lowMem := lowMemoryPDF.Load()
+	textBudget, maxLines := 2*1024*1024, 3000
+	mediaRemaining := 6
+	if lowMem {
+		textBudget, maxLines = 512*1024, 1500
+	}
+	var out, display strings.Builder
+	cursor, displayCursor := 0, 0
+	replaceDisplay := func(start, end int, replacement string) {
+		if withDisplay {
+			display.WriteString(prompt[displayCursor:start])
+			display.WriteString(replacement)
+			displayCursor = end
+		}
+	}
+	for _, m := range locs {
+		if ctx != nil && ctx.Err() != nil {
+			return prompt, ""
+		}
+		out.WriteString(prompt[cursor:m[0]])
+		cursor = m[1]
+		if m[2] >= 0 {
+			if inProtected(m[0]) {
+				out.WriteString(prompt[m[0]:m[1]])
+				continue
+			}
+			attachment, visible := renderPathPaste(ctx, workspaceDir, prompt[m[2]:m[3]], &mediaRemaining, logFn)
+			out.WriteString(attachment)
+			replaceDisplay(m[0], m[1], visible)
+			continue
+		}
+		if inProtected(m[6]) {
+			out.WriteString(prompt[m[0]:m[1]])
+			continue
+		}
+
+		fullMatch := prompt[m[0]:m[1]]
+		leadingWS := prompt[m[4]:m[5]]
+		rawTok := prompt[m[6]:m[7]]
+		rawPath := unquoteMediaPath(strings.ReplaceAll(rawTok, `\ `, " "))
+		if rawPath == "" || strings.HasPrefix(rawPath, "&") {
+			out.WriteString(fullMatch)
+			continue
+		}
+
+		safePath, dispPath, err := GetSafePath(workspaceDir, rawPath)
+		suffix := ""
+		var info os.FileInfo
+		if err == nil {
+			info, err = os.Stat(safePath)
+		}
+		if err != nil {
+			trimmed := strings.TrimRight(rawPath, ",.:;!?)]}")
+			if trimmed != "" && trimmed != rawPath {
+				if sp, dp, sErr := GetSafePath(workspaceDir, trimmed); sErr == nil {
+					if st, stErr := os.Stat(sp); stErr == nil {
+						safePath, dispPath, info, err = sp, dp, st, nil
+						suffix = rawPath[len(trimmed):]
+					}
+				}
+			}
+		}
+		if err != nil {
+			if logFn != nil {
+				logFn(fmt.Sprintf("Path not found or denied for &%s: %v", rawPath, err))
+			}
+			out.WriteString(fullMatch)
+			continue
+		}
+
+		slashDisp := filepath.ToSlash(dispPath)
+		if !info.IsDir() {
+			if !info.Mode().IsRegular() {
+				out.WriteString(fullMatch)
+				continue
+			}
+			if isAttachmentMedia(safePath) {
+				if videoEnabled() && (isTimedMedia(safePath) || strings.EqualFold(filepath.Ext(safePath), ".gif")) {
+					if _, ok := workspaceMediaPath(workspaceDir, safePath); !ok {
+						out.WriteString(fullMatch)
+						continue
+					}
+				}
+				out.WriteString(leadingWS)
+				attachment, attached := renderPromptMedia(ctx, safePath, slashDisp, &mediaRemaining, logFn)
+				if attached {
+					out.WriteString(attachment)
+					out.WriteString(suffix)
+					replaceDisplay(m[5], m[1]-len(suffix), mediaPasteLabel(safePath))
+				} else {
+					out.WriteString(strings.TrimPrefix(fullMatch, leadingWS))
+					if attachment != "" {
+						out.WriteByte('\n')
+						out.WriteString(attachment)
+					}
+				}
+				continue
+			}
+			if textBudget <= 0 {
+				out.WriteString(leadingWS + fmt.Sprintf("[Attachment limit reached: %s]", slashDisp) + suffix)
+				continue
+			}
+			data, clipped, rErr := readTextPrefix(safePath, textBudget)
+			if rErr != nil {
+				if logFn != nil {
+					logFn(fmt.Sprintf("Failed to read %s: %v", slashDisp, rErr))
+				}
+				out.WriteString(fullMatch)
+				continue
+			}
+			lines, extraLines := textLines(data, maxLines)
+			clipped = clipped || extraLines
+			numbered := FormatNumberedLines(lines, 1, len(lines))
+			textBudget = max(0, textBudget-len(numbered)-len(slashDisp)-1)
+			if clipped {
+				numbered += "\n... (Attachment truncated. Use read to inspect more lines.)"
+			}
+			if logFn != nil {
+				logFn(i18n.Tf("log_attached_file", "Attached file '%s' (%d lines)", slashDisp, len(lines)))
+			}
+			out.WriteString(leadingWS + fmt.Sprintf("\n<!-- FEDLITE_ATTACH_FILE path=%q lines=%d -->\n--- Content of %s ---\n%s\n--- End of %s ---\n<!-- /FEDLITE_ATTACH_FILE -->\n", slashDisp, len(lines), slashDisp, numbered, slashDisp) + suffix)
+			continue
+		}
+
+		if textBudget <= 0 {
+			out.WriteString(leadingWS + fmt.Sprintf("[Attachment limit reached: %s]", slashDisp) + suffix)
+			continue
+		}
+		folder, err := readTextFolder(ctx, safePath, false, lowMem, min(textBudget, textFolderBudget(lowMem)))
+		if err != nil {
+			if ctx != nil && ctx.Err() != nil {
+				return prompt, ""
+			}
+			if logFn != nil {
+				logFn(fmt.Sprintf("Failed to read %s: %v", slashDisp, err))
+			}
+			out.WriteString(fullMatch)
+			continue
+		}
+		if len(folder.names) == 0 && folder.skipped == 0 && !folder.incomplete {
+			if logFn != nil {
+				logFn("No decodable text files found in " + slashDisp)
+			}
+			out.WriteString(leadingWS + fmt.Sprintf("[No readable text files in %s]", slashDisp) + suffix)
+			continue
+		}
+		preview := strings.Join(folder.names[:min(6, len(folder.names))], ", ")
+		if len(folder.names) > 6 {
+			preview += fmt.Sprintf(", +%d more", len(folder.names)-6)
+		}
+		if logFn != nil {
+			logFn(i18n.Tf("log_attached_dir", "Attached %d text file(s) from '%s': %s", len(folder.names), slashDisp, preview))
+		}
+		textBudget = max(0, textBudget-len(folder.text)-len(slashDisp)-1)
+		out.WriteString(leadingWS)
+		fmt.Fprintf(&out, "\n<!-- FEDLITE_ATTACH_DIR path=%q count=%d files=%q -->\n%s", slashDisp, len(folder.names), preview, folder.text)
+		out.WriteString(folder.omissionNote())
+		out.WriteString("\n<!-- /FEDLITE_ATTACH_DIR -->\n" + suffix)
+	}
+	out.WriteString(prompt[cursor:])
+	if displayCursor > 0 {
+		display.WriteString(prompt[displayCursor:])
+	}
+	return out.String() + renderVideoLinks(ctx, original, logFn), display.String()
+}
+
+// --- save_file & edit_file ---
+
+func SaveFile(workspaceDir, targetPath, content string, logFn func(string)) string {
+	safePath, dispPath, err := GetSafePath(workspaceDir, targetPath)
+	if err != nil {
+		return fmt.Sprintf("Error saving file: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(safePath), 0o755); err != nil {
+		return fmt.Sprintf("Error saving file: %v", err)
+	}
+	if logFn != nil {
+		logFn(i18n.Tf("log_saving_file", "Saving file: %s", dispPath))
+	}
+	if err := os.WriteFile(safePath, []byte(content), 0o644); err != nil {
+		return fmt.Sprintf("Error saving file: %v", err)
+	}
+	return "Successfully saved " + dispPath
+}
+
+func ValidateEditFile(workspaceDir, targetPath, search string) (safePath, dispPath, content string, errMsg string) {
+	if strings.TrimSpace(targetPath) == "" {
+		return "", "", "", "Error editing file: No filepath provided."
+	}
+	sp, dp, err := GetSafePath(workspaceDir, targetPath)
+	if err != nil {
+		return "", "", "", fmt.Sprintf("Error editing file: %v", err)
+	}
+	raw, err := os.ReadFile(sp)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "", "", "", fmt.Sprintf("Error editing file: File '%s' does not exist.", dp)
+		}
+		return "", "", "", fmt.Sprintf("Error editing file: %v", err)
+	}
+	orig := string(raw)
+	normOrig := strings.ReplaceAll(orig, "\r\n", "\n")
+	normSearch := strings.ReplaceAll(search, "\r\n", "\n")
+	if normSearch == "" {
+		return "", "", "", "Error editing file: 'search' block cannot be empty."
+	}
+	count := strings.Count(normOrig, normSearch)
+	if count == 0 {
+		return "", "", "", fmt.Sprintf("Error editing file: No match found for the search block in '%s'. Please re-read the file to get exact indentation/content and retry.", dp)
+	}
+	if count > 1 {
+		return "", "", "", fmt.Sprintf("Error editing file: Multiple matches (%d) found for the search block in '%s'. Please provide more surrounding context.", count, dp)
+	}
+	return sp, dp, orig, ""
+}
+
+func EditFile(workspaceDir, targetPath, search, replace string, logFn func(string)) string {
+	safePath, dispPath, orig, errMsg := ValidateEditFile(workspaceDir, targetPath, search)
+	if errMsg != "" {
+		if strings.Contains(errMsg, "No match found") {
+			return "Error: No match found"
+		}
+		if strings.Contains(errMsg, "Multiple matches") {
+			return "Error: Multiple matches found, this is not allowed, be more specific"
+		}
+		return errMsg
+	}
+	if logFn != nil {
+		logFn(i18n.Tf("log_editing_file", "Editing file: %s", dispPath))
+	}
+
+	var newContent string
+	var matchIdx int
+	if strings.Contains(orig, search) {
+		matchIdx = strings.Index(orig, search)
+		newContent = strings.Replace(orig, search, replace, 1)
+	} else {
+		normOrig := strings.ReplaceAll(orig, "\r\n", "\n")
+		normSearch := strings.ReplaceAll(search, "\r\n", "\n")
+		normReplace := strings.ReplaceAll(replace, "\r\n", "\n")
+		matchIdx = strings.Index(normOrig, normSearch)
+		newContent = strings.Replace(normOrig, normSearch, normReplace, 1)
+	}
+
+	if err := os.WriteFile(safePath, []byte(newContent), 0o644); err != nil {
+		return fmt.Sprintf("Error editing file: %v", err)
+	}
+
+	lines := strings.Split(strings.TrimSuffix(newContent, "\n"), "\n")
+	if newContent == "" {
+		return fmt.Sprintf("Successfully edited %s (file is now empty).", dispPath)
+	}
+	totalLines := len(lines)
+	startLineIdx := strings.Count(newContent[:matchIdx], "\n")
+	repLines := strings.Split(replace, "\n")
+	numReplaced := len(repLines)
+	if numReplaced < 1 {
+		numReplaced = 1
+	}
+
+	snippetStart := startLineIdx - 10
+	if snippetStart < 0 {
+		snippetStart = 0
+	}
+	snippetEnd := startLineIdx + numReplaced + 10
+	if snippetEnd > totalLines {
+		snippetEnd = totalLines
+	}
+	snippet := FormatNumberedLines(lines[snippetStart:snippetEnd], snippetStart+1, totalLines)
+	return fmt.Sprintf("Successfully edited %s\n\nSnippet around edit:\n%s", dispPath, snippet)
+}
+
+// buildTerminalEnv injects the team defaultVenv into PATH/VIRTUAL_ENV if present.
+func buildTerminalEnv(teamDir string) []string {
+	env := os.Environ()
+	defaultVenv := filepath.Join(teamDir, "defaultVenv")
+	if info, err := os.Stat(defaultVenv); err == nil && info.IsDir() {
+		binSub := "bin"
+		windows := runtime.GOOS == "windows"
+		if windows {
+			binSub = "Scripts"
+		}
+		envKey := func(key string) string {
+			if windows {
+				return strings.ToUpper(key)
+			}
+			return key
+		}
+		venvBin := filepath.Join(defaultVenv, binSub)
+		updated := make([]string, 0, len(env)+2)
+		var hostVenv string
+		for _, kv := range env {
+			key, value, _ := strings.Cut(kv, "=")
+			switch envKey(key) {
+			case "VIRTUAL_ENV":
+				hostVenv = value
+				continue
+			case "UV_ACTIVE":
+				continue
+			}
+			updated = append(updated, kv)
+		}
+		for i, kv := range updated {
+			key, curPath, _ := strings.Cut(kv, "=")
+			if envKey(key) == "PATH" {
+				parts := filepath.SplitList(curPath)
+				var filtered []string
+				hostBin := ""
+				if hostVenv != "" {
+					hostBin = filepath.Clean(filepath.Join(hostVenv, binSub))
+				}
+				for _, p := range parts {
+					path := filepath.Clean(p)
+					if hostBin != "" && (path == hostBin || windows && strings.EqualFold(path, hostBin)) {
+						continue
+					}
+					filtered = append(filtered, p)
+				}
+				filtered = append([]string{venvBin}, filtered...)
+				updated[i] = "PATH=" + strings.Join(filtered, string(os.PathListSeparator))
+				break
+			}
+		}
+		updated = append(updated, "VIRTUAL_ENV="+defaultVenv)
+		env = updated
+	}
+	return env
+}
+
+// --- search_web ---
+
+func searchStatePath() string {
+	return filepath.Join(config.SysDir(), "search_state.json")
+}
+
+func loadLastSearchTime() float64 {
+	raw, err := os.ReadFile(searchStatePath())
+	if err != nil {
+		return 0
+	}
+	var doc map[string]float64
+	if json.Unmarshal(raw, &doc) == nil {
+		return doc["last_search_time"]
+	}
+	return 0
+}
+
+func saveLastSearchTime(t float64) {
+	b, _ := json.Marshal(map[string]float64{"last_search_time": t})
+	_ = config.AtomicWriteFile(searchStatePath(), b, 0o644)
+}
+
+func searchPacingInterval(base float64) float64 {
+	if base <= 0 {
+		return 0
+	}
+	for {
+		factor := 2*rand.Float64() - 1
+		if factor > -1 && factor < 1 {
+			return base + factor*(base/10)
+		}
+	}
+}
+
+func getSearchDelay() time.Duration {
+	searchMu.Lock()
+	defer searchMu.Unlock()
+
+	now := float64(time.Now().UnixNano()) / 1e9
+	if disk := loadLastSearchTime(); disk > lastSearchTime {
+		lastSearchTime = disk
+	}
+	target := searchPacingInterval(config.LoadGlobalSettings().SearchPacingDelay)
+	if now-lastSearchTime > target {
+		lastSearchTime = now - target
+	}
+	elapsed := now - lastSearchTime
+	sleepNeeded := 0.0
+	if elapsed < target {
+		sleepNeeded = target - elapsed
+	}
+	lastSearchTime = now + sleepNeeded
+	saveLastSearchTime(lastSearchTime)
+	return time.Duration(sleepNeeded * float64(time.Second))
+}
+
+type rawSearchResult struct {
+	Title   string
+	Link    string
+	Snippet string
+}
+
+func performDDGSearch(ctx context.Context, query string, limit int) ([]rawSearchResult, error) {
+	type ddgOut struct {
+		results []rawSearchResult
+		err     error
+	}
+	ch := make(chan ddgOut, 1)
+	go func() {
+		var out ddgOut
+		defer func() {
+			if r := recover(); r != nil {
+				debuglog.Log("[WORKER PANIC] thread=tools.ddgSearch err=%v", r)
+				out.err = errors.New("Web search temporarily unavailable")
+				ch <- out
+			}
+		}()
+
+		p := provider.NewUnofficialDuckDuckGo()
+		web := websearch.New(p)
+		results, err := web.Search(query, limit)
+		if err != nil {
+			var ipErr *errs.IPBannedError
+			if errors.As(err, &ipErr) {
+				out.err = errors.New("IP Banned")
+				ch <- out
+				return
+			}
+			out.err = err
+			ch <- out
+			return
+		}
+		for _, r := range results {
+			out.results = append(out.results, rawSearchResult{
+				Title:   r.Title,
+				Link:    r.Link.String(),
+				Snippet: r.Description,
+			})
+		}
+		ch <- out
+	}()
+
+	select {
+	case <-ctx.Done():
+		return nil, errors.New("Search aborted by user.")
+	case res := <-ch:
+		return res.results, res.err
+	}
+}
+
+// SearchFailed identifies a search failure before the model or UI formats it.
+func SearchFailed(result string) bool {
+	result = strings.TrimSpace(result)
+	return strings.HasPrefix(result, "Search failed:") || strings.HasPrefix(result, "Error:") ||
+		strings.HasPrefix(result, "Error ")
+}
+
+func SearchWeb(ctx context.Context, query string, logFn func(string)) string {
+	if ctx.Err() != nil {
+		return "Search failed: aborted"
+	}
+	delay := getSearchDelay()
+	if delay > 0 {
+		if logFn != nil {
+			logFn(fmt.Sprintf("Throttling search to prevent abuse (sleeping %ds)...", int(delay.Seconds())))
+		}
+		t := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return "Search failed: aborted by user"
+		case <-t.C:
+		}
+	}
+	if logFn != nil {
+		logFn(fmt.Sprintf("Searching for: '%s'...", query))
+	}
+
+	gs := config.LoadGlobalSettings()
+	maxResults := gs.MaxSearchResults
+	if maxResults <= 0 {
+		maxResults = 10
+	}
+
+	var results []rawSearchResult
+	if strings.EqualFold(gs.SearchProvider, "searxng") {
+		baseURL := strings.TrimRight(gs.SearXNGURL, "/")
+		if !strings.HasPrefix(baseURL, "http://") && !strings.HasPrefix(baseURL, "https://") {
+			baseURL = "http://" + baseURL
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/search?format=json&q="+url.QueryEscape(query), nil)
+		if err != nil {
+			return fmt.Sprintf("Search failed: %v", err)
+		}
+		req.Header.Set("User-Agent", "FED-LITE/1.0")
+		resp, err := (&http.Client{Timeout: 20 * time.Second}).Do(req)
+		if err != nil {
+			return fmt.Sprintf("Search failed: %v", err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode >= 400 {
+			return fmt.Sprintf("Search failed: HTTP %d", resp.StatusCode)
+		}
+		var sx struct {
+			Results []struct {
+				Title   string `json:"title"`
+				URL     string `json:"url"`
+				Link    string `json:"link"`
+				Content string `json:"content"`
+				Snippet string `json:"snippet"`
+			} `json:"results"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&sx); err != nil {
+			return fmt.Sprintf("Search failed: %v", err)
+		}
+		for i, r := range sx.Results {
+			if i >= maxResults {
+				break
+			}
+			link := r.URL
+			if link == "" {
+				link = r.Link
+			}
+			snip := r.Content
+			if snip == "" {
+				snip = r.Snippet
+			}
+			results = append(results, rawSearchResult{Title: r.Title, Link: link, Snippet: snip})
+		}
+	} else {
+		var err error
+		results, err = performDDGSearch(ctx, query, maxResults)
+		if err != nil {
+			return fmt.Sprintf("Search failed: %v", err)
+		}
+	}
+
+	if len(results) == 0 {
+		return fmt.Sprintf("No web results found for '%s'", query)
+	}
+	var sb strings.Builder
+	sb.WriteString(fmt.Sprintf("Found %d web results for '%s':\n\n", len(results), query))
+	for i, r := range results {
+		if i >= maxResults {
+			break
+		}
+		title := r.Title
+		if title == "" {
+			title = "No title"
+		}
+		link := r.Link
+		if link == "" {
+			link = "No URL"
+		}
+		snip := r.Snippet
+		if len(snip) > 250 {
+			snip = snip[:250]
+		}
+		sb.WriteString(fmt.Sprintf("%d. **%s**\n   %s\n   %s...\n\n", i+1, title, link, snip))
+	}
+	return sb.String()
+}
+
+// --- fetch_url ---
+
+func FetchURL(ctx context.Context, rawURL string, logFn func(string)) string {
+	return fetchURL(ctx, rawURL, logFn, true, nil)
+}
+
+func FetchScheduledURL(ctx context.Context, rawURL string) string {
+	return fetchURL(ctx, rawURL, nil, false, nil)
+}
+
+func FetchScheduledPublicURL(ctx context.Context, rawURL string) string {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u.User != nil || u.Hostname() == "" ||
+		!(u.Scheme == "http" && (u.Port() == "" || u.Port() == "80") ||
+			u.Scheme == "https" && (u.Port() == "" || u.Port() == "443")) {
+		return i18n.T("schedule_fetch_public_required", "Enter a public HTTP or HTTPS URL without credentials and with its standard port.")
+	}
+	dialer := &net.Dialer{Timeout: 12 * time.Second}
+	transport := &http.Transport{
+		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+			return publichttp.Dial(ctx, dialer, network, address)
+		},
+		TLSHandshakeTimeout: 10 * time.Second,
+	}
+	defer transport.CloseIdleConnections()
+	return fetchURL(ctx, u.String(), nil, false, transport)
+}
+
+func fetchURL(ctx context.Context, rawURL string, logFn func(string), followRedirects bool, transport http.RoundTripper) string {
+	if ctx.Err() != nil {
+		return "Error fetching URL: aborted"
+	}
+	target := strings.TrimSpace(rawURL)
+	if !strings.HasPrefix(target, "http://") && !strings.HasPrefix(target, "https://") {
+		target = "https://" + target
+	}
+	if logFn != nil {
+		logFn(i18n.Tf("log_fetching_url", "Fetching URL: %s", target))
+	}
+
+	gs := config.LoadGlobalSettings()
+	timeout := time.Duration(gs.ScraperTimeout * float64(time.Second))
+	if timeout <= 0 {
+		timeout = 120 * time.Second
+	}
+	maxBytes := gs.ScraperMaxBytes
+	if maxBytes <= 0 {
+		maxBytes = 1000000
+	}
+	maxChars := gs.ScraperMaxTokens * 4
+	if maxChars <= 0 {
+		maxChars = 120000
+	}
+
+	reqCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, target, nil)
+	if err != nil {
+		return fmt.Sprintf("Error fetching URL: %v", err)
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+
+	client := &http.Client{Timeout: timeout, Transport: transport}
+	if !followRedirects {
+		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Sprintf("Error fetching URL: %v", err)
+	}
+	defer resp.Body.Close()
+	if strings.EqualFold(strings.TrimSpace(resp.Header.Get("cf-mitigated")), "challenge") {
+		return "Error fetching URL: " + i18n.T("fetch_browser_challenge",
+			"The site returned a Cloudflare browser challenge. Open the page in a browser or provide an accessible copy.")
+	}
+	if resp.StatusCode >= 400 || !followRedirects && resp.StatusCode >= 300 {
+		return fmt.Sprintf("Error fetching URL: HTTP %d", resp.StatusCode)
+	}
+
+	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes))
+	if err != nil {
+		return fmt.Sprintf("Error fetching URL: %v", err)
+	}
+
+	ct := strings.ToLower(resp.Header.Get("Content-Type"))
+	rawText := string(bodyBytes)
+	var out string
+	headLower := strings.ToLower(rawText[:minInt(len(rawText), 2048)])
+	if strings.Contains(ct, "html") || strings.Contains(headLower, "<html") || strings.Contains(headLower, "<!doctype") {
+		out = htmlToMarkdown(rawText)
+	} else {
+		out = strings.TrimSpace(rawText)
+	}
+	if len(out) > maxChars {
+		out = out[:maxChars] + "\n\n... (Content truncated) ..."
+	}
+	return out
+}
+
+func minInt(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+func htmlToMarkdown(rawHTML string) string {
+	doc, err := html.Parse(strings.NewReader(rawHTML))
+	if err != nil {
+		return strings.TrimSpace(rawHTML)
+	}
+	body := findElement(doc, "body")
+	if body == nil {
+		body = doc
+	}
+	var sb strings.Builder
+	renderHTMLNode(&sb, body, false)
+	text := regexp.MustCompile(`\n{3,}`).ReplaceAllString(sb.String(), "\n\n")
+	return strings.TrimSpace(text)
+}
+
+func findElement(n *html.Node, tag string) *html.Node {
+	if n.Type == html.ElementNode && strings.EqualFold(n.Data, tag) {
+		return n
+	}
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if found := findElement(c, tag); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
+func renderHTMLNode(sb *strings.Builder, n *html.Node, inPre bool) {
+	if n.Type == html.TextNode {
+		txt := n.Data
+		if !inPre {
+			txt = regexp.MustCompile(`[ \t\r\n]+`).ReplaceAllString(txt, " ")
+		}
+		sb.WriteString(txt)
+		return
+	}
+	if n.Type != html.ElementNode && n.Type != html.DocumentNode {
+		return
+	}
+
+	tag := strings.ToLower(n.Data)
+	switch tag {
+	case "script", "style", "noscript", "header", "footer", "nav", "aside", "svg", "iframe":
+		return
+	case "br":
+		sb.WriteString("\n")
+		return
+	case "hr":
+		sb.WriteString("\n---\n")
+		return
+	case "h1", "h2", "h3", "h4", "h5", "h6":
+		level := int(tag[1] - '0')
+		sb.WriteString("\n\n" + strings.Repeat("#", level) + " ")
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			renderHTMLNode(sb, c, inPre)
+		}
+		sb.WriteString("\n\n")
+		return
+	case "td", "th":
+		sb.WriteString(" ")
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			renderHTMLNode(sb, c, inPre)
+		}
+		sb.WriteString(" |")
+		return
+	case "p", "div", "section", "article", "tr":
+		sb.WriteString("\n")
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			renderHTMLNode(sb, c, inPre)
+		}
+		sb.WriteString("\n")
+		return
+	case "li":
+		sb.WriteString("\n- ")
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			renderHTMLNode(sb, c, inPre)
+		}
+		return
+	case "blockquote":
+		sb.WriteString("\n> ")
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			renderHTMLNode(sb, c, inPre)
+		}
+		sb.WriteString("\n")
+		return
+	case "pre":
+		sb.WriteString("\n```\n")
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			renderHTMLNode(sb, c, true)
+		}
+		sb.WriteString("\n```\n")
+		return
+	case "code":
+		if !inPre {
+			sb.WriteString("`")
+			for c := n.FirstChild; c != nil; c = c.NextSibling {
+				renderHTMLNode(sb, c, true)
+			}
+			sb.WriteString("`")
+			return
+		}
+	case "strong", "b":
+		sb.WriteString("**")
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			renderHTMLNode(sb, c, inPre)
+		}
+		sb.WriteString("**")
+		return
+	case "em", "i":
+		sb.WriteString("*")
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			renderHTMLNode(sb, c, inPre)
+		}
+		sb.WriteString("*")
+		return
+	case "a":
+		href := ""
+		for _, a := range n.Attr {
+			if strings.EqualFold(a.Key, "href") {
+				href = strings.TrimSpace(a.Val)
+				break
+			}
+		}
+		var labelBuf strings.Builder
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			renderHTMLNode(&labelBuf, c, inPre)
+		}
+		label := strings.TrimSpace(labelBuf.String())
+		if href != "" && label != "" {
+			sb.WriteString(fmt.Sprintf("[%s](%s)", label, href))
+		} else {
+			sb.WriteString(label)
+		}
+		return
+	}
+
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		renderHTMLNode(sb, c, inPre)
+	}
+}

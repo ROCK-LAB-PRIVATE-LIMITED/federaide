@@ -1,53 +1,61 @@
-# Python
+# Compiled binaries and build outputs
+build/
+bin/
+dist/
+fedlite
+fedlite-*
+fedlite.exe
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Local FED-LITE runtime & state directories
+.fedlite/
+.fedlight/
+.inbox_artifacts/
+known_mcp_tools.json
+
+# SQLite database and WAL files
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Temporary & debug files
+*.tmp
+*.prev
+fedlite_debug.log*
+fedlight_debug.log*
+debug.log
+profile.pprof
+__debug_bin*
+
+# Go test and coverage artifacts
+*.test
+*.out
+
+# Python cache (if running local helper scripts)
 __pycache__/
 *.py[cod]
 *$py.class
-*.egg-info/
-*.egg
-dist/
-build/
-*.whl
-.eggs/
-
-# Virtual environments
-venv/
 .venv/
+venv/
 env/
 
-# IDE
+# OS specific files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# IDE and Editor directories
 .idea/
 .vscode/
 *.swp
 *.swo
 *~
-
-# OS files
-.DS_Store
-Thumbs.db
-
-# Runtime artifacts
-*.db
-*.bin
-
-# Nuitka build artifacts
-meerkat.build/
-
-# Pre-built Go binaries (CI builds these)
-meerkat_bridge
-meerkat_bridge.exe
-meerkat_embed
-meerkat_embed.exe
-meerkat_search
-meerkat_search.exe
-
-# Go binaries in package (CI places these)
-src/meerkat/bin/meerkat_*
-
-# Downloaded models (runtime)
-models/
-
-# Environment
-.env
-
-# PDFs / data junk
-*.pdf
