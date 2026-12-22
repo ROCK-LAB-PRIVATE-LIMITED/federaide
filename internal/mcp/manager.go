@@ -40,12 +40,13 @@ import (
 )
 
 type ServerConfig struct {
-	Command string            `json:"command,omitempty"`
-	Args    []string          `json:"args,omitempty"`
-	Env     map[string]string `json:"env,omitempty"`
-	URL     string            `json:"url,omitempty"`
-	Headers map[string]string `json:"headers,omitempty"`
-	Type    string            `json:"type,omitempty"`
+	Disabled bool              `json:"disabled,omitempty"`
+	Command  string            `json:"command,omitempty"`
+	Args     []string          `json:"args,omitempty"`
+	Env      map[string]string `json:"env,omitempty"`
+	URL      string            `json:"url,omitempty"`
+	Headers  map[string]string `json:"headers,omitempty"`
+	Type     string            `json:"type,omitempty"`
 }
 
 type ServersFile struct {
@@ -219,8 +220,10 @@ func (m *Manager) LoadToolsForTeam(ctx context.Context, teamDir string, forceRel
 	var newOrder []string
 	var failures []error
 	servers := make([]string, 0, len(cfg.MCPServers))
-	for name := range cfg.MCPServers {
-		servers = append(servers, name)
+	for name, server := range cfg.MCPServers {
+		if !server.Disabled {
+			servers = append(servers, name)
+		}
 	}
 	slices.Sort(servers)
 	for _, serverName := range servers {

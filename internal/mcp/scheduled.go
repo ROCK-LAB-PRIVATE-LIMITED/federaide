@@ -31,7 +31,7 @@ func (m *Manager) ScheduledTool(ctx context.Context, name string) (BoundTool, st
 		return BoundTool{}, "", false
 	}
 	server, ok := cfg.MCPServers[tool.ServerName]
-	if !ok || scheduleServerFingerprint(server) != tool.scheduleServer {
+	if !ok || server.Disabled || scheduleServerFingerprint(server) != tool.scheduleServer {
 		return BoundTool{}, "", false
 	}
 	fresh, err := listServerTools(ctx, tool.Session, tool.ServerName, tool.scheduleServer)

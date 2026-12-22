@@ -1007,6 +1007,9 @@ func BuildToolRegistry(
 		})
 	}
 	registerScheduleProposal(reg, hooks, mode, terminalRuntime.Mode, agent)
+	if terminalRuntime.AuthorizeTool == nil {
+		registerMCPProposal(reg, hooks, mode, terminalRuntime.Mode, agent, mcpMgr, client)
+	}
 	registerActiveSkills(library, agent, mode, hooks, terminalRuntime.Mode, checkToolPermission, reg, registerCandidate)
 	return reg
 }

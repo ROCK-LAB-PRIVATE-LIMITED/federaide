@@ -32,6 +32,7 @@ var externalBuiltinTools = []manageableTool{
 	{id: "save_file", label: "save_file"},
 	{id: "edit_file", label: "edit_file"},
 	{id: "renderpdf", label: "renderpdf"},
+	{id: "propose_mcp", label: "propose_mcp"},
 	{id: "run_terminal_command", label: "run_terminal_command"},
 	{id: "resume_terminal_command", label: "resume_terminal_command"},
 	{id: "background_terminal_job", label: "background_terminal_job"},

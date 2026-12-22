@@ -260,6 +260,7 @@ func renderConfirmCard(sty Styles, req confirmReqMsg, width int) string {
 
 	var preview string
 	contractorDetails := contractorApprovalDetails(req)
+	mcpDraft, _ := req.args["draft"].(string)
 	if contractorDetails != "" {
 		compact := contractorDetails
 		if prompt, _ := req.args["request"].(string); prompt != "" {
@@ -272,6 +273,13 @@ func renderConfirmCard(sty Styles, req confirmReqMsg, width int) string {
 		preview = sty.DialogHint.Render(strings.Join(lines, "\n"))
 	} else {
 		switch req.toolName {
+		case "propose_mcp":
+			review, _ := req.args["review"].(string)
+			server, _ := req.args["server"].(string)
+			preview = sty.DialogHint.Width(innerW).Render(safeChatText(server) + "\n" + safeChatText(review))
+			if mcpDraft != "" {
+				preview += "\n" + RenderCodePreview(sty, "mcp.json", mcpDraft, innerW, 8, false)
+			}
 		case "edit_file":
 			fp, _ := req.args["filepath"].(string)
 			s, _ := req.args["search"].(string)
@@ -310,7 +318,7 @@ func renderConfirmCard(sty Styles, req confirmReqMsg, width int) string {
 	}
 	hint := sty.DialogHint.Render(uiText("type_y_to_allow_n"))
 
-	if contractorDetails != "" {
+	if contractorDetails != "" || req.toolName == "propose_mcp" && mcpDraft != "" {
 		label := "contractor_expand_approval"
 		if req.detailsShown {
 			label = "contractor_review_full_request"

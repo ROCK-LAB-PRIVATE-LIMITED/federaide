@@ -2133,7 +2133,11 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		case "ctrl+e":
 			if req, ok := m.activeReq.(confirmReqMsg); ok && !req.detailsShown {
-				if detail := contractorApprovalDetails(req); detail != "" {
+				detail := contractorApprovalDetails(req)
+				if req.toolName == "propose_mcp" {
+					detail, _ = req.args["draft"].(string)
+				}
+				if detail != "" {
 					req.detailsShown = true
 					m.activeReq = req
 					m.appendLog(req.agent, detail)
