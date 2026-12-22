@@ -164,6 +164,9 @@ Provide a concise, highly technical summary of this tool output. Retain all key 
 		return resultStr, resultStr
 	}
 	summary := strings.TrimSpace(res.Content)
+	if summary == "" || res.OutputLimitReached {
+		return resultStr, resultStr
+	}
 
 	passNum := 1
 	for endIdx < totalChars {
@@ -221,8 +224,9 @@ Update and synthesize the summary so that it accurately and comprehensively cove
 			}
 			return resultStr, resultStr
 		}
-		if strings.TrimSpace(res.Content) != "" {
-			summary = strings.TrimSpace(res.Content)
+		summary = strings.TrimSpace(res.Content)
+		if summary == "" || res.OutputLimitReached {
+			return resultStr, resultStr
 		}
 	}
 
@@ -354,6 +358,16 @@ func CheckAndRunAutocompress(
 		}
 		CompressHistory(ctx, paths, db, sm, client, pacer, agent, true, "", nil, logFn)
 	}
+}
+
+// A header or watermark alone cannot replace the original conversation.
+func summaryBody(text string) string {
+	text = summaryHeaderRe.ReplaceAllString(strings.TrimSpace(text), "")
+	return strings.TrimSpace(watermarkTagRe.ReplaceAllString(text, ""))
+}
+
+func usableSummary(res llm.ChatResponse) bool {
+	return !res.OutputLimitReached && summaryBody(res.Content) != ""
 }
 
 func CompressHistory(
@@ -594,7 +608,7 @@ CONVERSATION TO SUMMARIZE:
 				Temperature:     0,
 				ReasoningEffort: borrowedAgent.ReasoningEffort,
 			}, logFn)
-			if err == nil && strings.TrimSpace(res.Content) != "" {
+			if err == nil && usableSummary(res) {
 				rawText = strings.TrimSpace(res.Content)
 			} else if err != nil && logFn != nil {
 				logFn(fmt.Sprintf("Delegated compression via %s failed (%v). Falling back to chunked compression...", borrowedAgent.Name, err))
@@ -643,6 +657,9 @@ CONVERSATION TO SUMMARIZE:
 				}
 				return
 			}
+			if !usableSummary(res) {
+				return
+			}
 			rawText = strings.TrimSpace(res.Content)
 		} else {
 			rolling := existingSummary
@@ -674,17 +691,19 @@ CONVERSATION TO SUMMARIZE:
 					}
 					return
 				}
-				if strings.TrimSpace(res.Content) != "" {
-					rolling = strings.TrimSpace(res.Content)
+				if !usableSummary(res) {
+					return
 				}
+				rolling = strings.TrimSpace(res.Content)
 			}
 			rawText = rolling
 		}
 	}
 
-	cleanText := summaryHeaderRe.ReplaceAllString(rawText, "")
-	cleanText = watermarkTagRe.ReplaceAllString(cleanText, "")
-	cleanText = strings.TrimSpace(cleanText)
+	cleanText := summaryBody(rawText)
+	if cleanText == "" || ctx.Err() != nil {
+		return
+	}
 
 	cutoffHash := ""
 	for i := len(toSummarize) - 1; i >= 0; i-- {

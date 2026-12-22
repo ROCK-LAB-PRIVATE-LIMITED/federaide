@@ -169,7 +169,7 @@ func TestVideoTranscriptionKeepsSampledFrames(t *testing.T) {
 							return tc.text, tc.providerErr
 						}
 					}
-					result, err := Prepare(t.Context(), filepath.Join("testdata", name), t.TempDir(), 3, transcribe)
+					result, err := Prepare(t.Context(), filepath.Join("..", "..", "tests", "testdata", "video", name), t.TempDir(), 3, transcribe)
 					if err != nil || len(result.Frames) != 3 || calls != tc.wantCalls || !errors.Is(result.AudioError, tc.wantErr) {
 						t.Fatalf("video = %+v, provider called %d times, err = %v", result, calls, err)
 					}

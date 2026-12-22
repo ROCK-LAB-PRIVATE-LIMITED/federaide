@@ -1909,29 +1909,64 @@ func chatProviderRetry(err error, streaming bool) (string, time.Duration) {
 	return message, time.Duration(delay * float64(time.Second))
 }
 
+// Match each result at most once. Legacy records without IDs use name and
+// occurrence order, after reserving exact matches for modern records.
+func matchToolOutputs(calls []session.ToolCallRecord, outputs []session.ToolOutputRecord) []*session.ToolOutputRecord {
+	matched := make([]*session.ToolOutputRecord, len(calls))
+	byID := make(map[string]*session.ToolOutputRecord)
+	legacy := make(map[string][]*session.ToolOutputRecord)
+	for i := range outputs {
+		out := &outputs[i]
+		if out.ToolCallID != "" {
+			byID[out.ToolCallID] = out
+		} else if out.Name != "" {
+			legacy[out.Name] = append(legacy[out.Name], out)
+		}
+	}
+	for i, call := range calls {
+		if call.ID != "" {
+			matched[i] = byID[call.ID]
+			delete(byID, call.ID)
+			continue
+		}
+		if queue := legacy[call.Name]; len(queue) > 0 {
+			matched[i] = queue[0]
+			legacy[call.Name] = queue[1:]
+		}
+	}
+	for i, call := range calls {
+		if queue := legacy[call.Name]; matched[i] == nil && len(queue) > 0 {
+			matched[i] = queue[0]
+			legacy[call.Name] = queue[1:]
+		}
+	}
+	// Older calls may lack IDs even when the stored result has one.
+	// Only use unclaimed results here, never a conflicting pair of IDs.
+	if len(byID) > 0 {
+		remaining := make(map[string][]*session.ToolOutputRecord)
+		for i := range outputs {
+			out := &outputs[i]
+			if out.Name != "" && byID[out.ToolCallID] == out {
+				remaining[out.Name] = append(remaining[out.Name], out)
+			}
+		}
+		for i, call := range calls {
+			if queue := remaining[call.Name]; call.ID == "" && matched[i] == nil && len(queue) > 0 {
+				matched[i] = queue[0]
+				remaining[call.Name] = queue[1:]
+			}
+		}
+	}
+	return matched
+}
+
 func (r *Runner) healAndSaveAborted(agent config.AgentConfig, partialAI string, calls []session.ToolCallRecord, outputs *[]session.ToolOutputRecord, allAgents []config.AgentConfig) {
 	if !r.sm.IsCurrent() {
 		return
 	}
-	completedIDs := map[string]bool{}
-	completedCounts := map[string]int{}
-	for _, o := range *outputs {
-		if o.ToolCallID != "" {
-			completedIDs[o.ToolCallID] = true
-		}
-		if o.Name != "" {
-			completedCounts[o.Name]++
-		}
-	}
-	for _, tc := range calls {
-		done := false
-		if tc.ID != "" && completedIDs[tc.ID] {
-			done = true
-		} else if tc.ID == "" && completedCounts[tc.Name] > 0 {
-			completedCounts[tc.Name]--
-			done = true
-		}
-		if !done {
+	matched := matchToolOutputs(calls, *outputs)
+	for i, tc := range calls {
+		if matched[i] == nil {
 			*outputs = append(*outputs, session.ToolOutputRecord{
 				Name:       tc.Name,
 				Content:    "Error: Tool execution aborted by user.",
@@ -1995,28 +2030,9 @@ func hydrateMessages(history []session.HistoryMessage, isVisionCapable bool, hoo
 				ToolCalls: tcs,
 			})
 			if len(hm.ToolCalls) > 0 {
-				byID := map[string]session.ToolOutputRecord{}
-				byName := map[string][]session.ToolOutputRecord{}
-				for _, o := range hm.ToolOutputs {
-					if o.ToolCallID != "" {
-						byID[o.ToolCallID] = o
-					}
-					if o.Name != "" {
-						byName[o.Name] = append(byName[o.Name], o)
-					}
-				}
-				for _, tc := range hm.ToolCalls {
-					var out *session.ToolOutputRecord
-					if tc.ID != "" {
-						if rec, ok := byID[tc.ID]; ok {
-							out = &rec
-						}
-					}
-					if out == nil && len(byName[tc.Name]) > 0 {
-						rec := byName[tc.Name][0]
-						byName[tc.Name] = byName[tc.Name][1:]
-						out = &rec
-					}
+				matched := matchToolOutputs(hm.ToolCalls, hm.ToolOutputs)
+				for i, tc := range hm.ToolCalls {
+					out := matched[i]
 					tcID := tc.ID
 					if tcID == "" {
 						tcID = "unknown"

@@ -930,7 +930,7 @@ func (sm *SessionManager) ReplaceToolResponseAcrossSessions(id int64, newTag str
 		changed := false
 		for i := range hist {
 			if hist[i].Role == "human" && strings.Contains(hist[i].Content, targetAttr) {
-				hist[i].Content = re.ReplaceAllString(hist[i].Content, newTag)
+				hist[i].Content = re.ReplaceAllStringFunc(hist[i].Content, func(string) string { return newTag })
 				changed = true
 			}
 		}

@@ -416,7 +416,11 @@ func (m *Model) finishIDEChanges(msg ideExternalMsg) tea.Cmd {
 // Preserve the Git summary for other files and prefer the editor's counts
 // when the same open file was also reported by Git.
 func (m *Model) addOpenFileSummary(tool *ToolCallItem, change *ideExternalChange) {
-	name, err := filepath.Rel(m.orch.Paths.WorkspaceDir(), change.after.path)
+	workspace := m.orch.Paths.WorkspaceDir()
+	if resolved, err := filepath.EvalSymlinks(workspace); err == nil {
+		workspace = resolved
+	}
+	name, err := filepath.Rel(workspace, change.after.path)
 	if err != nil || name == ".." || strings.HasPrefix(name, ".."+string(filepath.Separator)) {
 		name = change.after.path
 	}

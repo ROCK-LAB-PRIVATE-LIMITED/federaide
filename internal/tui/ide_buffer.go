@@ -100,6 +100,11 @@ func readIDEDiskFile(path string, limit int) (ideDiskFile, error) {
 		if _, err := os.Lstat(path); !os.IsNotExist(err) {
 			return ideDiskFile{}, errors.New(uiText("cannot_edit_a_broken_symlink"))
 		}
+		// Keep the same path on the first and subsequent saves under a
+		// symlinked workspace (including /var on macOS).
+		if parent, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil {
+			disk.path = filepath.Join(parent, filepath.Base(path))
+		}
 		return disk, nil
 	}
 	if err != nil {

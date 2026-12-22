@@ -284,8 +284,10 @@ func testHotwordStop(t *testing.T, named bool) {
 	close(allowTranscript)
 	capture.waitForOutput(t, func(frame string) bool {
 		plain := ansi.Strip(frame)
-		return strings.Contains(plain, ">>> "+expected) &&
-			strings.Contains(plain, "🎙") && !strings.Contains(plain, "Pause dictation") && !inlineSpinner.MatchString(plain)
+		// A spinner repaint may race the transcript response. Only frames
+		// drawn after the transcript appears should be idle.
+		_, after, shown := strings.Cut(plain, ">>> "+expected)
+		return shown && strings.Contains(after, "🎙") && !strings.Contains(plain, "Pause dictation") && !inlineSpinner.MatchString(after)
 	}, offset)
 }
 

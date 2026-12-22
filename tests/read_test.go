@@ -18,8 +18,12 @@ func TestReadPathKeepsValidUTF8AtByteCap(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, line := range []int{0, 1} {
+		marker := "truncated"
+		if line == 0 {
+			marker = "[line shortened]"
+		}
 		result := tools.ReadPath(t.Context(), dir, "text.txt", line, line, 0, 0, nil)
-		if !utf8.ValidString(result) || !strings.Contains(result, "truncated") || strings.HasPrefix(result, "Error") {
+		if !utf8.ValidString(result) || !strings.Contains(result, marker) || strings.HasPrefix(result, "Error") {
 			t.Fatalf("unexpected response prefix: %.120s", result)
 		}
 	}

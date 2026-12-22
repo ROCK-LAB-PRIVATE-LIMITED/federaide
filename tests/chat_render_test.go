@@ -20,9 +20,9 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/muesli/termenv"
 	"github.com/rock-lab/fedlite/internal/config"
-	"github.com/rock-lab/fedlite/internal/voxfederaide"
 	"github.com/rock-lab/fedlite/internal/session"
 	"github.com/rock-lab/fedlite/internal/tui"
+	"github.com/rock-lab/fedlite/internal/voxfederaide"
 )
 
 type terminalCapture struct {
@@ -148,7 +148,7 @@ func TestIPhoneTerminalResultsDoNotRedrawScrollback(t *testing.T) {
 	hooks.OnTerminalFileChanges(agent.Name, "run_terminal_command", `Modified "main.go" (+1 / −1)`)
 	hooks.OnToolResult(agent.Name, agent.Color, "run_terminal_command", "Terminal command finished")
 	capture.waitFor(t, "Terminal command finished")
-	capture.waitFor(t, `Modified "main.go" (+1 / −1)`)
+
 	hooks.OnToolCall(agent.Name, agent.Color, "resume_terminal_command", nil)
 	hooks.OnToolError(agent.Name, agent.Color, "resume_terminal_command", "Error: Terminal command failed")
 	output := capture.waitFor(t, "Terminal command failed")
@@ -159,6 +159,11 @@ func TestIPhoneTerminalResultsDoNotRedrawScrollback(t *testing.T) {
 		t.Fatalf("terminal tool completion cleared or reprinted the chat (clears %d, repeated results %d)",
 			strings.Count(tail, ansi.EraseEntireScreen), strings.Count(ansi.Strip(tail), "PDF attachment finished"))
 	}
+	if strings.Contains(ansi.Strip(tail), "main.go") {
+		t.Fatal("compact mode showed the full change list")
+	}
+	p.Send(tea.KeyMsg{Type: tea.KeyCtrlE})
+	capture.waitForAfter(t, `Modified "main.go" (+1 / −1)`, len(output))
 }
 
 func startChatRenderer(t *testing.T, m *tui.Model, hooks *tui.Hooks, phone bool, width int) (*tea.Program, *terminalCapture) {
@@ -288,7 +293,7 @@ func TestAgentFooterScrollsIfWrappedLineStillOverflows(t *testing.T) {
 	capture.waitForOutput(t, scrolled.MatchString, 0)
 }
 
-func TestToolArgumentsExitErrorAndExpandHintScroll(t *testing.T) {
+func TestToolArgumentsScrollAndExpandedExitError(t *testing.T) {
 	_, orch, hooks := newChatTestModel(t)
 	gs := config.LoadGlobalSettings()
 	gs.Animation.StartDelayMS = 0
@@ -298,7 +303,7 @@ func TestToolArgumentsExitErrorAndExpandHintScroll(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := tui.NewModel(orch, hooks)
-	_, capture := startChatRenderer(t, &m, hooks, false, 44)
+	p, capture := startChatRenderer(t, &m, hooks, false, 44)
 	agent := orch.ActiveAgent()
 
 	hooks.OnToolCall(agent.Name, agent.Color, "clarify", map[string]any{
@@ -311,16 +316,13 @@ func TestToolArgumentsExitErrorAndExpandHintScroll(t *testing.T) {
 	hooks.OnToolCall(agent.Name, agent.Color, "run_terminal_command", map[string]any{"command": "git status"})
 	hooks.OnToolResult(agent.Name, agent.Color, "run_terminal_command",
 		"OUTPUT:\noutput body stays static BODY_TAIL\n"+strings.Repeat("another output line\n", 14)+"EXIT_ERROR: exit details end with ERROR_TAIL")
-	capture.waitFor(t, "EXIT_ERROR:")
-	capture.waitFor(t, "ERROR_TAIL")
-	frame := capture.waitFor(t, "ctrl+e to expand)")
-	plain := ansi.Strip(frame)
-	if !strings.Contains(plain, "EXIT_ERROR: ") {
-		t.Fatal("terminal error label disappeared")
+	collapsed := capture.waitFor(t, "another output line")
+	if text := ansi.Strip(collapsed); strings.Contains(text, "BODY_TAIL") || strings.Contains(text, "EXIT_ERROR:") {
+		t.Fatal("compact terminal showed more than the final output line")
 	}
-	if strings.Contains(plain, "BODY_TAIL") {
-		t.Fatal("the clipped output body scrolled")
-	}
+	p.Send(tea.KeyMsg{Type: tea.KeyCtrlE})
+	frame := capture.waitForAfter(t, "ERROR_TAIL", len(collapsed))
+	plain := ansi.Strip(frame[len(collapsed):])
 	for _, line := range strings.Split(plain, "\n") {
 		if strings.Contains(line, "EXIT_ERROR: ") && strings.Contains(line, "ERROR_TAIL") &&
 			!strings.ContainsAny(line, "│╰") {
@@ -348,15 +350,17 @@ func TestIPhoneToolScrollbackStaysCompactUntilExpanded(t *testing.T) {
 		"OUTPUT:\nFirst result contains ordinary words that should wrap cleanly before BODY_TAIL.\n"+
 			strings.Repeat("another output line\n", 14)+"EXIT_ERROR: exit status 128")
 
-	collapsed := capture.waitFor(t, "exit status 128")
+	collapsed := capture.waitFor(t, "another output line")
 	plain := ansi.Strip(collapsed)
 	if strings.Contains(plain, "BODY_TAIL") || strings.Contains(plain, "ARG_TAIL") {
 		t.Fatalf("collapsed result wrapped into extra rows:\n%s", plain)
 	}
-	capture.waitFor(t, "more lines")
+	if strings.Contains(plain, "exit status 128") {
+		t.Fatal("exit detail shown before expansion")
+	}
 
 	p.Send(tea.KeyMsg{Type: tea.KeyCtrlE})
-	expanded := capture.waitForAfter(t, "BODY_TAIL", len(collapsed))
+	expanded := capture.waitForAfter(t, "exit status 128", len(collapsed))
 	plain = ansi.Strip(expanded[len(collapsed):])
 	if !strings.Contains(plain, "ARG_TAIL") || !strings.Contains(expanded[len(collapsed):], ansi.EraseEntireScreen) {
 		t.Fatalf("expanded scrollback lost the original tool or its arguments:\n%s", plain)
@@ -392,13 +396,9 @@ func TestIPhoneToolRowsScrollBeforeEnteringScrollback(t *testing.T) {
 			strings.Repeat("another output line\n", 14)+"EXIT_ERROR: terminal details ending with ERROR_TAIL")
 
 	capture.waitFor(t, "OPTION_TAIL")
-	capture.waitFor(t, "ctrl+e to expand)")
-	output := capture.waitForOutput(t, func(output string) bool {
-		_, after, ok := strings.Cut(output, "ERROR_TAIL")
-		return ok && strings.Contains(after, "BODY_START")
-	}, 0)
+	output := capture.waitFor(t, "another output line")
 	plain := ansi.Strip(output)
-	if strings.Contains(plain, "BODY_TAIL") {
+	if strings.Contains(plain, "BODY_TAIL") || strings.Contains(plain, "ERROR_TAIL") || strings.Contains(plain, "BODY_START") {
 		t.Fatal("iPhone animated the clipped tool body")
 	}
 	if strings.Contains(output, ansi.EraseEntireScreen) {

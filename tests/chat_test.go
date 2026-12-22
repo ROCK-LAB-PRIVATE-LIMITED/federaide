@@ -329,7 +329,8 @@ func TestUninstallRequiresRequestedModeAndConfirmation(t *testing.T) {
 	} {
 		t.Run(strings.TrimSpace(tc.mode), func(t *testing.T) {
 			m, _, _ := newChatTestModel(t)
-			m.Update(tea.WindowSizeMsg{Width: 140, Height: 30})
+			// Keep quoted paths on one line even under long macOS temporary directories.
+			m.Update(tea.WindowSizeMsg{Width: 2*len(config.SysDir()) + 100, Height: 30})
 			submit := func(command string) {
 				m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(command)})
 				m.Update(tea.KeyMsg{Type: tea.KeyEnter})

@@ -2,6 +2,7 @@ package tests
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/binary"
 	"io"
 	"net"
@@ -62,5 +63,53 @@ func TestAndroidSystemDNSAddressOrder(t *testing.T) {
 	}
 	if len(addresses) != 2 || addresses[0].String() != "2001:db8::1" || addresses[1].String() != "192.0.2.1" {
 		t.Fatalf("unexpected addresses: %v", addresses)
+	}
+}
+
+func TestAndroidRejectsIncompleteResolverResults(t *testing.T) {
+	var packet bytes.Buffer
+	packet.WriteString("222\x00")
+	write := func(v any) {
+		if err := binary.Write(&packet, binary.BigEndian, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write([6]uint32{1, 0, 10, 1, 6, 28})
+	ip := make([]byte, 28)
+	copy(ip[8:], net.ParseIP("fe80::1").To16())
+	binary.NativeEndian.PutUint32(ip[24:], 7)
+	packet.Write(ip)
+	write(uint32(4))
+	packet.WriteString("name")
+	write(uint32(0))
+	lookup := func(data []byte) ([]net.IPAddr, error) {
+		client, peer := net.Pipe()
+		defer client.Close()
+		go func() {
+			defer peer.Close()
+			if _, err := bufio.NewReader(peer).ReadString(0); err == nil {
+				_, _ = peer.Write(data)
+			}
+		}()
+		return androiddns.LookupIP(t.Context(), client, "provider.test")
+	}
+	all := packet.Bytes()
+	for i := 0; i < len(all); i++ {
+		if result, err := lookup(all[:i]); err == nil || len(result) > 0 {
+			t.Fatalf("accepted truncated response at byte %d: %v", i, result)
+		}
+	}
+	if result, err := lookup(all); err != nil || len(result) != 1 || result[0].String() != "fe80::1%7" {
+		t.Fatalf("lost IPv6 scope: %v %v", result, err)
+	}
+	for _, reply := range []string{"500\x00", "222\x00\x00\x00\x00\x00"} {
+		if _, err := lookup([]byte(reply)); err == nil {
+			t.Errorf("accepted empty or failed result: %q", reply)
+		}
+	}
+	for _, host := range []string{"", "a b", "a\x00b", "a^b"} {
+		if _, err := androiddns.LookupIP(t.Context(), nil, host); err == nil {
+			t.Errorf("accepted invalid host %q", host)
+		}
 	}
 }

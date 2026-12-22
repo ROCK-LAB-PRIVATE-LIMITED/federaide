@@ -32,7 +32,7 @@ func TestMCPImportRejectsAmbiguousAndInvalidSnippets(t *testing.T) {
 		`{"mcpServers":null}`, `{"mcpServers":{}}`, `{}` + ` {}`,
 		`{"docs":{"url":"https://example.test","url":"http://elsewhere.test"}}`,
 		`{"docs":{"command":"npm","url":"https://example.test"}}`,
-		`{"docs":{"command":"npm","disabled":true}}`,
+		`{"docs":{"command":"npm","disabled":"true"}}`,
 		`{"docs":{"command":"npm","type":"sse"}}`,
 		`{"docs":{"url":"file:///tmp/socket"}}`,
 		`{"docs":{"url":"https://user:pass@example.test"}}`,

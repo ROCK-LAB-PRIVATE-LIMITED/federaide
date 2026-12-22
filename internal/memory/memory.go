@@ -598,7 +598,10 @@ func (e *Engine) EmbedText(ctx context.Context, text, modelName string) ([]sente
 		return nil, nil
 	}
 	prov, resolvedModel, baseURL, apiKey, _, _ := e.resolveEmbeddingConfig(modelName)
-	if prov != "local" && prov != "disabled" {
+	if prov == "disabled" {
+		return nil, errors.New("embeddings are disabled")
+	}
+	if prov != "local" {
 		filter, err := e.keystore.ManagedSecretFilter("")
 		if err != nil {
 			return nil, err
@@ -633,9 +636,6 @@ func (e *Engine) EmbedText(ctx context.Context, text, modelName string) ([]sente
 			}
 		}
 		return out, nil
-	}
-	if prov == "disabled" {
-		return nil, errors.New("embeddings are disabled")
 	}
 	if localEmbeddingsDisabled.Load() {
 		return nil, errors.New("local offline embeddings are disabled on iPhone/iSH; configure an online model such as gemini-embedding-2 via /settings")

@@ -48,7 +48,7 @@ func TestReadVideoShowsTranscriptOrReasonAndKeepsPNGFrames(t *testing.T) {
 	}
 	workspace := t.TempDir()
 	t.Setenv("HOME", workspace)
-	fixture, err := os.ReadFile(filepath.Join("..", "video", "testdata", "tone.mp4"))
+	fixture, err := os.ReadFile(filepath.Join("..", "..", "tests", "testdata", "video", "tone.mp4"))
 	if err != nil {
 		t.Fatal(err)
 	}

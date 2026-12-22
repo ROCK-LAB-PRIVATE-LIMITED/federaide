@@ -445,6 +445,7 @@ func TestSlashCompletionsKeepCommandVisibleWhileDescriptionScrolls(t *testing.T)
 					m.Update(tea.KeyMsg{Type: tea.KeyEsc})
 					m.Update(tea.WindowSizeMsg{Width: 26, Height: 20})
 				}
+				want := config.LoadGlobalSettings().Animation
 				submit("/settings animation start_delay_ms 900")
 				submit("/settings animation step_ms 100")
 				submit("/settings animation iphone_step_ms 100")
@@ -454,7 +455,8 @@ func TestSlashCompletionsKeepCommandVisibleWhileDescriptionScrolls(t *testing.T)
 					t.Fatalf("composer pause defaults to %d ms, want 5000", got)
 				}
 				submit("/settings animation composer_pause_ms 3500")
-				want := config.AnimationSettings{StartDelayMS: 900, StepMS: 100, IPhoneStepMS: 100, ComposerPauseMS: 3500}
+				want.StartDelayMS, want.StepMS, want.IPhoneStepMS = 900, 100, 100
+				want.RepeatDelayMS, want.ComposerPauseMS = 0, 3500
 				if got := config.LoadGlobalSettings().Animation; got != want {
 					t.Fatalf("saved timing is %+v, want %+v", got, want)
 				}
