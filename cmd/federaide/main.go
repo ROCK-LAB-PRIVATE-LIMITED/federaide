@@ -22,7 +22,7 @@ import "github.com/rock-lab/fedlite/internal/tui"
 
 func main() {
 	tui.RunCLI(tui.CLIOptions{
-		BinaryName:   "fedlite",
+		BinaryName:   "federaide",
 		UseAltScreen: false,
 		PrintMCPWarn: true,
 	})

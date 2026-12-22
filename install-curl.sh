@@ -1,8 +1,8 @@
 #!/bin/sh
 set -e
 
-REPO="ROCK-LAB-PRIVATE-LIMITED/federaide-lite"
-BINARY_NAME="fedlite"
+REPO="ROCK-LAB-PRIVATE-LIMITED/federaide"
+BINARY_NAME="federaide"
 
 interactive=0
 accent= brand= green= red= reset=
@@ -104,7 +104,7 @@ download() {
     return "$result"
 }
 
-printf '\n  %sFEDERaiDE-Lite%s\n  %sRock Lab Private Limited%s\n\n' "$accent" "$reset" "$brand" "$reset" >&2
+printf '\n  %sFEDERaiDE%s\n  %sRock Lab Private Limited%s\n\n' "$accent" "$reset" "$brand" "$reset" >&2
 
 OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
 ARCH="$(uname -m | tr '[:upper:]' '[:lower:]')"
@@ -115,33 +115,33 @@ if [ -d "/data/data/com.termux" ] || [ -n "$TERMUX_VERSION" ]; then
     # The Termux userspace can be 32-bit even when the kernel is 64-bit.
     ANDROID_ARCH=$(dpkg --print-architecture 2>/dev/null) || ANDROID_ARCH="$ARCH"
     case "$ANDROID_ARCH" in
-        aarch64|arm64) TARGET_ASSET="fedlite-android-arm64" ;;
-        arm|armhf|armv7l|armv8l) TARGET_ASSET="fedlite-android-arm" ;;
+        aarch64|arm64) TARGET_ASSET="federaide-android-arm64" ;;
+        arm|armhf|armv7l|armv8l) TARGET_ASSET="federaide-android-arm" ;;
         *) die "Unsupported Android architecture: $ANDROID_ARCH" ;;
     esac
 elif [ -f "/proc/ish/version" ] || grep -qi "ish" /proc/version 2>/dev/null; then
-    TARGET_ASSET="fedlite-iphone"
+    TARGET_ASSET="federaide-iphone"
 else
     case "$OS" in
         linux)
             case "$ARCH" in
-                x86_64|amd64) TARGET_ASSET="fedlite" ;;
-                i386|i686) TARGET_ASSET="fedlite-iphone" ;;
+                x86_64|amd64) TARGET_ASSET="federaide" ;;
+                i386|i686) TARGET_ASSET="federaide-iphone" ;;
                 aarch64|arm64)
                     if [ "$(getconf LONG_BIT 2>/dev/null)" = 32 ]; then
-                        TARGET_ASSET="fedlite-linux-arm"
+                        TARGET_ASSET="federaide-linux-arm"
                     else
-                        TARGET_ASSET="fedlite-linux-arm64"
+                        TARGET_ASSET="federaide-linux-arm64"
                     fi
                     ;;
-                armv7l|armv8l|armhf) TARGET_ASSET="fedlite-linux-arm" ;;
+                armv7l|armv8l|armhf) TARGET_ASSET="federaide-linux-arm" ;;
                 *) die "Unsupported Linux architecture: $ARCH" ;;
             esac
             ;;
         darwin)
             case "$ARCH" in
-                x86_64|amd64) TARGET_ASSET="fedlite-darwin-amd64" ;;
-                aarch64|arm64) TARGET_ASSET="fedlite-darwin-arm64" ;;
+                x86_64|amd64) TARGET_ASSET="federaide-darwin-amd64" ;;
+                aarch64|arm64) TARGET_ASSET="federaide-darwin-arm64" ;;
                 *) die "Unsupported macOS architecture: $ARCH" ;;
             esac
             ;;
@@ -154,19 +154,17 @@ fi
 RELEASE_API="https://api.github.com/repos/$REPO/releases/latest"
 status "$accent" "Release" "Checking GitHub for the latest version"
 if ! RELEASE_JSON=$(curl -fsSL "$RELEASE_API"); then
-    die "Could not look up the latest fedlite release."
+    die "Could not look up the latest federaide release."
 fi
 RELEASE_TAG=$(printf '%s\n' "$RELEASE_JSON" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
 case "$RELEASE_TAG" in
-    ''|*[!a-zA-Z0-9._+-]*) die "Invalid fedlite release tag." ;;
+    ''|*[!a-zA-Z0-9._+-]*) die "Invalid federaide release tag." ;;
 esac
 RELEASE_URL="https://github.com/$REPO/releases/download/$RELEASE_TAG"
 VERSIONED_ASSET="$TARGET_ASSET-$RELEASE_TAG"
-# Older releases used the unversioned asset name.
 case "$RELEASE_JSON" in
     *"\"$RELEASE_URL/$VERSIONED_ASSET\""*) TARGET_ASSET="$VERSIONED_ASSET" ;;
-    *"\"$RELEASE_URL/$TARGET_ASSET\""*) ;;
-    *) die "No fedlite $RELEASE_TAG download for $TARGET_ASSET." ;;
+    *) die "No federaide $RELEASE_TAG download for $TARGET_ASSET." ;;
 esac
 DOWNLOAD_URL="$RELEASE_URL/$TARGET_ASSET"
 DOWNLOAD_SIZE=
@@ -176,12 +174,12 @@ if [ -n "$ASSET_BYTES" ]; then
 fi
 
 # 2. Pick the best directory already present in $PATH
-INSTALL_DIR="${FEDLITE_INSTALL_DIR:-}"
+INSTALL_DIR="${FEDERAIDE_INSTALL_DIR:-}"
 
 if [ -n "$INSTALL_DIR" ]; then
     case "$INSTALL_DIR" in
         /*) ;;
-        *) die "FEDLITE_INSTALL_DIR must be an absolute path." ;;
+        *) die "FEDERAIDE_INSTALL_DIR must be an absolute path." ;;
     esac
     mkdir -p "$INSTALL_DIR" || die "Could not create $INSTALL_DIR."
 elif [ -n "$PREFIX" ] && [ -d "$PREFIX/bin" ] && [ -w "$PREFIX/bin" ]; then
@@ -221,11 +219,11 @@ DEST="$INSTALL_DIR/$BINARY_NAME"
 TMP_DEST=$(mktemp "$DEST.tmp.XXXXXX") || die "Could not create a temporary file in $INSTALL_DIR."
 
 status "$accent" "Download" "$RELEASE_TAG  |  $TARGET_ASSET${DOWNLOAD_SIZE:+  |  $DOWNLOAD_SIZE}"
-download curl -fsSL "$DOWNLOAD_URL" -o "$TMP_DEST" || die "Could not download fedlite $RELEASE_TAG."
+download curl -fsSL "$DOWNLOAD_URL" -o "$TMP_DEST" || die "Could not download federaide $RELEASE_TAG."
 if [ -z "$DOWNLOAD_SIZE" ]; then
     status "$accent" "Size" "$(format_size "$(wc -c < "$TMP_DEST")")"
 fi
-chmod +x "$TMP_DEST" && mv -f "$TMP_DEST" "$DEST" || die "Could not install fedlite at $DEST."
+chmod +x "$TMP_DEST" && mv -f "$TMP_DEST" "$DEST" || die "Could not install federaide at $DEST."
 TMP_DEST=
 
 # 3. Ensure persistence in current and future sessions
@@ -234,7 +232,7 @@ if [ "$NEEDS_PATH_EXPORT" -eq 1 ]; then
     for rc in "$HOME/.zshrc" "$HOME/.bashrc" "$HOME/.profile"; do
         if [ -f "$rc" ]; then
             if ! grep -q "$INSTALL_DIR" "$rc" 2>/dev/null; then
-                printf "\n# Added by fedlite installer\n%s\n" "$EXPORT_CMD" >> "$rc"
+                printf "\n# Added by federaide installer\n%s\n" "$EXPORT_CMD" >> "$rc"
             fi
         fi
     done
@@ -243,7 +241,7 @@ if [ "$NEEDS_PATH_EXPORT" -eq 1 ]; then
 fi
 
 printf '\n' >&2
-status "$green" "Installed" "fedlite $RELEASE_TAG"
+status "$green" "Installed" "federaide $RELEASE_TAG"
 status "$accent" "Location" "$DEST"
-status "$accent" "Launch" "fedlite"
+status "$accent" "Launch" "federaide"
 printf '\n' >&2

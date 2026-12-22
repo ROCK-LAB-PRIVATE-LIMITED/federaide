@@ -18,11 +18,11 @@ import (
 )
 
 func TestUpdateInstallsOnlyVerifiedRelease(t *testing.T) {
-	const asset = "fedlite-iphone-v999.0.0"
+	const asset = "federaide-iphone-v999.0.0"
 	const payload = "release binary"
 	for _, downloaded := range []string{payload, payload[:4], strings.Repeat("!", len(payload))} {
 		t.Run(downloaded, func(t *testing.T) {
-			dest := filepath.Join(t.TempDir(), "fedlite")
+			dest := filepath.Join(t.TempDir(), "federaide")
 			if err := os.WriteFile(dest, []byte("original"), 0755); err != nil {
 				t.Fatal(err)
 			}
@@ -80,7 +80,7 @@ func TestVersionBrandPlacement(t *testing.T) {
 			if iphone {
 				row = rows[len(rows)-1]
 			}
-			label := "FED-LITE " + fedlite.Version() + " "
+			label := "FEDERaiDE " + fedlite.Version() + " "
 			if ansi.StringWidth(row) != w || row != label+strings.Repeat("╱", w-len(label)) || (!iphone && strings.Contains(frame, "FEDERaiDE-LITE")) || strings.Count(frame, label) != 1 {
 				t.Fatalf("iphone=%v width=%d branding %q", iphone, w, row)
 			}

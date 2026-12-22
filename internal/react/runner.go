@@ -820,7 +820,7 @@ func BuildToolRegistry(
 				Type: "function",
 				Function: llm.FunctionDefinition{
 					Name:        "renderpdf",
-					Description: i18n.T("renderpdf_tool_description", "Renders Markdown (with optional local PNG/JPEG/GIF links via ![alt](path)) into a styled PDF inside the workspace. Pass either markdown text or markdown_path. Automatically reads pdfstyle.css from the workspace root if present (supporting @page, body, h1-h6, p, a, code, pre, blockquote, table, th, td, tr:nth-child(even), hr, img, li), or uses defaults. Set font-family in CSS to select a custom font. Fedlite automatically downloads, caches, and uses supported remote fonts from @font-face or @import. It also looks up unavailable font families on Google Fonts. On mobile, a successful renderpdf call already previews the PDF in the chat. Do not call a display tool for that same PDF."),
+					Description: i18n.T("renderpdf_tool_description", "Renders Markdown (with optional local PNG/JPEG/GIF links via ![alt](path)) into a styled PDF inside the workspace. Pass either markdown text or markdown_path. Automatically reads pdfstyle.css from the workspace root if present (supporting @page, body, h1-h6, p, a, code, pre, blockquote, table, th, td, tr:nth-child(even), hr, img, li), or uses defaults. Set font-family in CSS to select a custom font. FEDERaiDE automatically downloads, caches, and uses supported remote fonts from @font-face or @import. It also looks up unavailable font families on Google Fonts. On mobile, a successful renderpdf call already previews the PDF in the chat. Do not call a display tool for that same PDF."),
 					Parameters: map[string]any{
 						"type": "object",
 						"properties": map[string]any{
@@ -831,7 +831,7 @@ func BuildToolRegistry(
 							"languages": map[string]any{
 								"type":        "array",
 								"items":       map[string]any{"type": "string"},
-								"description": i18n.T("renderpdf_languages_description", "Optional document language names or tags, in order of preference, such as [\"zh-Hant\", \"en\"] or [\"ja\"]. Set languages to guide fallback for shared Han characters in Chinese, Japanese, or Korean text. Omit languages to detect scripts automatically. If local fonts lack glyphs, Fedlite automatically downloads and caches the needed Noto font subsets when available."),
+								"description": i18n.T("renderpdf_languages_description", "Optional document language names or tags, in order of preference, such as [\"zh-Hant\", \"en\"] or [\"ja\"]. Set languages to guide fallback for shared Han characters in Chinese, Japanese, or Korean text. Omit languages to detect scripts automatically. If local fonts lack glyphs, FEDERaiDE automatically downloads and caches the needed Noto font subsets when available."),
 							},
 						},
 					},

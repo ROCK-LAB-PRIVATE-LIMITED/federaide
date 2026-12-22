@@ -32,11 +32,6 @@ jobs:
         id: version
         run: |
           tag=$(<VERSION)
-          # The imported version was already released in federaide-lite.
-          if [[ "$tag" == "v1.1.61" ]]; then
-            echo "Skipping the historical Fedlite release."
-            exit 0
-          fi
           number='(0|[1-9][0-9]*)'
           if [[ ! "$tag" =~ ^v$number\.$number\.$number$ ]]; then
             echo "VERSION must contain a release tag such as v1.0.7." >&2
@@ -86,8 +81,8 @@ jobs:
         run: |
           mkdir -p release
           assets=()
-          for binary in fedlite fedlite.exe fedlite-darwin-amd64 fedlite-darwin-arm64 \
-            fedlite-android-arm64 fedlite-android-arm fedlite-iphone; do
+          for binary in federaide federaide.exe federaide-linux-arm64 federaide-linux-arm federaide-darwin-amd64 federaide-darwin-arm64 \
+            federaide-android-arm64 federaide-android-arm federaide-iphone; do
             case "$binary" in
               *.exe) asset="${binary%.exe}-$RELEASE_TAG.exe" ;;
               *) asset="$binary-$RELEASE_TAG" ;;
@@ -105,16 +100,19 @@ jobs:
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          name: FED-LITE ${{ steps.version.outputs.tag }}
+          name: FEDERaiDE ${{ steps.version.outputs.tag }}
           draft: false
           prerelease: false
+          make_latest: true
           fail_on_unmatched_files: true
           files: |
-            build/release/fedlite-${{ steps.version.outputs.tag }}
-            build/release/fedlite-${{ steps.version.outputs.tag }}.exe
-            build/release/fedlite-darwin-amd64-${{ steps.version.outputs.tag }}
-            build/release/fedlite-darwin-arm64-${{ steps.version.outputs.tag }}
-            build/release/fedlite-android-arm64-${{ steps.version.outputs.tag }}
-            build/release/fedlite-android-arm-${{ steps.version.outputs.tag }}
-            build/release/fedlite-iphone-${{ steps.version.outputs.tag }}
+            build/release/federaide-${{ steps.version.outputs.tag }}
+            build/release/federaide-${{ steps.version.outputs.tag }}.exe
+            build/release/federaide-linux-arm64-${{ steps.version.outputs.tag }}
+            build/release/federaide-linux-arm-${{ steps.version.outputs.tag }}
+            build/release/federaide-darwin-amd64-${{ steps.version.outputs.tag }}
+            build/release/federaide-darwin-arm64-${{ steps.version.outputs.tag }}
+            build/release/federaide-android-arm64-${{ steps.version.outputs.tag }}
+            build/release/federaide-android-arm-${{ steps.version.outputs.tag }}
+            build/release/federaide-iphone-${{ steps.version.outputs.tag }}
             build/release/checksums.txt

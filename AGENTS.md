@@ -1,6 +1,6 @@
-FEDERaiDE-LITE Architecture & iPhone/iSH Rules
+FEDERaiDE Architecture & iPhone/iSH Rules
 
-This repository builds both the desktop CLI (`./cmd/fedlite`) and the iPhone/iSH binary (`./cmd/iphone` -> `./fedlite-iphone`). Never break `./cmd/iphone` or regress iSH compatibility when modifying shared packages.
+This repository builds both the desktop CLI (`./cmd/federaide`) and the iPhone/iSH binary (`./cmd/iphone` -> `./federaide-iphone`). Never break `./cmd/iphone` or regress iSH compatibility when modifying shared packages.
 
 ## Required UI Text Catalog
 
@@ -12,7 +12,7 @@ Before each Git commit, review the changes being committed against `internal/tui
 - Build command:
   ```sh
   GOEXPERIMENT=nogreenteagc GOOS=linux GOARCH=386 GO386=softfloat CGO_ENABLED=0 \
-      go build -trimpath -ldflags="-s -w -checklinkname=0 -X main.buildStamp=$STAMP -X runtime.godebugDefault=asyncpreemptoff=1" -o fedlite-iphone ./cmd/iphone
+      go build -trimpath -ldflags="-s -w -checklinkname=0 -X main.buildStamp=$STAMP -X runtime.godebugDefault=asyncpreemptoff=1" -o federaide-iphone ./cmd/iphone
   ```
 - **Pure Go only (`CGO_ENABLED=0`)**: Do not introduce CGO or external C/native dependencies. Avoid adding new Go module dependencies unless strictly unavoidable.
 - **32-bit `linux/386` + `GO386=softfloat`**: All `int` values are 32-bit. Floating-point math is software-emulated and expensive.
@@ -23,7 +23,7 @@ Before each Git commit, review the changes being committed against `internal/tui
 `cmd/iphone/main.go` sets `debug.SetMemoryLimit(120 << 20)` (120 MiB) and `debug.SetGCPercent(-1)` to stay under iOS Jetsam limits and avoid frequent softfloat GC pauses.
 
 - **NEVER call `debug.FreeOSMemory()`** in code that runs on iPhone/iSH.
-- **NEVER let the main `fedlite-iphone` process hit ~114–120 MiB heap** (which wakes Go's background scavenger `bgscavenge`).
+- **NEVER let the main `federaide-iphone` process hit ~114–120 MiB heap** (which wakes Go's background scavenger `bgscavenge`).
 - **Why**: iSH's `sys_madvise` is a no-op that returns `0` without zeroing pages on `MADV_DONTNEED`. Go's `mheap` marks scavenged spans as OS-zeroed and skips `memclrNoHeapPointers` on reuse. Subsequent channel allocations (`make(chan ...)`, e.g., `time.NewTimer` in `bubbles/cursor.BlinkCmd`) then inherit non-zero garbage in `hchan.bubble`, causing:
   `fatal error: receive on synctest channel from outside bubble`.
 - **Mandatory pattern for bursty/heavy allocations (PDF rendering, PDF generation, large image processing)**:
@@ -59,7 +59,7 @@ Configured in `cmd/iphone/main.go`:
 ## 6. Verification Checklist
 Before finishing any change:
 1. `go build ./...` (host build)
-2. `./buildiphone.sh` (verify 32-bit `linux/386` `softfloat` `nogreenteagc` `CGO_ENABLED=0` build)
+2. `bash build.sh iphone` (verify 32-bit `linux/386` `softfloat` `nogreenteagc` `CGO_ENABLED=0` build)
 3. Preserve desktop defaults when `lowMemoryPDF` / `iphoneMode` are `false`.
 ```
 
@@ -67,15 +67,15 @@ To write it straight to your repo root:
 
 ```sh
 cat <<'EOF' > AGENTS.md
-# AGENTS.md — FEDERaiDE-LITE Architecture & iPhone/iSH Rules
+# AGENTS.md — FEDERaiDE Architecture & iPhone/iSH Rules
 
-This repository builds both the desktop CLI (`./cmd/fedlite`) and the iPhone/iSH binary (`./cmd/iphone` -> `./fedlite-iphone`). Never break `./cmd/iphone` or regress iSH compatibility when modifying shared packages.
+This repository builds both the desktop CLI (`./cmd/federaide`) and the iPhone/iSH binary (`./cmd/iphone` -> `./federaide-iphone`). Never break `./cmd/iphone` or regress iSH compatibility when modifying shared packages.
 
 ## 1. Build & Runtime Target (`buildiphone.sh`)
 - Build command:
   ```sh
   GOEXPERIMENT=nogreenteagc GOOS=linux GOARCH=386 GO386=softfloat CGO_ENABLED=0 \
-      go build -trimpath -ldflags="-s -w -checklinkname=0 -X main.buildStamp=$STAMP -X runtime.godebugDefault=asyncpreemptoff=1" -o fedlite-iphone ./cmd/iphone
+      go build -trimpath -ldflags="-s -w -checklinkname=0 -X main.buildStamp=$STAMP -X runtime.godebugDefault=asyncpreemptoff=1" -o federaide-iphone ./cmd/iphone
   ```
 - **Pure Go only (`CGO_ENABLED=0`)**: Do not introduce CGO or external C/native dependencies. Avoid adding new Go module dependencies unless strictly unavoidable.
 - **32-bit `linux/386` + `GO386=softfloat`**: All `int` values are 32-bit. Floating-point math is software-emulated and expensive.
@@ -86,7 +86,7 @@ This repository builds both the desktop CLI (`./cmd/fedlite`) and the iPhone/iSH
 `cmd/iphone/main.go` sets `debug.SetMemoryLimit(120 << 20)` (120 MiB) and `debug.SetGCPercent(-1)` to stay under iOS Jetsam limits and avoid frequent softfloat GC pauses.
 
 - **NEVER call `debug.FreeOSMemory()`** in code that runs on iPhone/iSH.
-- **NEVER let the main `fedlite-iphone` process hit ~114–120 MiB heap** (which wakes Go's background scavenger `bgscavenge`).
+- **NEVER let the main `federaide-iphone` process hit ~114–120 MiB heap** (which wakes Go's background scavenger `bgscavenge`).
 - **Why**: iSH's `sys_madvise` is a no-op that returns `0` without zeroing pages on `MADV_DONTNEED`. Go's `mheap` marks scavenged spans as OS-zeroed and skips `memclrNoHeapPointers` on reuse. Subsequent channel allocations (`make(chan ...)`, e.g., `time.NewTimer` in `bubbles/cursor.BlinkCmd`) then inherit non-zero garbage in `hchan.bubble`, causing:
   `fatal error: receive on synctest channel from outside bubble`.
 - **Mandatory pattern for bursty/heavy allocations (PDF rendering, PDF generation, large image processing)**:
@@ -122,6 +122,6 @@ Configured in `cmd/iphone/main.go`:
 ## 6. Verification Checklist
 Before finishing any change:
 1. `go build ./...` (host build)
-2. `./buildiphone.sh` (verify 32-bit `linux/386` `softfloat` `nogreenteagc` `CGO_ENABLED=0` build)
+2. `bash build.sh iphone` (verify 32-bit `linux/386` `softfloat` `nogreenteagc` `CGO_ENABLED=0` build)
 3. Preserve desktop defaults when `lowMemoryPDF` / `iphoneMode` are `false`.
 EOF

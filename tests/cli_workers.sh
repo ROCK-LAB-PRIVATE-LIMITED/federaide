@@ -7,7 +7,7 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/coverage" "$tmp/home"
 cp go.mod "$tmp/check.mod"
 if [ -f go.sum ]; then cp go.sum "$tmp/check.sum"; fi
-for target in fedlite iphone; do
+for target in federaide iphone; do
     go build -mod=mod -modfile="$tmp/check.mod" -cover -covermode=set \
         -o "$tmp/$target" "./cmd/$target"
 done
@@ -15,9 +15,8 @@ done
     cd "$tmp"
     export HOME="$tmp/home" USERPROFILE="$tmp/home" GOCOVERDIR="$tmp/coverage"
     unset TERM COLORTERM
-    for target in fedlite iphone; do
-        name=fedlite
-        if [ "$target" = iphone ]; then name=fedlite-iphone; fi
+    for target in federaide iphone; do
+        name=federaide
         "./$target" --help > help.txt
         grep -F "Usage: $name " help.txt
         if "./$target" --prompt hello --resume 2 > conflict.txt 2>&1; then

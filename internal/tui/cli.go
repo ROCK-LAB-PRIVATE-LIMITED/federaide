@@ -239,7 +239,7 @@ func RunCLI(opts CLIOptions) {
 	if showHelp {
 		bin := opts.BinaryName
 		if bin == "" {
-			bin = "fedlite"
+			bin = "federaide"
 		}
 		fmt.Printf(uiText("usage_s_workspace_path_workspace_dir_ide"), bin)
 		return

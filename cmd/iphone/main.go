@@ -75,6 +75,6 @@ func main() {
 	tools.SetLowMemoryPDF(true)
 
 	tui.RunCLI(tui.CLIOptions{
-		BinaryName: "fedlite-iphone",
+		BinaryName: "federaide",
 	})
 }

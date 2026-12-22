@@ -5,6 +5,7 @@ on:
     branches: ["main"]
     paths:
       - 'landing/**'
+      - 'VERSION'
   workflow_dispatch:
 
 permissions:

@@ -20,7 +20,7 @@ import (
 	"github.com/rock-lab/fedlite"
 )
 
-const repo = "ROCK-LAB-PRIVATE-LIMITED/federaide-lite"
+const repo = "ROCK-LAB-PRIVATE-LIMITED/federaide"
 
 var tagPattern = regexp.MustCompile(`^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
 
@@ -37,14 +37,14 @@ func (p *Progress) Write(b []byte) (int, error) {
 func assetName(tag string, iphone bool) (string, error) {
 	switch {
 	case iphone:
-		return "fedlite-iphone-" + tag, nil
+		return "federaide-iphone-" + tag, nil
 	case (runtime.GOOS == "android" || runtime.GOOS == "linux") && (runtime.GOARCH == "arm" || runtime.GOARCH == "arm64"),
 		runtime.GOOS == "darwin" && (runtime.GOARCH == "amd64" || runtime.GOARCH == "arm64"):
-		return "fedlite-" + runtime.GOOS + "-" + runtime.GOARCH + "-" + tag, nil
+		return "federaide-" + runtime.GOOS + "-" + runtime.GOARCH + "-" + tag, nil
 	case runtime.GOOS == "windows" && runtime.GOARCH == "amd64":
-		return "fedlite-" + tag + ".exe", nil
+		return "federaide-" + tag + ".exe", nil
 	case runtime.GOOS == "linux" && runtime.GOARCH == "amd64":
-		return "fedlite-" + tag, nil
+		return "federaide-" + tag, nil
 	}
 	return "", fmt.Errorf("no published binary for %s/%s", runtime.GOOS, runtime.GOARCH)
 }
