@@ -1,156 +1,431 @@
-# FEDERaiDE
+# FEDERaiDE (`fedlite`)
 
-FEDERaiDE is a cross-platform, terminal-based **peer to peer** AI orchestration harness and universal automation system. 
+This repository now hosts the Go implementation, previously developed as Fedlite.
+The [original Python edition](https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide-python)
+remains available on [PyPI](https://pypi.org/project/federaide/).
+The historical Python installer and update URLs continue to serve Python users.
 
-It turns your terminal into an interactive workbench where you can run a specialized team of AI agents who talk to and collaborate with each other, use voice input and output, execute desktop automation commands, and much more.
-
----
-<p align="center">
-  <img src="https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/landing/assets/federaide_logo.webp" alt="FEDERaiDE Logo" width="100%" />
-</p>
-
-## What Makes FEDERaiDE Different?
-
-### 1. Orchestration Freedom
-You organize your team of agents **simply by writing their backstories**. Describe how they relate to one another, and FEDERaiDE builds the communication network dynamically. You can create:
-* **A true Peer-to-Peer hierarchy where every agent is equal to every other agent.** This is the default and exclusive to FEDERaiDE. No other agentic system does this as of date (2nd July 2026). We are the first to implement it (though many will likely follow suit).
-* A strict corporate hierarchy or military style chain-of-command.
-* A collaborative Hub-and-Spoke swarm.
-* Anything else you can think of.
-
-FEDERaiDE supports a true multi-model ecosystem. Because it abstracts the underlying LLM provider, you can bring different models into the same session. You can easily watch **ChatGPT and Gemini debate** a technical architecture decision, a code optimization, or a creative writing prompt directly inside your terminal window.
-
-### 2. Active Skills
-While we support markdown based skills, FEDERaiDE debuts the 'active skill' system where actual programs are stored and executed by agents on demand. This allows automation of almost anything you can think of. There is Visual Computer Usage ability for automating tasks requiring GUI interaction.
-
-### 3. Native Desktop Vision & Speech
-On desktop machines, agents can physically interact with your computer, listen for input and also talk back to you, using any model (not just those with speech understanding or synthesis baked in). Speech to text with hotword detection results in true hands free operation. Text to speech with different voice for each agent results in immerrssive role-play.
-
-### 4. First Class support for Termux
-Even on mobile, you can delegate complex multi-step coding tasks to an autonomous sub-agent. The system spawns an isolated local git worktree, writes and edits code, runs your local tests, and presents you with a clean commit diff to approve—ensuring your active development workspace remains untouched. Did you know your old Android can compile Rust?
+> A lightweight, beautiful TUI swarm harness that runs (almost) everywhere—from Linux servers and macOS, to Windows workstations, Android (Termux), and iOS (iSH).
 
 ---
 
-## Feature Checklist
+## Quick Install
 
-* **File and Folder attachments (`&`):** Type `&` followed by a file or directory (e.g., `&src/app.py` or `&src/`) to attach that file or folder directly into your prompt.
-* **Direct Shell Passthrough (`!`):** Type `!` followed by a command (e.g., `!git diff`) to run it in your local workspace and feed the output to the AI.
-* **Integrated Text IDE:** Press `F6` to instantly toggle between the chat view, a local file tree, a code editor with symbol outline, and an execution dashboard.
-* **And a lot more:** Offline Persistent memory with semantic search, goal management, skills (passive and active skills, the latter again a FEDERaiDE exclusive as on date), speech to text, text to speech, deep research with illustrated pdf generation, computer use, telegram integration, task scheduling etc already baked in, more features might be added in the future.
----
+After running any of these commands, you can immediately launch `fedlite` from anywhere.
 
-## Installation
+### Linux / macOS / Android (Termux) / iOS (iSH)
 
-Mac/Android(Termux):
+**Using `curl`:**
 ```bash
-curl https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide-lite/main/install-curl.sh | sh
 ```
 
-Windows:
+**Using `wget`:**
+```bash
+wget -qO- https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide-lite/main/install-wget.sh | sh
+```
+
+---
+
+### Windows (PowerShell)
+
+Open PowerShell and run:
 ```powershell
-irm https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install.ps1 | iex
-```
-
-Linux:
-```powershell
-wget -O- https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/nuxinstall.sh | sh
-```
-
-Via `uv`:
-```bash
-uv tool install federaide
-```
-Via `pipx`:
-```bash
-pipx install federaide
-```
-
-You can also install the package via `pip`. We recommend installing with all optional extras to enable local voice/audio and IDE capabilities:
-```bash
-pip install "federaide[all]"
-```
-*(For a lightweight installation without audio or computer usage capabilities, run `pip install federaide`).*
-
----
-
-## Update
-
-Mac/Linux/Android(Termux):
-```bash
-curl https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/update.sh | bash
-```
-
-Windows:
-```powershell
-irm https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/update.ps1 | iex
+irm https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide-lite/main/install.sh | iex
 ```
 
 ---
 
-## Uninstall
+## Getting Started
 
-Mac/Linux/Android(Termux):
+Once installed, simply start the harness:
+
 ```bash
-curl https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/uninstall.sh | bash
+fedlite
 ```
 
-Windows:
-```powershell
-irm https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/uninstall.ps1 | iex
+**Ctrl+Q** quits from any screen. In chat, **Ctrl+A** cancels the active prompt
+or clears an unsent draft, and **Ctrl+C** copies the last agent reply.
+**Esc** jumps to the latest message in the desktop and Termux chat viewport.
+
+Run `fedlite -rec` to record from launch until you quit. With asciinema
+installed, Fedlite saves `footage.cast` in the startup workspace and uses
+`footage1.cast`, `footage2.cast`, and so on when the earlier names are taken.
+Without asciinema, Fedlite starts normally.
+
+When an agent runs a shell command inside a Git working tree, the live chat
+can show added, modified, and deleted files. New text files can show line
+counts at any size. Tracked files that started clean can show counts when
+both versions are 1 MiB or smaller. When the summary reaches its work budget,
+it shows the filename alone. Git-ignored files and changes outside the
+repository are outside this summary.
+
+An empty team opens guided onboarding automatically once the keystore is
+unlocked. To add another agent later, run:
+```text
+/onboarding
 ```
+
+`/onboarding` suggests an unused junior-developer persona from ten presets,
+each with its own color and backstory. Use `/onboarding <name>` to prefill a
+custom name. **Ctrl+P** goes back and **Ctrl+N** or **Enter** advances.
+On the **Agent Color** step, use the arrow keys to browse named colors and Tab
+to fine-tune RGB. Enter saves the agent. To configure an existing agent, run:
+```text
+/edit Rita
+```
+
+Type `/help` anytime inside the terminal to explore all commands, shortcuts, and capabilities.
+
+Choose **Input Border** in `/settings` or run `/settings input_border <style>`
+with `rounded`, `double`, `bold`, or `none`. Toggle the theme background with
+**Input Highlight** or `/settings input_highlight yes|no`. The borderless
+style keeps the highlight on.
+
+Choose **User Message Highlight** or **Agent Response Highlight** in `/settings`.
+Each has an **Off** option and an **RGB picker**. User messages can also use the
+active theme. Open either picker directly with `/settings user_message_highlight_color` or `/settings agent_message_highlight_color`.
+
+### Images and PDFs in chat
+
+Use `&photo.jpg` or paste a workspace file path into chat. Paths with spaces can
+be quoted, as in `&"my photo.jpg"`. After you send the prompt, each successfully
+converted image or PDF shows as `[image pasted]`. Missing or unreadable files
+keep their original text in the message.
+
+### Credential storage
+
+In `/settings`, choose **Credential Storage → Encrypted File** or run
+`/settings use_os_keychain no` to use FedLite's password-protected keystore at
+`~/.fedlite/keystore.enc.json`, even when the OS keychain is available.
+Existing credentials stay in the backend where they were saved. Run
+`/settings use_os_keychain yes` to use the OS keychain when available.
+The iPhone/iSH build always uses the encrypted file.
+
+Fedlite stores agent tool permissions in the local keyring, scoped to the
+team. On the first unlocked load, it imports existing tool settings and
+removes them from the agent profile files. Teams can still sync profiles
+through Git. Each device manages its own tool permissions, and an agent
+restored without a local policy starts with tools disabled.
+
+### VoxFederaide
+
+VoxFederaide is optional. Run `/voice` on a desktop build to see setup and playback
+commands. For a LAN HTTP gateway, use `/voice server http://voxfederaide:8080`.
+For HTTPS, use the `https://` address and run `/voice cert /path/to/lan-cert.pem`
+if the gateway uses its own certificate. Copy your account token to the clipboard
+and run `/voice key` to save it in the keystore for that address.
+
+Open an agent's settings with `/edit <agent>`. The Agent voice step controls
+whether that agent speaks and which voice it uses. The same actions are
+available with `/edit <agent> voice`. For example, `/edit Rita voice use
+shared/Rita` assigns an existing voice and `/edit Rita voice yes` enables
+playback. Install `ffplay` or `mpv` on the client for audio playback.
+`/readback` plays the last completed response using the replying agent’s voice.
+The response heading shows a spinner until the first speech samples arrive.
+
+Automatic speech reads the reply directly by default. Use `/voice guidance yes`
+to let the replying agent provide delivery directions based on its current
+affect. FedLite uses directions only when the server is serving VoxCPM2 and
+keeps the reply’s wording and punctuation. Qwen Base uses the assigned
+reference voice with the original speech text.
+
+Use `design <id> <directions>` or `reference <id> <wav-file>` in the voice
+settings to make a draft. Use `preview` to hear it and `accept` to save it
+to your private account and assign it to the agent. Finish editing to save
+the agent's settings.
+
+`/voice stt yes` enables microphone recording independently of playback.
+Fedlite can use Windows audio for capture and playback. On macOS and Linux,
+install `ffmpeg` for capture and `ffplay` or `mpv` for playback. Hold **F12**
+or **Ctrl+R** to talk. Release
+to put the transcript in the composer. `/voice send yes` sends on release.
+The mic icon shows a level meter while listening, and the response heading
+shows a spinner while transcription is pending.
+`/voice hotword yes` enables Zipformer wakewords. In hotword mode, press
+**F12** or **Ctrl+R** to mute or resume the microphone. The footer shows
+🎙️× when it’s muted. `/mictest` shows signal
+levels, detected text, and simulated chat actions. Use `/mictest stop` to
+leave the test.
+
+`/voice models` lists available server models. Choose a transcription model
+with `/voice model <id>` or use `/voice transcribe <audio-file>` for a saved
+recording. The server operator manages model downloads. iPhone/iSH omits VoxFederaide.
+
+For ElevenLabs, copy the API key to the clipboard and run
+`/voice elevenlabs-key` by itself. The team key works for playback and dictation.
+Use `/edit <agent> voice provider elevenlabs` and `/edit <agent> voice yes`
+to enable playback for an agent. Select dictation with
+`/voice stt-provider elevenlabs` and `/voice stt yes`. ElevenLabs dictation
+uses push-to-talk. `/voice` shows the dictation provider and the active
+agent’s playback provider. `/mictest` lets you check the local microphone.
+
+Desktop function keys mirror the main FEDERaiDE app. F1 opens Teams, F2
+Sessions, F3 Settings, F4 the active agent's editor, and F5 the agent switcher.
+F6 cycles views, F7 creates a folder, F8 changes the working directory,
+F9 opens Run Settings, and F10 manages the Python virtual environment.
+
+### Add MCP servers
+
+Open `/mcp setup`, or press **Ctrl+N** in `/mcp`. Paste the named JSON
+snippet from the server’s docs and press **Ctrl+S** to validate it locally.
+Review the new entries, then press **Ctrl+R** to merge them into the current
+team’s configuration and refresh. An existing server with the same name is
+left intact.
+
+For plain installation notes, press **Ctrl+G** to draft entries using your
+configured model. This sends only the notes in the setup editor. Keep secrets
+out of those notes. Edit the draft locally with **Ctrl+E**, then review again
+before connecting. Only run local commands and connect to endpoints you trust.
+
+### Interface language
+
+Use `/settings language bn` for Bengali, `/settings language hi` for Hindi, or
+`/settings language en` for English. The setting takes effect immediately and
+is saved for future sessions. Blank translations display the English text.
+
+The embedded catalog lives in `internal/tui/ui_text.csv`. To add a language,
+add a column named for its language code, enter its display name in the
+`language_name` row, and add translated cells. Preserve format placeholders
+such as `%s` and `%d`, and keep command and shortcut names executable.
+Rebuild to pick up catalog edits.
+
+### Themes
+
+Run `/theme` and type to filter the list. Use the arrow keys to preview, Enter
+to apply, and Esc to cancel. You can also apply a theme by name, for example
+`/theme nord`. The built-in themes include the MIT-licensed
+[Tinted Theming Base16 collection](https://github.com/tinted-theming/schemes/tree/6f92e2d42f1ecff784a7a7b2e1dc9da00a97b8b6/base16)
+and work offline.
+
+To add a custom theme, create `~/.fedlite/themes/my-theme.json` with these colors.
+Use lowercase letters, numbers, hyphens, or underscores in the filename.
+
+```json
+{
+  "background": "#191724",
+  "foreground": "#e0def4",
+  "accent": "#9ccfd8"
+}
+```
+
+You can optionally set separate `primary` and `secondary` colors. Reopen
+`/theme` or run `/theme my-theme` to load your file.
+
+### Use a skill for one turn
+
+To use a public GitHub skill repository, add it with
+`/settings skill_repositories owner/repo`. You can enter several repositories
+separated by commas. GitHub repository URLs also work.
+
+Once configured, ask the agent to find a playbook by name or load one of its
+Markdown references. The repository must contain `SKILL.md` files. Use
+`/settings skill_repositories none` to remove all configured sources.
+Upgrading clears every previously saved skill repository. Add the repositories
+you want to use again with `/settings skill_repositories`.
+
+### Team workspaces
+
+The Default team opens `~/FedLiteDefaultWorkspace`. Switching teams opens
+that team's own project folder. Team state and project files live in separate
+directories. Existing files stay in place when upgrading, and an explicit
+path such as `fedlite /path/to/project` still works at launch.
+
+Open **Workspace Repo for this team** in Teams or run `/team workspace` to
+configure a separate HTTPS remote, username, and PAT. If the remote already
+contains a project, pull it into the workspace before starting work. Fedlite
+creates local Git checkpoints after completed turns using an allowlist.
+Use the workspace-specific **Pull**, **Push**, or **Sync** controls to
+transfer changes. Team Git and `/rollback` apply to team state.
+
+Run `/team workspace whitelist` to see the list or
+`/team workspace whitelist .go .md Makefile go.mod` to replace it. Use
+`/team workspace whitelist reset` to restore defaults. Registered secrets
+are redacted in text snapshots and checked before pushes.
+
+### Manage Git from the IDE
+
+Press **Ctrl+G** in the IDE. In the file browser, the highlighted folder
+sets the starting location. Git opens the containing worktree. The editor
+and its execution view use the open file's folder.
+
+Click a tab or use **Tab**, **← / →**, or **1–4** to switch between Changes,
+History, Branches, and Remote. Changes opens with staged, unstaged, and
+untracked files together. Use **V** to cycle through the staged and
+unstaged filters. In the combined list, **S** stages and **U** unstages.
+
+In History, **Enter** opens a commit's full diff. Merge commits are compared
+with their first parent. Use **F** to choose an affected
+file, **[** and **]** to move between files, and **0** to return to the full diff.
+
+A conflicting merge opens a list of unresolved files. Press **Enter** on a
+text file to edit it in the IDE. Save with **Ctrl+S**, return to the list with
+**Ctrl+G**, and press **S** to stage the resolution. Open the conflict list
+again with **M** from Changes. Once the conflicts are resolved, press **C**
+in Changes to commit the merge.
+
+Use Remote to configure an HTTPS origin and enter its username and PAT in a
+masked form. Fedlite saves the credentials through the same keystore used for
+team Git. Fetch updates local remote-tracking refs and tags. Pull fast-forwards
+the current branch when possible, and Push asks for confirmation.
+
+Use `/team git` or `/team relay` to open the masked credential form for team and
+relay remotes. All three Git modes use HTTPS and pass credentials through the
+same single-use askpass broker.
+
+The Git view uses the \`git\` executable on \`PATH\`. If Git is unavailable,
+including in an iSH installation without Git, the view reports that and leaves
+the IDE available.
+
+### Edit and run a file
+
+Press **Ctrl+B** or use `/ide` to browse the workspace. Use
+`/ide path/to/directory` to start in a directory or `/ide path/to/file.py` to
+open or create a UTF-8 text file.
+To open the IDE directly from your shell, run `fedlite --ide [path]` or
+pass an existing file as `fedlite path/to/file.py`.
+
+In the browser, **Enter** enters a directory or opens a file and closes the
+browser. **Space** expands or collapses a folder in place. **→** expands a
+folder or moves to its first child. **←** collapses a folder or moves to its
+parent, and **Backspace** goes up a directory. **M** toggles a recursive mark.
+You can unmark individual descendants. After opening a file, **Esc** returns
+to the same browser listing with its marks and expanded folders. **Esc** in
+the browser returns to chat.
+
+**Ctrl+C** copies marked files with `--- relative/path ---` headers based on
+the selection's common directory. PDFs, images, and other binary files contribute
+only their headers. **Ctrl+F** forwards text and supported media to the active
+agent. PDFs, images, and GIF frames use the same PNG attachment pipeline as
+`&file`. With no marks, **Ctrl+F** forwards the highlighted item.
+
+The editor shows line numbers and syntax highlighting. **Ctrl+O** opens a new
+browser tab inside the IDE. **Ctrl+U** opens a blank file after you enter its
+path. Press **Ctrl+S** to create it on disk. Click a filename in the tab strip or use
+**Ctrl+P/N** to switch tabs. You can also
+use `/ide path` from chat to open another file. Each text tab keeps its own
+buffer and interactive shell. **Ctrl+B** switches between the IDE and chat,
+including in Find and in the execution view.
+
+- **Ctrl+S** saves. **Ctrl+R** saves and runs the file in an interactive shell
+  in the file's directory. The shell stays open after the program exits.
+- **Shift+Arrow** extends a selection. **Ctrl+A** selects the file.
+  **Esc** clears a selection first. **Tab** or **Ctrl+]** indents selected lines,
+  and **Shift+Tab** outdents them.
+  Click to place the caret, drag to select, or **Shift+click** to extend the
+  selection. Typing or pasting replaces the selection.
+- **Ctrl+Z** undoes an edit. **Ctrl+Y** redoes it.
+- **Ctrl+L** jumps to a line number. Enter confirms the jump and Esc cancels.
+- **Ctrl+F** opens Find and Replace. **Tab** switches fields, and **Enter**
+  adds a line to the active field. **Ctrl+F** or **Ctrl+N** finds the next
+  match, **Ctrl+P** finds the previous one, and **Ctrl+R** replaces the match.
+  **Ctrl+T** toggles Match Case and remembers the setting across restarts.
+- **Ctrl+W** switches immediately between soft wrapping and hard wrapping and
+  remembers the setting across restarts. Soft wrap reflows the display to fit
+  the window. Hard wrap shows one row per file line and inserts a newline as
+  you type past the wrap column. Pasting preserves the original line breaks.
+- The mouse wheel scrolls vertically in the editor, browser, and execution
+  view. **Ctrl+wheel** pans the editor horizontally in hard wrap mode.
+- In the execution view, **Ctrl+A** interrupts the foreground program.
+  Type `exit` to close the shell normally, or press **Ctrl+E** to stop the
+  session. **Ctrl+T** switches between the editor and a live shell.
+  Once the shell closes, **Esc** returns to the editor.
+
+CSV files open in a read-only table. Use the arrow keys or mouse to move between
+cells. **Shift+Arrows** or **Space** followed by arrows extends a rectangle.
+**R** selects a row, **C** selects a column, **Ctrl+A** selects the table, and
+**Ctrl+C** copies the current cell or selection. **B** toggles persistent
+borders. **Esc** clears the selection before it closes the file.
+
+When an agent shell command or file tool changes an open file, chat shows a
+summary and the IDE opens the diff automatically. **Ctrl+D** hides or shows
+the diff. It compares against the version from when the tab opened. CSV diffs
+highlight added and removed columns and rows and show changed cell values side
+by side. Each external change on a clean tab is a separate **Ctrl+Z** undo step.
+**Ctrl+S** saves the version you restore. If a text tab has unsaved changes, the
+editor keeps them and asks before replacing the changed version on disk. The iPhone/iSH IDE
+keeps up to three tabs open and bounds file sizes, row counts, and PTY scrollback.
+
+Run `/runsettings [language]` in chat to edit an executable and its flags
+inline. The current values are prefilled. Flags can use `{file}` for the
+source path, `{file_no_ext}` for that path without its extension, and
+`{output}` for a temporary build output. Settings apply to future runs.
 
 ---
 
-## Quickstart
-
-Start the application from your terminal:
+## Cross-build for Linux ARM
 
 ```bash
-federaide
+bash build.sh linux-arm64
+bash build.sh linux-arm
 ```
-*(You can also open the last available chat using federaide -r)*
 
-### Basic Setup
-1. On the first run of FEDERaiDE, you will be presented with an onboarding popup that will help you setup your first agent.
-2. Set up your active agent, including your API keys and model choices (FEDERaiDE is pre-configured for OpenRouter, but works with any OpenAI-compatible API). 
-3. FEDERaiDE will securely encrypt and save your credentials inside your native OS keychain.
+These targets produce `build/fedlite-linux-arm64` and `build/fedlite-linux-arm`
+(32-bit ARMv7) and are included in `bash build.sh all`. Both use pure Go
+and can be cross-built without a C compiler.
 
-### Changing Safety Modes (`Ctrl+T`)
-To protect your workspace, the system boots in **SAFE** mode. You can use /tools command to check what tools are available and activated at any time for the current agent.
-* Press **`Ctrl+T`** to cycle permissions:
-  * **SAFE:** Agents can only call basic tools (web search, deep research and list files). You can authorize more tools in safe mode on a per-agent basis but they will still present a confirmation popup.
-  * **SEMI-AUTO:** Agents can edit and execute, but FEDERaiDE will present a popup asking you to approve every single tool execution.
-  * **FULL-AUTO:** Agents can run any and every tool available. No confirmation will be required.
+## Cross-build for Android from Linux
 
-### Command Reference
-* **Attach Files and Folders:** Type `&` followed by the file path (e.g., `&src/main.py`). Use **`UP/DOWN`** arrow keys to cycle through autocomplete suggestions.
-* **Mention Agents:** Type `@` followed by the agent name to route your message to a specific agent. Use `@team` to broadcast to everyone, or `@room` to talk to agents active in the current session. **Agents can also use @ to invoke other agents,** which is the core of the peer to peer system.
-* **Slash Commands:** Type / followed by the command. For /help the full list of available commands and their descriptions.
-* **Key Bindings:**
-  * **`F2`**: Session Manager (Create a new chat or load historical multi-agent sessions)
-  * **`F4`**: Open the Active Agent's configuration
-  * **`F5`**: Change Agent and set the default agent
-  * **`F6`**: Cycle through UI panels (Chat ↔ IDE Editor ↔ Executions Dashboard)
-  * **`F8`**: Change your workspace directory
-  * **`Ctrl+K`**: Start fresh conversation
-  * **`Ctrl+A`**: **ABORT** (Emergency stop for any running AI tasks or terminal commands)
-  * **`Ctrl+Q`**: Quit FEDERaiDE
+Install Go 1.27.4 or newer and the [Android NDK](https://developer.android.com/ndk/downloads).
+The release workflow uses NDK r27d (`27.3.13750724`).
 
-### Disclaimer
-* All AI systems inherently navigate a trade-off between capability and safety; **FEDERaiDE leans heavily toward the capability aspect.** For safe and secure coding with AI assistance, please consider using [***KittySuite IDE***](https://www.rocklab.in/kittysuite), where the AI does not have the capability to execute code, run commands, or read files you don't explicitly share.
+```bash
+export ANDROID_NDK_HOME=/path/to/android-ndk-r27d
+bash build.sh android-arm64
+bash build.sh android-arm
+```
 
-## Roadmap & Upcoming Features:
-  * Image generation (much requested feature)
-  * Email integration (check inbox/read email/write email)
-  * Integrated Secrets Management for Active Skills
-  * Seperate package for nightlies
-  
-## Why We Built FEDERaiDE
+The outputs are `build/fedlite-android-arm64` and `build/fedlite-android-arm`
+(32-bit ARMv7). Both use the Android system DNS resolver through CGO.
+`bash build.sh all` builds both Android targets.
 
-In many regions of the developing world, owning a desktop computer is often a luxury, a lot more people have access to smartphones. FEDERaiDE is written to bring the joy of programming to as many people as possible, by being as device agnostic as possible. It is designed to run natively and comfortably inside **Termux on Android**, transforming a spare smartphone into a fully capable engineering workstation.
+## Publishing a release
 
-FEDERaiDE is also built for advanced power-users on high-end hardware. It runs on **any Mac or PC** you can throw at it, unlocking system-level features like desktop automation, local speech-to-text with hotword detection, and text-to-speech voice generation. 
+Update [VERSION](VERSION) to the next release tag, for example `v1.0.7`,
+and push the change to `main`. GitHub Actions builds the nine binaries and
+creates the matching Git tag and release for that commit. Release filenames
+include the version, for example `fedlite-darwin-arm64-v1.0.7` for Apple
+Silicon or `fedlite-v1.0.7.exe` for Windows. The installers still install
+the command as `fedlite` (`fedlite.exe` on Windows).
 
-It is designed to be accessible by everyone, while being incredibly powerful.
+The **Release & Publish** workflow can also be run manually for the version
+in `VERSION`. Published versions are skipped.
 
----
+## License
+
+This project is licensed under the [GNU Affero General Public License v3.0](LICENSE).
+
+
+### Active skills and team secrets
+
+Use **/skills** to see the active agent's reusable tools and passive playbooks. In SEMI-AUTO or FULL-AUTO, an agent can stage workspace source files with prepare_active_skill, test the entry point, and register the tool and its manual with finalize_active_skill. Registered tools appear on the next turn. Use fix_active_skill to inspect, edit, test, or install dependencies, and manage_active_skill to rename or remove a tool.
+
+Use **/secrets** to add a team mnemonic and value in the keyring. In a skill argument, write **%mnemonic%** to resolve the value locally. For source code and build commands, reference **FEDLITE_SECRET_NAME**, using the mnemonic in uppercase with hyphens replaced by underscores. The skill process receives only the environment secrets referenced by its package. The model receives redacted copies of outbound text, including prompts, skill descriptions, tool arguments and results, and online embedding inputs.
+
+In the secrets panel, **Ctrl+D** deletes the selected entry and **Ctrl+P** purges the current team's entries. Press the same shortcut again to confirm.
+
+### Terminal Output
+
+Agents see the first and last 20 lines of long terminal results by default. Change the preview size with `/settings tool_output_context_lines <lines>`. To read more, the agent calls the same terminal tool with the preview's `output_id`. Set `from` to `head` or `tail` and use `offset` for the total number of lines to return from that end. For example, `from: "head", offset: 80` returns the first 80 lines, or the entire result if it is shorter.
+
+The default text `read` and terminal tool preview show the first and last 20 lines. Change the preview count in settings, or request a specific text range with `start_line` and `end_line`. The text reader rejects unsupported binary data. Agent terminals drain binary output without displaying it and retain a bounded transcript so large streams cannot keep growing in memory.
+
+### Contractors
+
+Open `/contractors` and choose **Add contractor** to configure a harness, or run `/contractors edit <name>` to edit one. Choose **Delete contractor** or run `/contractors delete <name>` to review a removal. When adding or editing, choose a preset, confirm its executable and arguments, and review the folder and timeout. **Test and save** runs a short task and checks for the expected reply before saving. Each name creates a separate tool, such as `contractor_codex` or `contractor_claude`. Enable the named tool for a foreground agent in its tools picker. For scheduled runs, select the profile in the schedule’s tools picker and save its approved task prompt or explicitly permit the agent to choose the prompt with `{"allow_dynamic_prompt":true}`. For incoming dispatches, give the profile an absolute folder and grant it to the sending team in `/dispatch_permissions`. Changing a profile or an approved background folder requires fresh approval.
+
+For a local smoke test on macOS or Linux, choose **Custom executable · plain text**. Name the profile `smoke`, set the executable to `/usr/bin/printf`, and add two arguments separately, `%s\n` and `{prompt}`. Accept the defaults and choose **Test and save**. Then enable `smoke` in the foreground agent’s tools picker (Ctrl+O) and ask the agent to call `contractor_smoke` with action `start` and prompt `hello`. The tool result should contain `hello`. Repeat with action `background` to check the callback. Choose the **Codex · interactive approvals** preset to test a real Codex installation instead.
+
+Choose **Claude Code CLI · interactive stream** for the installed `claude` command or **Hermes Agent · interactive ACP** for `hermes acp`. These presets pass supported permission requests through the harness stream. Claude Code also surfaces `AskUserQuestion`, and Codex App Server surfaces supported questions and MCP forms. The Claude Agent SDK profile remains available for custom integrations. The headless Codex, Claude, and Hermes presets read one-shot outputs, and plain-text wrappers can report blocked approvals with the configured `permission_exit_code`.
+
+A custom bridge can use newline-delimited JSON in `protocol` format. Fedlite sends `{"type":"task","prompt":"…"}`. A bridge can emit `{"type":"request","id":"q1","kind":"input","prompt":"…","secret":false}` or an `approval` request using the same fields. Fedlite sends a `reply` with the request ID and an `input` or `approve` field. A bridge finishes with a `result`, `error`, or `permission_unavailable` event. For a direct CLI job that reports `can_input`, the agent reads the output before deciding how to respond. In foreground YOLO, it can call `approve` to send the configured approval line, or `input` with no request ID to send a line. It can call `ask_user` with a prompt and no request ID to show the same input card used for terminals. Fedlite does not infer approvals from console text. The default reply is `y` followed by Return for approval, and `n` followed by Return for denial. Set **Custom approval reply** or **Custom denial reply** to override either line. For direct CLIs, pass the task as a standalone `{prompt}` argument so stdin stays available for the reply. Programs that accept tasks on stdin and read to EOF retain their one-shot behavior. JSON wrappers with an explicit custom reply can also receive the task as the first line on stdin.
+
+Completed and interrupted Codex App Server and Claude Code CLI jobs can return a `resume_ref`. Give that reference to an agent in a later Fedlite chat, or ask it to look up recent threads with the contractor’s `threads` action. The continuation uses the same harness session and original folder. To remove a tracked reference, ask the agent to forget that saved session and confirm the request. The harness session stays intact. Any scheduled resume using that reference will fail. Fedlite stores the reference in the keystore under the originating team and agent. A provider usage limit reports `rate_limited`, preserves partial output, and includes a reset time if the provider reports one. The same head-and-tail setting applies to task output and diagnostics.
+
+To schedule a continuation, ask the agent in Safe or Semi-Auto to propose a one-time resume with the reference and a local start time, then review the pinned contractor and folder and approve with your keyring password. If the provider is still at its limit, the resumed run reports the limit again. Fedlite agents treat contractor-created results and files as read-only unless you explicitly authorize edits.
+
+Use `wait` or `resume` with the job ID to rejoin a running job. Use `resume` with a new prompt after completion to continue the harness conversation in the original Fedlite chat with Codex App Server, Claude Code CLI, or an ACP harness that supports loading sessions. Codex App Server also supports live `interject`. Use it when the user explicitly wants to redirect an active turn. A `background` run returns a job ID immediately and queues requests and completion in the originating chat. Use `output` with the job ID and the returned page offset to read more from the selected end.
+
+The default profile asks on wait outside YOLO. In foreground YOLO, the agent receives the approval request first and can call `approve` with the request ID to send the native response. **Let the agent bring the request to the user** and **Stop the job on a permission request** override that default. Scheduled jobs and incoming dispatches keep their existing approval policy. Questions that require a human answer and secrets still go to the user. Use Ctrl+E to expand approval details with the default view. One decision covers the complete request.
+
+The folder supplies the child process’s starting directory. The contractor’s own sandbox, tools, and permissions determine what it can access. Install harness executables, wrappers, configuration files, and SDK dependencies in trusted locations before granting a profile to a scheduler or team.
