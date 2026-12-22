@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Exercise actual process startup and the low-memory worker protocol on the host.
+set -eu
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/coverage" "$tmp/home"
+cp go.mod "$tmp/check.mod"
+if [ -f go.sum ]; then cp go.sum "$tmp/check.sum"; fi
+for target in fedlite iphone; do
+    go build -mod=mod -modfile="$tmp/check.mod" -cover -covermode=set \
+        -o "$tmp/$target" "./cmd/$target"
+done
+(
+    cd "$tmp"
+    export HOME="$tmp/home" USERPROFILE="$tmp/home" GOCOVERDIR="$tmp/coverage"
+    unset TERM COLORTERM
+    for target in fedlite iphone; do
+        name=fedlite
+        if [ "$target" = iphone ]; then name=fedlite-iphone; fi
+        "./$target" --help > help.txt
+        grep -F "Usage: $name " help.txt
+        if "./$target" --prompt hello --resume 2 > conflict.txt 2>&1; then
+            echo "Conflicting prompt and resume flags were accepted" >&2
+            exit 1
+        else
+            test "$?" -eq 1
+            grep -F 'incompatible' conflict.txt
+        fi
+        mkdir "$target-work"
+        printf '{"workspace_dir":"%s-work","output_path":"test.pdf","markdown":"# Test document","low_mem":true}' "$target" > job.json
+        "./$target" --make-pdf job.json
+        "./$target" --render-pdf "$target-work/test.pdf" "$target-pages" 72 1200000
+        test "$(cat "$target-pages/count.txt")" = 1
+        "./$target" --render-image "$target-pages/"*.png "$target-frames" 1 1 1 1
+        test "$(cat "$target-frames/count.txt")" = 1
+        test -s "$target-frames/"*.png
+    done
+)
+go run -mod=mod -modfile="$tmp/check.mod" tests/cli_terminal.go "$tmp"
+if [ "$#" -gt 0 ]; then
+    go tool covdata textfmt -i="$tmp/coverage" -o="$1"
+fi
