@@ -91,7 +91,7 @@ func Init(preferredPath string) (string, error) {
 	enabled.Store(true)
 
 	writeLineLocked("================================================================================")
-	writeLineLocked(fmt.Sprintf("FED-LITE DEBUG SESSION STARTED (PID=%d OS=%s/%s Go=%s NumCPU=%d GOMAXPROCS=%d)",
+	writeLineLocked(fmt.Sprintf("FEDERaiDE DEBUG SESSION STARTED (PID=%d OS=%s/%s Go=%s NumCPU=%d GOMAXPROCS=%d)",
 		os.Getpid(), runtime.GOOS, runtime.GOARCH, runtime.Version(), runtime.NumCPU(), runtime.GOMAXPROCS(0)))
 	writeLineLocked(fmt.Sprintf("Log=%s GODEBUG=%q GOEXPERIMENT=%q", logPath, os.Getenv("GODEBUG"), os.Getenv("GOEXPERIMENT")))
 	writeLineLocked("Policy: arm's-length diagnostics only (no keystrokes, prompts, chat, or secrets).")

@@ -51,7 +51,7 @@ add_config_line() {
 }
 
 if [[ "$configure_only" == true ]]; then
-    [[ -x "$local_bin/fedlite" ]] || die "FedLite is missing from $local_bin."
+    [[ -x "$local_bin/federaide" ]] || die "FEDERaiDE is missing from $local_bin."
 else
     [[ $(uname -m) == x86_64 ]] ||
         die "The native Linux release currently supports x86_64."
@@ -61,13 +61,13 @@ else
         installer="$install_dir/install-curl.sh"
     else
         downloaded_installer=$(mktemp)
-        curl -fsSL https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide-lite/main/install-curl.sh \
+        curl -fsSL https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install-curl.sh \
             -o "$downloaded_installer"
         installer="$downloaded_installer"
     fi
-    FEDLITE_INSTALL_DIR="$local_bin" sh "$installer"
+    FEDERAIDE_INSTALL_DIR="$local_bin" sh "$installer"
 
-    printf '  Make FedLite the default Omarchy assistant? [y/N] ' >&2
+    printf '  Make FEDERaiDE the default Omarchy assistant? [y/N] ' >&2
     if ( : </dev/tty ) 2>/dev/null; then
         IFS= read -r answer </dev/tty || answer=
     elif [[ -n "$install_dir" ]]; then
@@ -81,10 +81,10 @@ else
     esac
 fi
 
-# If Omarchy gains native support for FedLite, use its non-launching selector.
-if "$omarchy_bin/omarchy" default agent --installed fedlite >/dev/null 2>&1; then
-    "$omarchy_bin/omarchy" default agent --select fedlite
-    printf '  Default   FedLite is the Omarchy assistant.\n' >&2
+# If Omarchy gains native support for FEDERaiDE, use its non-launching selector.
+if "$omarchy_bin/omarchy" default agent --installed federaide >/dev/null 2>&1; then
+    "$omarchy_bin/omarchy" default agent --select federaide
+    printf '  Default   FEDERaiDE is the Omarchy assistant.\n' >&2
     exit 0
 fi
 
@@ -105,11 +105,11 @@ for candidate in "$account_wrappers" "$mise_wrappers" "$local_bin"; do
         fi
     done
 done
-integration_dir="$HOME/.local/share/fedlite/omarchy"
+integration_dir="$HOME/.local/share/federaide/omarchy"
 desktop_bin="$integration_dir/bin"
 hyprland_config="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hyprland.lua"
 [[ -f "$hyprland_config" ]] ||
-    die "FedLite is installed. Could not find the Omarchy Hyprland config at $hyprland_config."
+    die "FEDERaiDE is installed. Could not find the Omarchy Hyprland config at $hyprland_config."
 
 shim_dirs=("$account_wrappers" "$mise_wrappers" "$desktop_bin")
 if [[ "$shim_dir" == "$local_bin" ]]; then
@@ -122,7 +122,7 @@ for dir in "${shim_dirs[@]}"; do
         shim="$dir/$name"
         if [[ -e "$shim" || -L "$shim" ]]; then
             [[ -L "$shim" && $(readlink -- "$shim") == "$launcher" ]] ||
-                die "FedLite is installed. The existing $shim would conflict with its Omarchy launcher."
+                die "FEDERaiDE is installed. The existing $shim would conflict with its Omarchy launcher."
         fi
     done
 done
@@ -144,7 +144,7 @@ if [[ "$name" == omarchy ]]; then
     fi
     shift
     # Packaged agent subcommands launch omarchy-agent by name.
-    export PATH="$HOME/.local/share/fedlite/omarchy/bin:$PATH"
+    export PATH="$HOME/.local/share/federaide/omarchy/bin:$PATH"
 fi
 
 agent=
@@ -177,18 +177,18 @@ while (( $# )); do
     esac
     shift
 done
-if [[ "$agent" != fedlite ]]; then
+if [[ "$agent" != federaide ]]; then
     exec "$omarchy_bin/$name" "${original_args[@]}"
 fi
-fedlite="$HOME/.local/bin/fedlite"
+federaide="$HOME/.local/bin/federaide"
 if [[ "$check_only" == true ]]; then
-    [[ -x "$fedlite" ]]
+    [[ -x "$federaide" ]]
     exit
 fi
 if [[ "$PWD" == "$HOME" && -d "$HOME/Work" ]]; then
     cd -- "$HOME/Work"
 fi
-command=("$fedlite" --workspace "$PWD" "${prompt_args[@]}" "${resume_args[@]}")
+command=("$federaide" --workspace "$PWD" "${prompt_args[@]}" "${resume_args[@]}")
 if [[ "$inline" == true ]]; then
     exec "${command[@]}"
 fi
@@ -209,9 +209,9 @@ for dir in "${shim_dirs[@]}"; do
 done
 
 # Omarchy prepends its packaged bin directory to Hyprland's PATH.
-path_override='hl.env("PATH", os.getenv("HOME") .. "/.local/share/fedlite/omarchy/bin:" .. (os.getenv("PATH") or "/usr/local/bin:/usr/bin"))'
+path_override='hl.env("PATH", os.getenv("HOME") .. "/.local/share/federaide/omarchy/bin:" .. (os.getenv("PATH") or "/usr/local/bin:/usr/bin"))'
 add_config_line "$hyprland_config" "$integration_dir/previous-hyprland.lua" \
-    "-- FedLite launcher for Omarchy desktop shortcuts" "$path_override"
+    "-- FEDERaiDE launcher for Omarchy desktop shortcuts" "$path_override"
 
 # The Omarchy shell runs prompt actions through a Bash login shell. The
 # generated Mise and account wrapper directories can be reset by Omarchy.
@@ -223,20 +223,20 @@ for profile in "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
     fi
 done
 add_config_line "$login_profile" "$integration_dir/previous-${login_profile##*/}" \
-    "# FedLite launcher for Omarchy prompt actions" \
-    'case "$PATH" in "$HOME/.local/share/fedlite/omarchy/bin:"*) ;; *) export PATH="$HOME/.local/share/fedlite/omarchy/bin:$PATH" ;; esac'
+    "# FEDERaiDE launcher for Omarchy prompt actions" \
+    'case "$PATH" in "$HOME/.local/share/federaide/omarchy/bin:"*) ;; *) export PATH="$HOME/.local/share/federaide/omarchy/bin:$PATH" ;; esac'
 
-if [[ -f "$agent_file" ]] && ! grep -qx fedlite "$agent_file"; then
+if [[ -f "$agent_file" ]] && ! grep -qx federaide "$agent_file"; then
     cp -p -- "$agent_file" "$integration_dir/previous-agent"
 fi
 temporary_file=$(mktemp "$(dirname -- "$agent_file")/.fedlite-agent.XXXXXX")
-printf '%s\n' fedlite > "$temporary_file"
+printf '%s\n' federaide > "$temporary_file"
 mv -fT -- "$temporary_file" "$agent_file"
 temporary_file=
 if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then
-    hyprctl reload config-only >/dev/null || die "FedLite was selected, but Hyprland could not reload."
+    hyprctl reload config-only >/dev/null || die "FEDERaiDE was selected, but Hyprland could not reload."
     config_errors=$(hyprctl configerrors) || die "Could not check the reloaded Hyprland config."
     [[ -z "${config_errors//[[:space:]]/}" ]] ||
         die "Hyprland reported configuration errors: $config_errors"
 fi
-printf '  Default   FedLite is the Omarchy assistant.\n' >&2
+printf '  Default   FEDERaiDE is the Omarchy assistant.\n' >&2

@@ -36,7 +36,7 @@ func TestRegressionIncompleteUpdate(t *testing.T) {
 	asset, e := assetName(tag, false)
 	iphone := e != nil
 	if e != nil {
-		asset = "fedlite-iphone-" + tag
+		asset = "federaide-iphone-" + tag
 	}
 	for _, failure := range []string{"network", "release", "manifest", "bad manifest", "missing dest", "asset", "stream", "cancel", "replace"} {
 		t.Run(failure, func(t *testing.T) {
@@ -56,6 +56,12 @@ func TestRegressionIncompleteUpdate(t *testing.T) {
 			calls := 0
 			client := &http.Client{Transport: regDownload(func(r *http.Request) (*http.Response, error) {
 				calls++
+				const project = "ROCK-LAB-PRIVATE-LIMITED/federaide"
+				const download = "https://github.com/" + project + "/releases/download/" + tag + "/"
+				want := []string{"https://api.github.com/repos/" + project + "/releases/latest", download + "checksums.txt", download + asset}
+				if calls > len(want) || r.URL.String() != want[calls-1] {
+					t.Fatalf("unexpected update request %d: %s", calls, r.URL)
+				}
 				var data io.Reader
 				status := 200
 				switch calls {

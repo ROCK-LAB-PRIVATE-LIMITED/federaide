@@ -46,7 +46,7 @@ func (j *Job) codexServer(ctx context.Context, stdin io.Writer, stdout io.Reader
 		}
 		return write(message)
 	}
-	if err := send("initialize", 1, map[string]any{"clientInfo": map[string]string{"name": "fedlite", "title": "Fedlite Contractors", "version": "1"},
+	if err := send("initialize", 1, map[string]any{"clientInfo": map[string]string{"name": "fedlite", "title": "FEDERaiDE Contractors", "version": "1"},
 		"capabilities": map[string]bool{"experimentalApi": true}}); err != nil {
 		return err
 	}
@@ -301,7 +301,7 @@ func (j *Job) codexRequest(ctx context.Context, write func(any) error, event rpc
 			}
 			return send(map[string]any{"action": action})
 		default:
-			return fmt.Errorf("%w %s", errPermissionUnavailable, i18n.Tf("contractor_codex_request_unsupported", "Fedlite cannot handle Codex request %s.", event.Method+"/"+request.Mode))
+			return fmt.Errorf("%w %s", errPermissionUnavailable, i18n.Tf("contractor_codex_request_unsupported", "FEDERaiDE cannot handle Codex request %s.", event.Method+"/"+request.Mode))
 		}
 	case "item/tool/requestUserInput":
 		if len(data.Questions) == 0 || len(data.Questions) > 10 {
@@ -337,7 +337,7 @@ func (j *Job) codexRequest(ctx context.Context, write func(any) error, event rpc
 		}
 		return send(map[string]any{"answers": answers})
 	default:
-		return fmt.Errorf("%w %s", errPermissionUnavailable, i18n.Tf("contractor_codex_request_unsupported", "Fedlite cannot handle Codex request %s.", event.Method))
+		return fmt.Errorf("%w %s", errPermissionUnavailable, i18n.Tf("contractor_codex_request_unsupported", "FEDERaiDE cannot handle Codex request %s.", event.Method))
 	}
 }
 

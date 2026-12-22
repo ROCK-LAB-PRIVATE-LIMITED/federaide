@@ -34,7 +34,7 @@ func main() {
 	if err := config.SaveGlobalSettings(g); err != nil {
 		panic(err)
 	}
-	for _, binary := range []string{"fedlite", "iphone"} {
+	for _, binary := range []string{"federaide", "iphone"} {
 		if err := exercise(root, binary); err != nil {
 			panic(err)
 		}

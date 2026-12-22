@@ -49,36 +49,36 @@ else
 fi
 
 build_host() {
-    echo "==> Building host (fedlite)..."
+    echo "==> Building host (federaide)..."
     CGO_ENABLED=0 go build "${COMMON_FLAGS[@]}" \
         ${COMMON_LDFLAGS:+-ldflags="$COMMON_LDFLAGS"} \
-        -o "$OUT_DIR/fedlite" ./cmd/fedlite
+        -o "$OUT_DIR/federaide" ./cmd/federaide
 }
 
 build_linux_arm() {
     local arch="$1"
-    local asset="fedlite-linux-$arch"
+    local asset="federaide-linux-$arch"
     echo "==> Building Linux $arch ($asset)..."
     GOOS=linux GOARCH="$arch" GOARM=7 CGO_ENABLED=0 go build "${COMMON_FLAGS[@]}" \
         ${COMMON_LDFLAGS:+-ldflags="$COMMON_LDFLAGS"} \
-        -o "$OUT_DIR/$asset" ./cmd/fedlite
+        -o "$OUT_DIR/$asset" ./cmd/federaide
 }
 
 build_win() {
-    echo "==> Building Windows amd64 (fedlite.exe)..."
+    echo "==> Building Windows amd64 (federaide.exe)..."
     GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build "${COMMON_FLAGS[@]}" \
         ${COMMON_LDFLAGS:+-ldflags="$COMMON_LDFLAGS"} \
-        -o "$OUT_DIR/fedlite.exe" ./cmd/fedlite
+        -o "$OUT_DIR/federaide.exe" ./cmd/federaide
 }
 
 build_macos() {
     local arch asset
     for arch in amd64 arm64; do
-        asset="fedlite-darwin-$arch"
+        asset="federaide-darwin-$arch"
         echo "==> Building macOS $arch ($asset)..."
         GOOS=darwin GOARCH="$arch" CGO_ENABLED=0 go build "${COMMON_FLAGS[@]}" \
             ${COMMON_LDFLAGS:+-ldflags="$COMMON_LDFLAGS"} \
-            -o "$OUT_DIR/$asset" ./cmd/fedlite
+            -o "$OUT_DIR/$asset" ./cmd/federaide
     done
 }
 
@@ -110,18 +110,18 @@ build_android() (
         fi
     fi
 
-    echo "==> Building Android $arch (fedlite-android-$arch)..."
+    echo "==> Building Android $arch (federaide-android-$arch)..."
     # Android uses Bionic's DNS resolver through Go's net package.
     GOOS=android GOARCH="$arch" CGO_ENABLED=1 CC="$compiler" \
         CGO_LDFLAGS="${CGO_LDFLAGS:-} -Wl,-z,max-page-size=16384" \
         go build -tags=netcgo "${COMMON_FLAGS[@]}" \
         ${COMMON_LDFLAGS:+-ldflags="$COMMON_LDFLAGS"} \
-        -o "$OUT_DIR/fedlite-android-$arch" ./cmd/fedlite
+        -o "$OUT_DIR/federaide-android-$arch" ./cmd/federaide
 )
 
 build_iphone() {
     STAMP=$(date -u +%Y%m%d-%H%M%S)
-    echo "==> Building iPhone/iSH (fedlite-iphone, Stamp=$STAMP)..."
+    echo "==> Building iPhone/iSH (federaide-iphone, Stamp=$STAMP)..."
 
     # Combine compact strip flags (if enabled) with target-specific ldflags
     IPHONE_LDFLAGS="-checklinkname=0 -X main.buildStamp=$STAMP -X runtime.godebugDefault=asyncpreemptoff=1"
@@ -132,7 +132,7 @@ build_iphone() {
     GOEXPERIMENT=nogreenteagc GOOS=linux GOARCH=386 GO386=softfloat CGO_ENABLED=0 \
         go build "${COMMON_FLAGS[@]}" \
         -ldflags="$IPHONE_LDFLAGS" \
-        -o "$OUT_DIR/fedlite-iphone" ./cmd/iphone
+        -o "$OUT_DIR/federaide-iphone" ./cmd/iphone
 }
 
 build_all() {

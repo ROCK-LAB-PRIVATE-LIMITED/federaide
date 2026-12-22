@@ -51,10 +51,10 @@
           "@type": "SoftwareApplication",
           "@id": "https://federaide.rocklab.in/#software",
           "name": "Federaide - P2P Multiagent Harness & IDE",
-          "softwareVersion": "1.0.29",
+          "softwareVersion": "3.0.0",
           "url": "https://federaide.rocklab.in",
           "image": "https://federaide.rocklab.in/assets/federaide_logo.png",
-          "operatingSystem": "Windows, macOS, Linux, Android",
+          "operatingSystem": "Windows, macOS, Linux, Android, iOS (iSH)",
           "applicationCategory": ["DeveloperApplication", "ProductivityApplication", "UtilitiesApplication"],
           "description": "Federaide is a peer-to-peer multiagent harness that turns your computer or phone into a home for autonomous AI agents that collaborate and handle your daily tasks.",
           "offers": {
@@ -70,14 +70,14 @@
             "@type": "Organization",
             "@id": "https://www.rocklab.in/#organization"
           },
-          "downloadUrl": "https://pypi.org/project/federaide/",
+          "downloadUrl": "https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide/releases/latest",
           "featureList": [
             "P2P Agentic Harness",
             "Peer-to-Peer Agent Network",
             "Parallel Deep Research",
             "Built-in Terminal IDE",
             "Voice and Speech Interaction",
-            "Computer Control Automation",
+            "Tool Approval Controls",
             "Scheduled Daily Routines"
           ],
           "screenshot": [
@@ -616,9 +616,9 @@
                     <!-- Hover State: Command Bar View -->
                     <div class="terminal-block hero-terminal-reveal">
                         <div class="code-content" style="white-space: nowrap; overflow-x: auto;">
-                            <span id="hero-cmd-text" style="color:#d4d4d4; font-size: clamp(0.65rem, 1.35vw, 0.8rem);">curl -LsSf https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install.sh | bash</span>
+                            <span id="hero-cmd-text" style="color:#d4d4d4; font-size: clamp(0.65rem, 1.35vw, 0.8rem);">curl -fsSL https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install-curl.sh | sh</span>
                         </div>
-                        <button id="hero-copy-btn" class="copy-btn" aria-label="Copy install command" style="padding: 0.6rem; align-self: center;" data-cmd="curl -LsSf https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install.sh | bash" onclick="copyCommand(this)">
+                        <button id="hero-copy-btn" class="copy-btn" aria-label="Copy install command" style="padding: 0.6rem; align-self: center;" data-cmd="curl -fsSL https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install-curl.sh | sh" onclick="copyCommand(this)">
                             <svg aria-hidden="true" focusable="false" viewBox="0 0 448 512"><path d="M208 0H332.1c12.7 0 24.9 5.1 33.9 14.1l67.9 67.9c9 9 14.1 21.2 14.1 33.9V336c0 26.5-21.5 48-48 48H208c-26.5 0-48-21.5-48-48V48c0-26.5 21.5-48 48-48zM48 128h80v64H64V448H256V416h64v40c0 30.9-25.1 56-56 56H48c-26.5 0-48-21.5-48-48V176c0-26.5 21.5-48 48-48z"/></svg>
                         </button>
                     </div>
@@ -659,8 +659,8 @@
                     <div class="feature-text-container reveal-up">
                         <p class="eyebrow">IDE is in the name</p>
                         <h2>Write, edit, and run your code directly in the terminal.</h2>
-                        <p>Press F6 to switch to the code workspace. You can browse your local folders, view, create or edit code files, and see the structure-parsed outline of your documents in one view.</p>
-                        <p>Press Ctrl+R to run a program, the app opens a tabbed execution page. You can execute multiple programs simultaneously, watch your programs run in their own tab, view their printouts line by line, and even type directly into the terminal if your script asks for input. Federaide Agents can execute code, but you can do so manually with full control, yourself. For why should agents have all the fun?</p>
+                        <p>Run <code>federaide --ide</code> to browse your workspace, open files, and edit code.</p>
+                        <p>Run a file from the editor and interact with the program in its terminal. Configure language commands and flags with <code>/runsettings</code>.</p>
                     </div>
                     <div class="phone-frame landscape reveal-up delay-1" style="margin-bottom: 2rem;">
                         <img src="./assets/federaide-ide.webp" width="2280" height="1080" alt="Built-in Terminal Code Workspace IDE View" loading="lazy" decoding="async">
@@ -707,23 +707,23 @@
                 <div class="grid">
                     <div class="card reveal-up delay-1">
                         <h3>Speak and Listen</h3>
-                        <p>You can talk to your agents. Using entirely private and offline voice processing with wakeword detection, you can work entirely hands free! They will listen to you and respond with natural-sounding voices. Each agent gets their own voice so you know which agent is responding without ever looking at the screen. You can even invoke individual agents (or address the whole team or a certain set of agents) simply by calling them by name.</p>
+                        <p>Choose a voice for each agent and dictate your messages. Connect a VoxFederaide server or configure a supported speech provider.</p>
                     </div>
                     <div class="card reveal-up delay-2">
                         <h3>They Remember Your Choices</h3>
                         <p>Your agents learn how you like things done. They remember your past conversations and preferences, so you don't have to repeat yourself every day. They can even edit or modify individual memories to stay updated through changing circumstances, without bloating the context or adding contradictory memories.</p>
                     </div>
                     <div class="card reveal-up delay-3">
-                        <h3>Text Them From Your Phone</h3>
-                        <p>You can connect your agents to Telegram. Message them while you're away from home, and they will respond with text or even send voice notes or PDFs right back to your phone.</p>
+                        <h3>Work From Your Phone</h3>
+                        <p>Use FEDERaiDE in Termux on Android or iSH on iOS. Open a workspace, talk to your agents, and edit files from the terminal.</p>
                     </div>
                     <div class="card reveal-up delay-1">
                         <h3>Set Routines</h3>
                         <p>Tell your agents to handle tasks on a schedule. You can have them research the daily news or run specific workflows at predefined intervals.</p>
                     </div>
                     <div class="card reveal-up delay-2">
-                        <h3>Let Them Control the Computer</h3>
-                        <p>With your permission, your agents can perform tasks for you on your screen. They can move the mouse, click, type on the keyboard, and take screenshots to handle repetitive tasks automatically.</p>
+                        <h3>Review Tool Requests</h3>
+                        <p>Check the requested command or file change before it runs. Choose a permission mode for the task and keep control of what each agent can do.</p>
                     </div>
                     <div class="card reveal-up delay-3">
                         <h3>Thoroughly multimodal</h3>
@@ -747,12 +747,12 @@
                 </div>
 
                 <div style="max-width: 850px; margin: 0 auto;">
-                    <h3 style="color:var(--text-main); margin-bottom: 10px;">Mac / Android (Termux)</h3>
+                    <h3 style="color:var(--text-main); margin-bottom: 10px;">macOS / Android (Termux) / iOS (iSH)</h3>
                     <div class="terminal-block">
                         <div class="code-content">
-                            <span style="color:#d4d4d4;">curl -LsSf https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install.sh | bash</span>
+                            <span style="color:#d4d4d4;">curl -fsSL https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install-curl.sh | sh</span>
                         </div>
-                        <button class="copy-btn" aria-label="Copy Mac and Termux install command" data-cmd="curl -LsSf https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install.sh | bash" onclick="copyCommand(this)">
+                        <button class="copy-btn" aria-label="Copy macOS, Termux and iSH install command" data-cmd="curl -fsSL https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install-curl.sh | sh" onclick="copyCommand(this)">
                             <svg aria-hidden="true" focusable="false" viewBox="0 0 448 512"><path d="M208 0H332.1c12.7 0 24.9 5.1 33.9 14.1l67.9 67.9c9 9 14.1 21.2 14.1 33.9V336c0 26.5-21.5 48-48 48H208c-26.5 0-48-21.5-48-48V48c0-26.5 21.5-48 48-48zM48 128h80v64H64V448H256V416h64v40c0 30.9-25.1 56-56 56H48c-26.5 0-48-21.5-48-48V176c0-26.5 21.5-48 48-48z"/></svg>
                             <span>Copy</span>
                         </button>
@@ -761,9 +761,9 @@
                     <h3 style="color:var(--text-main); margin-bottom: 10px;">Linux</h3>
                     <div class="terminal-block">
                         <div class="code-content">
-                            <span style="color:#d4d4d4;">wget -O- https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/nuxinstall.sh | sh</span>
+                            <span style="color:#d4d4d4;">wget -qO- https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install-wget.sh | sh</span>
                         </div>
-                        <button class="copy-btn" aria-label="Copy Linux install command" data-cmd="wget -O- https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/nuxinstall.sh | sh" onclick="copyCommand(this)">
+                        <button class="copy-btn" aria-label="Copy Linux install command" data-cmd="wget -qO- https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install-wget.sh | sh" onclick="copyCommand(this)">
                             <svg aria-hidden="true" focusable="false" viewBox="0 0 448 512"><path d="M208 0H332.1c12.7 0 24.9 5.1 33.9 14.1l67.9 67.9c9 9 14.1 21.2 14.1 33.9V336c0 26.5-21.5 48-48 48H208c-26.5 0-48-21.5-48-48V48c0-26.5 21.5-48 48-48zM48 128h80v64H64V448H256V416h64v40c0 30.9-25.1 56-56 56H48c-26.5 0-48-21.5-48-48V176c0-26.5 21.5-48 48-48z"/></svg>
                             <span>Copy</span>
                         </button>
@@ -772,9 +772,9 @@
                     <h3 style="color:var(--text-main); margin-bottom: 10px;">Windows (PowerShell)</h3>
                     <div class="terminal-block">
                         <div class="code-content">
-                            <span style="color:#d4d4d4;">irm https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install.ps1 | iex</span>
+                            <span style="color:#d4d4d4;">irm https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install-windows.ps1 | iex</span>
                         </div>
-                        <button class="copy-btn" aria-label="Copy Windows PowerShell install command" data-cmd="irm https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install.ps1 | iex" onclick="copyCommand(this)">
+                        <button class="copy-btn" aria-label="Copy Windows PowerShell install command" data-cmd="irm https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install-windows.ps1 | iex" onclick="copyCommand(this)">
                             <svg aria-hidden="true" focusable="false" viewBox="0 0 448 512"><path d="M208 0H332.1c12.7 0 24.9 5.1 33.9 14.1l67.9 67.9c9 9 14.1 21.2 14.1 33.9V336c0 26.5-21.5 48-48 48H208c-26.5 0-48-21.5-48-48V48c0-26.5 21.5-48 48-48zM48 128h80v64H64V448H256V416h64v40c0 30.9-25.1 56-56 56H48c-26.5 0-48-21.5-48-48V176c0-26.5 21.5-48 48-48z"/></svg>
                             <span>Copy</span>
                         </button>
@@ -792,7 +792,7 @@
                     </div>
                     
                     <p style="text-align: center; font-size: 1rem; margin-top: 3rem;">
-                        You can also use `uv tool install federaide` followed by manually installing system dependencies.
+                        Run <code>/update</code> in FEDERaiDE to install the latest release.
                     </p>
                     <p style="font-family: var(--font-display); text-align: center; margin-top: 2rem; font-size: 1.1rem; line-height: 1.8;"><a href="manual.html" style="color: var(--brand-yellow); text-decoration: none; font-weight: bold; text-shadow: 0 0 10px rgba(242, 168, 19, 0.4);">Read the<br><span style="border-bottom: 2px solid var(--brand-orange); padding-bottom: 4px;">FEDERaiDE USER MANUAL &rarr;</span></a></p>
                 </div>
@@ -802,7 +802,7 @@
         <footer>
             <a href="#" class="logo" style="justify-content: center; margin-bottom: 1.5rem;">FEDERaiDE</a>
             <div style="display: flex; justify-content: center; align-items: center; gap: 1rem; margin-bottom: 1.5rem;">
-                <a href="https://pypi.org/project/federaide/" target="_blank" rel="noopener" class="btn btn-secondary" style="width: 140px; justify-content: center;">PyPI</a>
+                <a href="https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide/releases/latest" target="_blank" rel="noopener" class="btn btn-secondary" style="width: 140px; justify-content: center;">Releases</a>
                 <a href="https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide" target="_blank" rel="noopener" class="btn btn-secondary" style="width: 140px; justify-content: center;">GitHub</a>
             </div>
             <p>&copy; 2026 <a href="https://www.rocklab.in" target="_blank" rel="noopener" style="color: var(--text-dim); text-decoration: underline; text-underline-offset: 4px; transition: color 0.3s ease;" onmouseover="this.style.color='var(--brand-teal)'" onmouseout="this.style.color='var(--text-dim)'">Rock Lab Private Limited</a>. All rights reserved.</p>
@@ -873,9 +873,9 @@
             const isAndroid = /android/i.test(userAgent) || /android/i.test(platform);
             const isLinux = (/linux/i.test(platform) || /linux/i.test(userAgent)) && !isAndroid;
 
-            const winCmd = 'irm https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install.ps1 | iex';
-            const linuxCmd = 'wget -O- https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/nuxinstall.sh | sh';
-            const macAndroidCmd = 'curl -LsSf https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install.sh | bash';
+            const winCmd = 'irm https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install-windows.ps1 | iex';
+            const linuxCmd = 'wget -qO- https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install-wget.sh | sh';
+            const macAndroidCmd = 'curl -fsSL https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install-curl.sh | sh';
 
             const cmdText = document.getElementById('hero-cmd-text');
             const copyBtn = document.getElementById('hero-copy-btn');

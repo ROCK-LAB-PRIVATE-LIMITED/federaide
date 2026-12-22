@@ -1138,7 +1138,7 @@ func (b *brandLine) render(sty Styles, width int, now time.Time, settings config
 
 func (b *brandLine) cache(sty Styles, width int) {
 	w := max(1, width)
-	label := "FED-LITE " + fedlite.Version()
+	label := uiText("fed_lite") + fedlite.Version()
 	b.prefix = TruncateANSI(RenderGradient(label, sty.Palette.Primary, sty.Palette.Secondary), w, "…")
 	b.stripes = nil
 	b.cachedWidth, b.cachedTheme = width, sty.ThemeName
@@ -1179,15 +1179,16 @@ func (b *BannerItem) Render(sty Styles, width int, _ bool) string {
 	if w < 16 {
 		w = 16
 	}
-	const title = " FEDERaiDE-LITE "
+	name := strings.TrimSpace(uiText("fed_lite"))
+	title := " " + name + " "
 	titleW := len(title)
 	var out string
 	if w <= titleW+2 {
-		out = TruncateANSI(RenderGradient("FEDERaiDE-LITE", sty.Palette.Primary, sty.Palette.Secondary), w, "…")
+		out = TruncateANSI(RenderGradient(name, sty.Palette.Primary, sty.Palette.Secondary), w, "…")
 	} else {
 		slashes := w - titleW
 		leftCount := slashes / 2
-		rightCount := leftCount
+		rightCount := slashes - leftCount
 		left := RenderGradient(strings.Repeat("╱", leftCount), sty.Palette.Primary, sty.Palette.Secondary)
 		mid := lipgloss.NewStyle().Foreground(lipgloss.Color(sty.Palette.Accent)).Bold(true).Render(title)
 		right := RenderGradient(strings.Repeat("╲", rightCount), sty.Palette.Secondary, sty.Palette.Primary)

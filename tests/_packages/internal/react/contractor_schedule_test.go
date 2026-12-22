@@ -242,7 +242,7 @@ func TestRateLimitedContractorCanResumeFromNewChatAndScheduledRun(t *testing.T) 
 		t.Fatalf("declining confirmation removed tracking: %v", err)
 	}
 	forgetHooks.confirm = true
-	if result := forget(forgetHooks, profile, owner, allow); !strings.Contains(result, "Fedlite forgot") {
+	if result := forget(forgetHooks, profile, owner, allow); !strings.Contains(result, "FEDERaiDE forgot") {
 		t.Fatalf("confirmed forget failed: %s", result)
 	}
 	if _, err := reopened.ContractorThread(owner.Team, owner.Agent, first.ResumeRef); err == nil {
