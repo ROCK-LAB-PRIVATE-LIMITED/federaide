@@ -1,28 +1,21 @@
-# FEDERaiDE (`fedlite`)
+# FEDERaiDE
 
-This repository now hosts the Go implementation, previously developed as Fedlite.
-The [original Python edition](https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide-python)
-remains available on [PyPI](https://pypi.org/project/federaide/).
-The historical Python installer and update URLs continue to serve Python users.
-
-> A lightweight, beautiful TUI swarm harness that runs (almost) everywhere—from Linux servers and macOS, to Windows workstations, Android (Termux), and iOS (iSH).
-
----
+A terminal workspace for AI agents, team chats, code editing and automation. Run it on macOS, Linux, Windows, Android (Termux) or iOS (iSH).
 
 ## Quick Install
 
-After running any of these commands, you can immediately launch `fedlite` from anywhere.
+After running any of these commands, you can immediately launch `federaide` from anywhere.
 
 ### Linux / macOS / Android (Termux) / iOS (iSH)
 
 **Using `curl`:**
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide-lite/main/install-curl.sh | sh
+curl -fsSL https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install-curl.sh | sh
 ```
 
 **Using `wget`:**
 ```bash
-wget -qO- https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide-lite/main/install-wget.sh | sh
+wget -qO- https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install-wget.sh | sh
 ```
 
 ---
@@ -31,7 +24,7 @@ wget -qO- https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide-l
 
 Open PowerShell and run:
 ```powershell
-irm https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide-lite/main/install.sh | iex
+irm https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install-windows.ps1 | iex
 ```
 
 ---
@@ -41,17 +34,17 @@ irm https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide-lite/ma
 Once installed, simply start the harness:
 
 ```bash
-fedlite
+federaide
 ```
 
 **Ctrl+Q** quits from any screen. In chat, **Ctrl+A** cancels the active prompt
 or clears an unsent draft, and **Ctrl+C** copies the last agent reply.
 **Esc** jumps to the latest message in the desktop and Termux chat viewport.
 
-Run `fedlite -rec` to record from launch until you quit. With asciinema
-installed, Fedlite saves `footage.cast` in the startup workspace and uses
+Run `federaide -rec` to record from launch until you quit. With asciinema
+installed, FEDERaiDE saves `footage.cast` in the startup workspace and uses
 `footage1.cast`, `footage2.cast`, and so on when the earlier names are taken.
-Without asciinema, Fedlite starts normally.
+Without asciinema, FEDERaiDE starts normally.
 
 When an agent runs a shell command inside a Git working tree, the live chat
 can show added, modified, and deleted files. New text files can show line
@@ -96,13 +89,13 @@ keep their original text in the message.
 ### Credential storage
 
 In `/settings`, choose **Credential Storage → Encrypted File** or run
-`/settings use_os_keychain no` to use FedLite's password-protected keystore at
+`/settings use_os_keychain no` to use FEDERaiDE's password-protected keystore at
 `~/.fedlite/keystore.enc.json`, even when the OS keychain is available.
 Existing credentials stay in the backend where they were saved. Run
 `/settings use_os_keychain yes` to use the OS keychain when available.
 The iPhone/iSH build always uses the encrypted file.
 
-Fedlite stores agent tool permissions in the local keyring, scoped to the
+FEDERaiDE stores agent tool permissions in the local keyring, scoped to the
 team. On the first unlocked load, it imports existing tool settings and
 removes them from the agent profile files. Teams can still sync profiles
 through Git. Each device manages its own tool permissions, and an agent
@@ -126,7 +119,7 @@ The response heading shows a spinner until the first speech samples arrive.
 
 Automatic speech reads the reply directly by default. Use `/voice guidance yes`
 to let the replying agent provide delivery directions based on its current
-affect. FedLite uses directions only when the server is serving VoxCPM2 and
+affect. FEDERaiDE uses directions only when the server is serving VoxCPM2 and
 keeps the reply’s wording and punctuation. Qwen Base uses the assigned
 reference voice with the original speech text.
 
@@ -136,7 +129,7 @@ to your private account and assign it to the agent. Finish editing to save
 the agent's settings.
 
 `/voice stt yes` enables microphone recording independently of playback.
-Fedlite can use Windows audio for capture and playback. On macOS and Linux,
+FEDERaiDE can use Windows audio for capture and playback. On macOS and Linux,
 install `ffmpeg` for capture and `ffplay` or `mpv` for playback. Hold **F12**
 or **Ctrl+R** to talk. Release
 to put the transcript in the composer. `/voice send yes` sends on release.
@@ -226,14 +219,14 @@ you want to use again with `/settings skill_repositories`.
 
 ### Team workspaces
 
-The Default team opens `~/FedLiteDefaultWorkspace`. Switching teams opens
+The Default team opens `~/FEDERaiDEDefaultWorkspace`. Switching teams opens
 that team's own project folder. Team state and project files live in separate
 directories. Existing files stay in place when upgrading, and an explicit
-path such as `fedlite /path/to/project` still works at launch.
+path such as `federaide /path/to/project` still works at launch.
 
 Open **Workspace Repo for this team** in Teams or run `/team workspace` to
 configure a separate HTTPS remote, username, and PAT. If the remote already
-contains a project, pull it into the workspace before starting work. Fedlite
+contains a project, pull it into the workspace before starting work. FEDERaiDE
 creates local Git checkpoints after completed turns using an allowlist.
 Use the workspace-specific **Pull**, **Push**, or **Sync** controls to
 transfer changes. Team Git and `/rollback` apply to team state.
@@ -265,7 +258,7 @@ again with **M** from Changes. Once the conflicts are resolved, press **C**
 in Changes to commit the merge.
 
 Use Remote to configure an HTTPS origin and enter its username and PAT in a
-masked form. Fedlite saves the credentials through the same keystore used for
+masked form. FEDERaiDE saves the credentials through the same keystore used for
 team Git. Fetch updates local remote-tracking refs and tags. Pull fast-forwards
 the current branch when possible, and Push asks for confirmation.
 
@@ -282,8 +275,8 @@ the IDE available.
 Press **Ctrl+B** or use `/ide` to browse the workspace. Use
 `/ide path/to/directory` to start in a directory or `/ide path/to/file.py` to
 open or create a UTF-8 text file.
-To open the IDE directly from your shell, run `fedlite --ide [path]` or
-pass an existing file as `fedlite path/to/file.py`.
+To open the IDE directly from your shell, run `federaide --ide [path]` or
+pass an existing file as `federaide path/to/file.py`.
 
 In the browser, **Enter** enters a directory or opens a file and closes the
 browser. **Space** expands or collapses a folder in place. **→** expands a
@@ -353,49 +346,6 @@ source path, `{file_no_ext}` for that path without its extension, and
 
 ---
 
-## Cross-build for Linux ARM
-
-```bash
-bash build.sh linux-arm64
-bash build.sh linux-arm
-```
-
-These targets produce `build/fedlite-linux-arm64` and `build/fedlite-linux-arm`
-(32-bit ARMv7) and are included in `bash build.sh all`. Both use pure Go
-and can be cross-built without a C compiler.
-
-## Cross-build for Android from Linux
-
-Install Go 1.27.4 or newer and the [Android NDK](https://developer.android.com/ndk/downloads).
-The release workflow uses NDK r27d (`27.3.13750724`).
-
-```bash
-export ANDROID_NDK_HOME=/path/to/android-ndk-r27d
-bash build.sh android-arm64
-bash build.sh android-arm
-```
-
-The outputs are `build/fedlite-android-arm64` and `build/fedlite-android-arm`
-(32-bit ARMv7). Both use the Android system DNS resolver through CGO.
-`bash build.sh all` builds both Android targets.
-
-## Publishing a release
-
-Update [VERSION](VERSION) to the next release tag, for example `v1.0.7`,
-and push the change to `main`. GitHub Actions builds the nine binaries and
-creates the matching Git tag and release for that commit. Release filenames
-include the version, for example `fedlite-darwin-arm64-v1.0.7` for Apple
-Silicon or `fedlite-v1.0.7.exe` for Windows. The installers still install
-the command as `fedlite` (`fedlite.exe` on Windows).
-
-The **Release & Publish** workflow can also be run manually for the version
-in `VERSION`. Published versions are skipped.
-
-## License
-
-This project is licensed under the [GNU Affero General Public License v3.0](LICENSE).
-
-
 ### Active skills and team secrets
 
 Use **/skills** to see the active agent's reusable tools and passive playbooks. In SEMI-AUTO or FULL-AUTO, an agent can stage workspace source files with prepare_active_skill, test the entry point, and register the tool and its manual with finalize_active_skill. Registered tools appear on the next turn. Use fix_active_skill to inspect, edit, test, or install dependencies, and manage_active_skill to rename or remove a tool.
@@ -418,14 +368,56 @@ For a local smoke test on macOS or Linux, choose **Custom executable · plain te
 
 Choose **Claude Code CLI · interactive stream** for the installed `claude` command or **Hermes Agent · interactive ACP** for `hermes acp`. These presets pass supported permission requests through the harness stream. Claude Code also surfaces `AskUserQuestion`, and Codex App Server surfaces supported questions and MCP forms. The Claude Agent SDK profile remains available for custom integrations. The headless Codex, Claude, and Hermes presets read one-shot outputs, and plain-text wrappers can report blocked approvals with the configured `permission_exit_code`.
 
-A custom bridge can use newline-delimited JSON in `protocol` format. Fedlite sends `{"type":"task","prompt":"…"}`. A bridge can emit `{"type":"request","id":"q1","kind":"input","prompt":"…","secret":false}` or an `approval` request using the same fields. Fedlite sends a `reply` with the request ID and an `input` or `approve` field. A bridge finishes with a `result`, `error`, or `permission_unavailable` event. For a direct CLI job that reports `can_input`, the agent reads the output before deciding how to respond. In foreground YOLO, it can call `approve` to send the configured approval line, or `input` with no request ID to send a line. It can call `ask_user` with a prompt and no request ID to show the same input card used for terminals. Fedlite does not infer approvals from console text. The default reply is `y` followed by Return for approval, and `n` followed by Return for denial. Set **Custom approval reply** or **Custom denial reply** to override either line. For direct CLIs, pass the task as a standalone `{prompt}` argument so stdin stays available for the reply. Programs that accept tasks on stdin and read to EOF retain their one-shot behavior. JSON wrappers with an explicit custom reply can also receive the task as the first line on stdin.
+A custom bridge can use newline-delimited JSON in `protocol` format. FEDERaiDE sends `{"type":"task","prompt":"…"}`. A bridge can emit `{"type":"request","id":"q1","kind":"input","prompt":"…","secret":false}` or an `approval` request using the same fields. FEDERaiDE sends a `reply` with the request ID and an `input` or `approve` field. A bridge finishes with a `result`, `error`, or `permission_unavailable` event. For a direct CLI job that reports `can_input`, the agent reads the output before deciding how to respond. In foreground YOLO, it can call `approve` to send the configured approval line, or `input` with no request ID to send a line. It can call `ask_user` with a prompt and no request ID to show the same input card used for terminals. FEDERaiDE does not infer approvals from console text. The default reply is `y` followed by Return for approval, and `n` followed by Return for denial. Set **Custom approval reply** or **Custom denial reply** to override either line. For direct CLIs, pass the task as a standalone `{prompt}` argument so stdin stays available for the reply. Programs that accept tasks on stdin and read to EOF retain their one-shot behavior. JSON wrappers with an explicit custom reply can also receive the task as the first line on stdin.
 
-Completed and interrupted Codex App Server and Claude Code CLI jobs can return a `resume_ref`. Give that reference to an agent in a later Fedlite chat, or ask it to look up recent threads with the contractor’s `threads` action. The continuation uses the same harness session and original folder. To remove a tracked reference, ask the agent to forget that saved session and confirm the request. The harness session stays intact. Any scheduled resume using that reference will fail. Fedlite stores the reference in the keystore under the originating team and agent. A provider usage limit reports `rate_limited`, preserves partial output, and includes a reset time if the provider reports one. The same head-and-tail setting applies to task output and diagnostics.
+Completed and interrupted Codex App Server and Claude Code CLI jobs can return a `resume_ref`. Give that reference to an agent in a later FEDERaiDE chat, or ask it to look up recent threads with the contractor’s `threads` action. The continuation uses the same harness session and original folder. To remove a tracked reference, ask the agent to forget that saved session and confirm the request. The harness session stays intact. Any scheduled resume using that reference will fail. FEDERaiDE stores the reference in the keystore under the originating team and agent. A provider usage limit reports `rate_limited`, preserves partial output, and includes a reset time if the provider reports one. The same head-and-tail setting applies to task output and diagnostics.
 
-To schedule a continuation, ask the agent in Safe or Semi-Auto to propose a one-time resume with the reference and a local start time, then review the pinned contractor and folder and approve with your keyring password. If the provider is still at its limit, the resumed run reports the limit again. Fedlite agents treat contractor-created results and files as read-only unless you explicitly authorize edits.
+To schedule a continuation, ask the agent in Safe or Semi-Auto to propose a one-time resume with the reference and a local start time, then review the pinned contractor and folder and approve with your keyring password. If the provider is still at its limit, the resumed run reports the limit again. FEDERaiDE agents treat contractor-created results and files as read-only unless you explicitly authorize edits.
 
-Use `wait` or `resume` with the job ID to rejoin a running job. Use `resume` with a new prompt after completion to continue the harness conversation in the original Fedlite chat with Codex App Server, Claude Code CLI, or an ACP harness that supports loading sessions. Codex App Server also supports live `interject`. Use it when the user explicitly wants to redirect an active turn. A `background` run returns a job ID immediately and queues requests and completion in the originating chat. Use `output` with the job ID and the returned page offset to read more from the selected end.
+Use `wait` or `resume` with the job ID to rejoin a running job. Use `resume` with a new prompt after completion to continue the harness conversation in the original FEDERaiDE chat with Codex App Server, Claude Code CLI, or an ACP harness that supports loading sessions. Codex App Server also supports live `interject`. Use it when the user explicitly wants to redirect an active turn. A `background` run returns a job ID immediately and queues requests and completion in the originating chat. Use `output` with the job ID and the returned page offset to read more from the selected end.
 
 The default profile asks on wait outside YOLO. In foreground YOLO, the agent receives the approval request first and can call `approve` with the request ID to send the native response. **Let the agent bring the request to the user** and **Stop the job on a permission request** override that default. Scheduled jobs and incoming dispatches keep their existing approval policy. Questions that require a human answer and secrets still go to the user. Use Ctrl+E to expand approval details with the default view. One decision covers the complete request.
 
 The folder supplies the child process’s starting directory. The contractor’s own sandbox, tools, and permissions determine what it can access. Install harness executables, wrappers, configuration files, and SDK dependencies in trusted locations before granting a profile to a scheduler or team.
+
+## Cross-build for Linux ARM
+
+```bash
+bash build.sh linux-arm64
+bash build.sh linux-arm
+```
+
+These targets produce `build/federaide-linux-arm64` and `build/federaide-linux-arm`
+(32-bit ARMv7) and are included in `bash build.sh all`. Both use pure Go
+and can be cross-built without a C compiler.
+
+## Cross-build for Android from Linux
+
+Install Go 1.27.4 or newer and the [Android NDK](https://developer.android.com/ndk/downloads).
+The release workflow uses NDK r27d (`27.3.13750724`).
+
+```bash
+export ANDROID_NDK_HOME=/path/to/android-ndk-r27d
+bash build.sh android-arm64
+bash build.sh android-arm
+```
+
+The outputs are `build/federaide-android-arm64` and `build/federaide-android-arm`
+(32-bit ARMv7). Both use the Android system DNS resolver through CGO.
+`bash build.sh all` builds both Android targets.
+
+## Publishing a release
+
+Update [VERSION](VERSION) to the next release tag, for example `v3.0.0`,
+and merge the change through `dev` into `main`. GitHub Actions builds the nine binaries and
+creates the matching Git tag and release for that commit. Release filenames
+include the version, for example `federaide-darwin-arm64-v3.0.0` for Apple
+Silicon or `federaide-v3.0.0.exe` for Windows. The installers install
+the command as `federaide` (`federaide.exe` on Windows).
+
+The **Release & Publish** workflow can also be run manually for the version
+in `VERSION`. Published versions are skipped.
+
+## License
+
+This project is licensed under the [GNU Affero General Public License v3.0](LICENSE).

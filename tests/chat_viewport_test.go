@@ -572,7 +572,7 @@ func TestDesktopChatViewportResizesAndScrolls(t *testing.T) {
 				t.Fatalf("line width %d exceeds terminal width %d", n, width)
 			}
 		}
-		if !strings.Contains(ansi.Strip(lines[0]), "FED-LITE") {
+		if !strings.Contains(ansi.Strip(lines[0]), "FEDERaiDE") {
 			t.Fatal("header is not pinned above the transcript")
 		}
 		return ansi.Strip(raw)

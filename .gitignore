@@ -2,9 +2,9 @@
 build/
 bin/
 dist/
-fedlite
-fedlite-*
-fedlite.exe
+/federaide
+/federaide-*
+/federaide.exe
 *.exe
 *.dll
 *.so

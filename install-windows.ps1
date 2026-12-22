@@ -1,4 +1,4 @@
-# FEDERaiDE-Lite Windows Installer
+# FEDERaiDE Windows Installer
 $ErrorActionPreference = "Stop"
 
 $interactive = $Host.Name -eq "ConsoleHost" -and -not [Console]::IsOutputRedirected -and $env:TERM -ne "dumb"
@@ -52,7 +52,7 @@ function Save-ReleaseBinary($uri, $destination, $downloadLabel) {
         }
         Receive-Job -Job $job -ErrorAction Stop
         if ($job.State -ne "Completed") {
-            throw "Could not download fedlite."
+            throw "Could not download federaide."
         }
     } finally {
         Write-Host ("`r" + (" " * $line.Length) + "`r") -NoNewline
@@ -62,43 +62,38 @@ function Save-ReleaseBinary($uri, $destination, $downloadLabel) {
 
 Write-Host ""
 if ($useColor) {
-    Write-Host "  FEDERaiDE-Lite" -ForegroundColor Cyan
+    Write-Host "  FEDERaiDE" -ForegroundColor Cyan
     Write-Host "  Rock Lab Private Limited" -ForegroundColor Magenta
 } else {
-    Write-Host "  FEDERaiDE-Lite"
+    Write-Host "  FEDERaiDE"
     Write-Host "  Rock Lab Private Limited"
 }
 Write-Host ""
 
-$repo = "ROCK-LAB-PRIVATE-LIMITED/federaide-lite"
+$repo = "ROCK-LAB-PRIVATE-LIMITED/federaide"
 $releaseApi = "https://api.github.com/repos/$repo/releases/latest"
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 Write-InstallStatus "Release" "Checking GitHub for the latest version"
 $release = Invoke-RestMethod -Uri $releaseApi -UseBasicParsing
 $releaseTag = $release.tag_name
 if ($releaseTag -notmatch '\A[a-zA-Z0-9._+-]+\z') {
-    throw "Invalid fedlite release tag."
+    throw "Invalid federaide release tag."
 }
-$asset = "fedlite-$releaseTag.exe"
+$asset = "federaide-$releaseTag.exe"
 $selectedAsset = $release.assets | Where-Object { $_.name -eq $asset } | Select-Object -First 1
 if (-not $selectedAsset) {
-    # Older releases used the unversioned asset name.
-    $asset = "fedlite.exe"
-    $selectedAsset = $release.assets | Where-Object { $_.name -eq $asset } | Select-Object -First 1
-    if (-not $selectedAsset) {
-        throw "No fedlite $releaseTag download for Windows (amd64)."
-    }
+    throw "No federaide $releaseTag download for Windows (amd64)."
 }
 $url = "https://github.com/$repo/releases/download/$releaseTag/$asset"
 
 # 1. Target directory inside user LocalAppData
-$installDir = Join-Path $env:LOCALAPPDATA "fedlite"
+$installDir = Join-Path $env:LOCALAPPDATA "federaide"
 if (-not (Test-Path $installDir)) {
     New-Item -ItemType Directory -Path $installDir -Force | Out-Null
 }
 
-$destPath = Join-Path $installDir "fedlite.exe"
-$tmpPath = Join-Path $installDir ("fedlite.exe.tmp." + [Guid]::NewGuid().ToString("N"))
+$destPath = Join-Path $installDir "federaide.exe"
+$tmpPath = Join-Path $installDir ("federaide.exe.tmp." + [Guid]::NewGuid().ToString("N"))
 
 $sizeSuffix = if ($null -ne $selectedAsset.size) {
     "  |  $(Format-BinarySize $selectedAsset.size)"
@@ -126,14 +121,14 @@ if ($pathParts -notcontains $installDir) {
     [Environment]::SetEnvironmentVariable("Path", $newPath, [EnvironmentVariableTarget]::User)
 }
 
-# 3. Inject directly into current session so 'fedlite' works IMMEDIATELY
+# 3. Inject directly into current session so 'federaide' works IMMEDIATELY
 $sessionParts = $env:Path -split ';' | Where-Object { $_ -ne "" }
 if ($sessionParts -notcontains $installDir) {
     $env:Path = "$installDir;$env:Path"
 }
 
 Write-Host ""
-Write-InstallStatus "Installed" "fedlite $releaseTag" "Green"
+Write-InstallStatus "Installed" "federaide $releaseTag" "Green"
 Write-InstallStatus "Location" $destPath
-Write-InstallStatus "Launch" "fedlite"
+Write-InstallStatus "Launch" "federaide"
 Write-Host ""

@@ -62,7 +62,7 @@ func TestThemePickerFindsCustomThemesAndSavesSelection(t *testing.T) {
 	write("local test")
 	output := capture.waitFor(t, "› local-test-colors")
 	press(tea.KeyEsc)
-	output = capture.waitForAfter(t, "FED-LITE", len(output))
+	output = capture.waitForAfter(t, "FEDERaiDE", len(output))
 	if got := orch.Paths.LoadTeamSettings().Theme; got != original {
 		t.Fatalf("preview saved theme %q, expected %q", got, original)
 	}

@@ -437,7 +437,7 @@ func (s *OAuthTokenStore) RunLocalCallbackAuth(ctx context.Context, onPrompt fun
 		default:
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write([]byte("<!doctype html><html><body><h2>ChatGPT sign-in complete. Return to FED-LITE.</h2></body></html>"))
+		_, _ = w.Write([]byte("<!doctype html><html><body><h2>ChatGPT sign-in complete. Return to FEDERaiDE.</h2></body></html>"))
 	})
 	srv := &http.Server{Handler: mux}
 	go func() { _ = srv.Serve(ln) }()

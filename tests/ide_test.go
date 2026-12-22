@@ -606,7 +606,7 @@ func TestIDEFileBrowserMarksCopiesForwardsAndOpens(t *testing.T) {
 		t.Fatalf("browser marks or cursor were not restored: %q, %v", got, err)
 	}
 	press(tea.KeyEsc)
-	output = capture.waitForAfter(t, "FED-LITE", len(output))
+	output = capture.waitForAfter(t, "FEDERaiDE", len(output))
 	p.Send(csiKey("27;5;98~"))
 	capture.waitForAfter(t, "bundle/", len(output))
 }

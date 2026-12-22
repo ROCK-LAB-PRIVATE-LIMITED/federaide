@@ -17,7 +17,7 @@ import (
 
 func TestInstallOnlyReplacesVerifiedTarget(t *testing.T) {
 	const tag = "v9999.0.0"
-	const name = "fedlite-iphone-" + tag
+	const name = "federaide-iphone-" + tag
 	digest := fmt.Sprintf("%x", sha256.Sum256([]byte("new")))
 	for _, tc := range []struct {
 		label, version, asset, body, manifest string
@@ -35,7 +35,7 @@ func TestInstallOnlyReplacesVerifiedTarget(t *testing.T) {
 	} {
 		t.Run(tc.label, func(t *testing.T) {
 			dir := t.TempDir()
-			dest, link := filepath.Join(dir, "real"), filepath.Join(dir, "fedlite")
+			dest, link := filepath.Join(dir, "real"), filepath.Join(dir, "federaide")
 			if err := os.WriteFile(dest, []byte("old"), 0750); err != nil {
 				t.Fatal(err)
 			}
