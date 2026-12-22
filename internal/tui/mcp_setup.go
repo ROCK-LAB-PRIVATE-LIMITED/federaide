@@ -114,7 +114,7 @@ func (m *Model) draftMCPSetup() tea.Cmd {
 	case len(text) > 16000:
 		panel.status = uiText("mcp_setup_notes_too_long")
 		return nil
-	case strings.ContainsAny(text, "{}") || strings.Contains(text, "```") || looksLikeMCPSecret(text):
+	case strings.ContainsAny(text, "{}") || strings.Contains(text, "```") || mcp.ContainsCredentialValue(text):
 		panel.status = uiText("mcp_setup_notes_only")
 		return nil
 	}
@@ -134,7 +134,7 @@ func (m *Model) draftMCPSetup() tea.Cmd {
 		response, err := client.Invoke(ctx, llm.ChatRequest{
 			Model: model, BaseURL: endpoint, APIKey: auth, MaxOutputTokens: 2000,
 			Messages: []llm.Message{
-				{Role: llm.RoleSystem, Content: "Convert the supplied MCP install notes into one JSON object with mcpServers and named server definitions. Use only explicit inputs. A local definition uses command, args, and optionally env. A remote definition uses url, optional type (sse or http), and optional headers. Never invent commands, endpoints or credentials. Do not output credential values. If required details are missing, return an empty mcpServers object. Output JSON only."},
+				{Role: llm.RoleSystem, Content: mcp.SetupDraftInstructions},
 				{Role: llm.RoleUser, Content: text},
 			},
 		})
@@ -142,23 +142,14 @@ func (m *Model) draftMCPSetup() tea.Cmd {
 		switch {
 		case ctx.Err() != nil:
 			msg.err = ctx.Err()
-		case err != nil || response.OutputLimitReached || len(response.ToolCalls) != 0:
+		case err != nil || response.OutputLimitReached || len(response.ToolCalls) != 0 ||
+			filter.Contains(response.Content) || mcp.ContainsCredentialValue(response.Content):
 			msg.err = errors.New(uiText("mcp_setup_draft_failed"))
 		default:
 			msg.candidate, msg.err = mcp.PrepareImport(response.Content)
 		}
 		return msg
 	}
-}
-
-func looksLikeMCPSecret(text string) bool {
-	text = strings.ToLower(text)
-	for _, marker := range []string{"api_key", "api-key", "api key:", "token=", "token:", "secret=", "password=", "authorization:", "bearer ", "sk-", "sk_", "-----begin"} {
-		if strings.Contains(text, marker) {
-			return true
-		}
-	}
-	return false
 }
 
 func (m *Model) finishMCPSetupDraft(msg mcpSetupDraftMsg) {

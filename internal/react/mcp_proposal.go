@@ -2,7 +2,6 @@ package react
 
 import (
 	"context"
-	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -15,11 +14,9 @@ import (
 
 const mcpProposalTool = "propose_mcp"
 
-var mcpProposalCredential = regexp.MustCompile(`(?i)\b(api[_ -]?key|token|password|secret|authorization|credential)["']?\s*[:=]\s*["']?[^"'}\s]|--(api[_-]?key|token|password|secret|authorization|credential)\b|\bbearer\s+\S|\bsk[-_][A-Za-z0-9]|-----begin|://[^\s/]+:[^\s/]+@`)
-
 func registerMCPProposal(reg *ToolRegistry, hooks Hooks, mode OperatingMode, liveMode func() OperatingMode, agent config.AgentConfig, manager *mcp.Manager, client *llm.Client) {
 	def := scheduleToolDefinition(mcpProposalTool,
-		i18n.T("mcp_proposal_tool", "When the user explicitly requests an MCP addition or deletion, forward one exact server name for user review. For an addition supply a credential-free JSON example or explicit installation notes. This tool never lists or reads the installed config for you. A saved server remains disabled until the user activates it and enables its tools manually."), "operation", "server", "example")
+		i18n.T("mcp_proposal_tool", "When the user explicitly requests an MCP addition or deletion, forward one exact server name for review. If the server needs credentials, leave known env or header values as empty strings, omit secrets from args and URLs, and submit the rest of the setup. After approval, ask the user to enter credentials privately in the MCP JSON editor before activation. Never ask for credentials in chat. This tool never shows you the installed config. A saved server remains disabled until the user activates it and enables its tools manually."), "operation", "server", "example")
 	def.Function.Parameters["required"] = []string{"operation", "server"}
 	def.Function.Parameters["properties"].(map[string]any)["operation"] = map[string]any{"type": "string", "enum": []string{"add", "delete"}}
 	allowed := hooks != nil && liveMode != nil && reg.keystore != nil && manager != nil && mode != ModeFullAuto &&
@@ -50,18 +47,18 @@ func registerMCPProposal(reg *ToolRegistry, hooks Hooks, mode OperatingMode, liv
 				return invalid
 			}
 			filter, err := reg.keystore.ManagedSecretFilter(reg.team)
-			if err != nil || filter.Contains(name) || filter.Contains(example) || mcpProposalCredential.MatchString(example) {
+			if err != nil || filter.Contains(name) || filter.Contains(example) || mcp.ContainsCredentialValue(example) {
 				return invalid
 			}
 			draft, err = mcp.PrepareAddition(name, example)
 			if err != nil && client != nil && !strings.ContainsAny(example, "{}`") {
 				draft, err = draftMCPAddition(ctx, client, agent, name, example)
 			}
-			if err != nil || filter.Contains(draft.Draft()) || mcpProposalCredential.MatchString(draft.Draft()) {
+			if err != nil || filter.Contains(draft.Draft()) || mcp.ContainsCredentialValue(draft.Draft()) {
 				return invalid
 			}
 			review["draft"] = draft.Draft()
-			review["review"] = i18n.T("mcp_proposal_add_review", "Save this server disabled. To activate it later, edit its disabled flag in MCP settings and refresh, then enable its tools for the agents you choose.")
+			review["review"] = i18n.T("mcp_proposal_add_review", "Save this server disabled. Enter any required credentials privately in the MCP JSON editor. Then clear the disabled flag, refresh, and enable its tools for the agents you choose.")
 		case "delete":
 			if example != "" {
 				return invalid
@@ -84,7 +81,7 @@ func registerMCPProposal(reg *ToolRegistry, hooks Hooks, mode OperatingMode, liv
 			return notSaved
 		}
 		if action == "add" {
-			return i18n.T("mcp_proposal_saved_disabled", "MCP server saved disabled. The user can activate it and enable its tools manually.")
+			return i18n.T("mcp_proposal_saved_disabled", "MCP server saved disabled. If credentials are required, ask the user to fill them in privately in the MCP JSON editor before activating the server and enabling its tools. Never ask for credential values in chat.")
 		}
 		return i18n.T("mcp_proposal_removed", "MCP server removed after user approval.")
 	}}
@@ -100,7 +97,7 @@ func draftMCPAddition(ctx context.Context, client *llm.Client, agent config.Agen
 	reply, err := client.Invoke(ctx, llm.ChatRequest{
 		Model: model, BaseURL: endpoint, APIKey: auth, MaxOutputTokens: 2000,
 		Messages: []llm.Message{
-			{Role: llm.RoleSystem, Content: "Convert the supplied notes into a JSON object containing exactly one named server inside mcpServers. Use only explicitly supplied commands, arguments or URLs. Do not invent settings or output any credentials. Output JSON only. If details are missing, output an empty object."},
+			{Role: llm.RoleSystem, Content: mcp.SetupDraftInstructions + " Include exactly one server under the exact name supplied."},
 			{Role: llm.RoleUser, Content: "Exact server name: " + name + "\nInstallation notes:\n" + example},
 		},
 	})
