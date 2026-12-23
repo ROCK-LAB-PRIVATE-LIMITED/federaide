@@ -115,7 +115,7 @@ func TestResearchPanel(t *testing.T) {
 	}
 	m := regModel(t)
 	m.subagents = map[uint64]react.SubagentProgress{
-		4: {WorkerID: "B", ResearchTask: "Markets", EvidenceTokens: 10000, EvidenceTarget: 10000, Phase: react.SubagentComplete},
+		4: {WorkerID: "B", ResearchTask: "Markets", EvidenceTokens: 15000, EvidenceTarget: 10000, Phase: react.SubagentComplete},
 		2: {WorkerID: "A", ResearchTask: "Long\n世界 task", EvidenceTokens: 5300, EvidenceTarget: 10000, Phase: react.SubagentTool, Tool: "search_web", Detail: "annual statistics"},
 	}
 	lines := m.appendActivity(nil, 80, m.activityRows())

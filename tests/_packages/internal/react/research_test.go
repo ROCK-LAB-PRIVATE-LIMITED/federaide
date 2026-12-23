@@ -218,7 +218,7 @@ func TestResearchFollowUp(t *testing.T) {
 		return u + strings.Repeat("x", 9000)
 	}
 	m := r.investigate(t.Context(), "test", researchTask{Queries: []string{"one", "two"}}, 0)
-	if m.err != nil || m.tokens != 10000 || searches != 1 || folds == 0 || len(m.sources) != 4 {
+	if m.err != nil || m.tokens < 12000 || m.tokens > 15000 || searches != 1 || folds == 0 || len(m.sources) != 4 {
 		t.Fatal(m, searches, folds)
 	}
 }
@@ -237,7 +237,7 @@ func TestResearchRetriesInPlace(t *testing.T) {
 				t.Fatal(ev)
 			}
 		}
-		if ev.Phase == SubagentReporting && ev.EvidenceTokens != 2048 {
+		if ev.Phase == SubagentReporting && (ev.EvidenceTokens != 3072 || ev.RemainingPct != 0) {
 			t.Fatal(ev)
 		}
 	}
@@ -253,7 +253,7 @@ func TestResearchRetriesInPlace(t *testing.T) {
 		if reads == 1 {
 			return "Error fetching URL: HTTP 503"
 		}
-		return fetch(ctx, url)
+		return strings.Repeat(fetch(ctx, url), 2)
 	}
 	r.ask = func(ctx context.Context, system, body string, n int) (string, error) {
 		if strings.HasPrefix(system, "Screen") {
@@ -273,7 +273,7 @@ func TestResearchRetriesInPlace(t *testing.T) {
 		return ask(ctx, system, body, n)
 	}
 	m := r.investigate(t.Context(), "test", researchTask{Prompt: "one"}, 0)
-	if waits != 2 || m.err != nil || searches != 2 || reads != 2 || writes != 5 || m.tokens != 2048 {
+	if waits != 2 || m.err != nil || searches != 2 || reads != 2 || writes != 5 || m.tokens != 3072 {
 		t.Fatal(m.err, searches, reads, writes, m.tokens)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
@@ -329,7 +329,7 @@ func TestResearchRejectsUnrelatedLeadsAndPivots(t *testing.T) {
 		return "", errors.New("unexpected step")
 	}
 	m := r.investigate(t.Context(), "Chemical separation", researchTask{Prompt: "distillation"}, 0)
-	if m.err != nil || queries != 2 || m.tokens != 2048 || len(m.sources) != 1 || m.sources[0] != "[A1] https://example.org/study" {
+	if m.err != nil || queries != 2 || m.tokens < 2400 || m.tokens > 2410 || len(m.sources) != 1 || m.sources[0] != "[A1] https://example.org/study" {
 		t.Fatal(m.err, queries, m.tokens, m.sources)
 	}
 }

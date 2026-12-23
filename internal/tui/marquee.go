@@ -605,7 +605,7 @@ func (m *Model) workerPanel(events map[uint64]react.SubagentProgress, expanded b
 }
 
 func (m *Model) researchBar(ev react.SubagentProgress, width int) string {
-	pct := 100 * ev.EvidenceTokens / ev.EvidenceTarget
+	pct := min(100, 100*ev.EvidenceTokens/ev.EvidenceTarget)
 	suffix := fmt.Sprintf(" %3d%%", pct)
 	if width >= 45 {
 		suffix += fmt.Sprintf(" %*d/%d", len(strconv.Itoa(ev.EvidenceTarget)), ev.EvidenceTokens, ev.EvidenceTarget)

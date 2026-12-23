@@ -272,7 +272,7 @@ func (r *researchRun) researchProgress(task researchTask, index, tokens int, pha
 		return
 	}
 	target := r.evidenceTarget()
-	r.progress(SubagentProgress{ID: task.progressID, Agent: r.agent, WorkerID: string(rune('A' + index)), Phase: phase, Tool: tool, ResearchTask: task.Name, Detail: r.secrets.Redact(detail), EvidenceTokens: tokens, EvidenceTarget: target, RemainingPct: 100 - 100*tokens/target})
+	r.progress(SubagentProgress{ID: task.progressID, Agent: r.agent, WorkerID: string(rune('A' + index)), Phase: phase, Tool: tool, ResearchTask: task.Name, Detail: r.secrets.Redact(detail), EvidenceTokens: tokens, EvidenceTarget: target, RemainingPct: max(0, 100-100*tokens/target)})
 }
 
 func (r *researchRun) investigate(ctx context.Context, brief string, task researchTask, index int) (mod researchModule) {
@@ -421,7 +421,8 @@ func (r *researchRun) investigate(ctx context.Context, brief string, task resear
 			}
 			pages[hash] = true
 			update(SubagentScreening, "fetch_url", link)
-			text, why, mod.err = r.selectEvidence(ctx, assignment, text, target-mod.tokens)
+			// Stop fetching at target, but keep screened evidence from this page up to 150%.
+			text, why, mod.err = r.selectEvidence(ctx, assignment, text, target+target/2-mod.tokens)
 			if mod.err != nil {
 				return
 			}
