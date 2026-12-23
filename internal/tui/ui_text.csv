@@ -2047,3 +2047,8 @@ Remaining output:
 "research_retrying","Retry wait","অপেক্ষা","प्रतीक्षा"
 "ide_shortcut_failed","Could not install the ide shortcut (%v). Use federaide ide.","ide শর্টকাট ইনস্টল করা যায়নি (%v)। federaide ide ব্যবহার করুন।","ide शॉर्टकट इंस्टॉल नहीं हुआ (%v)। federaide ide इस्तेमाल करें।"
 "research_screening","Screening","যাচাই","जाँच"
+"themebg_toggle","Toggle full-screen theme background on iOS","iOS-এ পুরো পর্দার থিমের পটভূমি চালু বা বন্ধ করুন","iOS पर पूरी स्क्रीन की थीम पृष्ठभूमि चालू या बंद करें"
+"themebg_usage","Use /themebg, /themebg on or /themebg off","/themebg, /themebg on বা /themebg off ব্যবহার করুন","/themebg, /themebg on या /themebg off का उपयोग करें"
+"themebg_on","Theme background on","থিমের পটভূমি চালু","थीम पृष्ठभूमि चालू"
+"themebg_off","Theme background off","থিমের পটভূমি বন্ধ","थीम पृष्ठभूमि बंद"
+"themebg_failed","Could not save theme background preference (%v)","থিমের পটভূমির পছন্দ সংরক্ষণ করা যায়নি (%v)","थीम पृष्ठभूमि की पसंद सहेजी नहीं जा सकी (%v)"

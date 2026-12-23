@@ -92,6 +92,34 @@ func (m *Model) handleSlashCommand(cmdLine string) (tea.Cmd, bool) {
 	case "/quit", "/exit":
 		return nil, true
 
+	case "/themebg":
+		if !iphoneMode.Load() {
+			return m.showToast(toastWarn, uiText("unknown_command")+cmd), false
+		}
+		settings := config.LoadGlobalSettings()
+		enabled := !settings.IPhoneThemeBackground
+		if len(args) > 0 {
+			value := strings.ToLower(args[0])
+			if len(args) != 1 || (value != "on" && value != "off") {
+				return m.showToast(toastError, uiText("themebg_usage")), false
+			}
+			enabled = value == "on"
+		}
+		if settings.IPhoneThemeBackground != enabled {
+			settings.IPhoneThemeBackground = enabled
+			if err := config.SaveGlobalSettings(settings); err != nil {
+				return m.showToast(toastError, fmt.Sprintf(uiText("themebg_failed"), err)), false
+			}
+		}
+		if m.background.setEnabled(enabled, m.sty.Palette.BgBase) {
+			_, _, state := m.nativeChat()
+			*state = nativeChatScrollback{pendingClearBeforeFlush: true}
+		}
+		if enabled {
+			return m.showToast(toastSuccess, uiText("themebg_on")), false
+		}
+		return m.showToast(toastSuccess, uiText("themebg_off")), false
+
 	case "/theme":
 		if len(args) == 0 {
 			return m.openThemePicker(), false

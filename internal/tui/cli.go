@@ -183,10 +183,10 @@ type altScreenKeyboardOutput struct {
 
 func terminalBackground(iphone, inline bool) *screenBackground {
 	// Full-frame painting is expensive under iSH's x86 emulation.
-	if iphone && os.Getenv("FEDERAIDE_IOS_BACKGROUND") != "1" {
-		return nil
-	}
 	bg := &screenBackground{out: os.Stdout}
+	if iphone {
+		bg.disabled.Store(!config.LoadGlobalSettings().IPhoneThemeBackground)
+	}
 	if iphone && inline {
 		bg.primary = &primarySurface{}
 	}
@@ -194,14 +194,14 @@ func terminalBackground(iphone, inline bool) *screenBackground {
 }
 
 func (out altScreenKeyboardOutput) Write(frame []byte) (int, error) {
-	if out.background != nil && out.background.primary != nil {
+	if out.background.paintsPrimary() {
 		return out.background.primary.write(out.File, frame)
 	}
 	return out.File.Write(frame)
 }
 
 func (out altScreenKeyboardOutput) WriteString(s string) (int, error) {
-	if s == ansi.CursorHomePosition && out.background != nil && out.background.primary != nil {
+	if s == ansi.CursorHomePosition && out.background.paintsPrimary() {
 		out.background.primary.home()
 	}
 	switch s {

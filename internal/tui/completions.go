@@ -439,6 +439,11 @@ func buildSlashCommandTree(ctx CompletionContext) []cmdNode {
 			cmdNode{Name: "/video", Desc: uiText("video_frames_description"), NeedsArg: true, Children: []cmdNode{
 				{Name: "default", Desc: uiText("video_frames_default")},
 			}})
+	} else {
+		nodes = append(nodes, cmdNode{Name: "/themebg", Desc: uiText("themebg_toggle"), AutoGo: true, Children: []cmdNode{
+			{Name: "on", Desc: uiText("themebg_on"), AutoGo: true},
+			{Name: "off", Desc: uiText("themebg_off"), AutoGo: true},
+		}})
 	}
 	return append(nodes, ideActions...)
 }

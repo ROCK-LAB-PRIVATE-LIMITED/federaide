@@ -1461,7 +1461,7 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 				cmds = append(cmds, resizeIDETerminal(m.ide.terminal, m.width, m.ideBodyRows(m.ideViewHeight())))
 			}
 		}
-		if resized && m.background != nil && m.background.primary != nil && !m.inAltScreen {
+		if resized && m.background.paintsPrimary() && !m.inAltScreen {
 			// iSH may reflow archived lines when its keyboard appears or disappears.
 			if m.overlay == overlayNone {
 				_, _, state := m.nativeChat()
@@ -2711,7 +2711,7 @@ func (m *Model) applyTheme(name string) {
 func (m *Model) applyThemePalette(palette ThemePalette) {
 	m.brand = brandLine{}
 	userHighlight, agentHighlight := m.sty.userMessageHighlight, m.sty.agentMessageHighlight
-	if m.background != nil && m.background.primary != nil && !m.inAltScreen && m.sty.Palette.BgBase != palette.BgBase {
+	if m.background.paintsPrimary() && !m.inAltScreen && m.sty.Palette.BgBase != palette.BgBase {
 		_, _, state := m.nativeChat()
 		if state.flushedCount > 0 {
 			*state = nativeChatScrollback{pendingClearBeforeFlush: true}
@@ -3628,7 +3628,7 @@ func (m *Model) renderActiveOverlay(w, h int) string {
 }
 
 func (m *Model) View() string {
-	if m.background != nil && m.background.primary != nil {
+	if m.background.paintsPrimary() {
 		m.background.primary.resize(m.width, m.height, m.background.fill)
 	}
 	return m.background.paint(m.screenView(), m.width)

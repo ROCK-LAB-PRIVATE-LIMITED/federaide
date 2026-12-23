@@ -38,8 +38,8 @@ federaide
 ```
 
 On iOS (iSH), full-screen background painting is off by default to keep the terminal responsive.
-Run `FEDERAIDE_IOS_BACKGROUND=1 federaide` to enable it for one session.
-For future sessions, add `export FEDERAIDE_IOS_BACKGROUND=1` to `~/.profile`.
+Use `/themebg on` or `/themebg off` in chat, or `/themebg` to toggle it.
+The change takes effect immediately and persists across sessions.
 
 **Ctrl+Q** quits from any screen. In chat, **Ctrl+A** cancels the active prompt
 or clears an unsent draft, and **Ctrl+C** copies the last agent reply.

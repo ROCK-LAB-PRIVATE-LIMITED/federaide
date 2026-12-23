@@ -13,24 +13,57 @@ import (
 )
 
 func TestIPhoneBackgroundOptIn(t *testing.T) {
-	for _, value := range []string{"", "0", "1"} {
-		t.Setenv("FEDERAIDE_IOS_BACKGROUND", value)
-		for _, inline := range []bool{false, true} {
-			if bg := terminalBackground(false, inline); bg == nil || bg.primary != nil {
-				t.Fatal("non-iOS background changed")
-			}
-			bg := terminalBackground(true, inline)
-			if value == "1" {
-				if bg == nil || (bg.primary != nil) != inline {
-					t.Fatal("incorrect iOS background mode")
-				}
-			} else {
-				bg.set("#ffffff")
-				if bg != nil || bg.paint("chat", 80) != "chat" {
-					t.Fatal("painted without opt-in")
-				}
+	old := iphoneMode.Swap(true)
+	profile := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.TrueColor)
+	t.Cleanup(func() { iphoneMode.Store(old); lipgloss.SetColorProfile(profile) })
+	m := regModel(t)
+	bg := terminalBackground(true, true)
+	var output bytes.Buffer
+	bg.out = &output
+	m.background = bg
+	m.applyTheme("tokyo-night")
+	if bg.paintsPrimary() || output.Len() != 0 || bg.paint("chat", 80) != "chat" {
+		t.Fatal("painting before opt-in")
+	}
+	for _, test := range []struct {
+		cmd string
+		on  bool
+	}{
+		{"/themebg on", true}, {"/themebg bad", true}, {"/themebg off", false}, {"/themebg", true}, {"/themebg", false},
+	} {
+		m.handleSlashCommand(test.cmd)
+		if bg.paintsPrimary() != test.on || (bg.paint("chat", 80) != "chat") != test.on || terminalBackground(true, true).paintsPrimary() != test.on {
+			t.Fatal(test.cmd, "live or persisted state incorrect")
+		}
+		if !m.pendingClearBeforeFlush {
+			t.Fatal("missing repaint")
+		}
+		if !test.on {
+			output.Reset()
+			bg.apply()
+			bg.set("#ffffff")
+			if output.Len() != 0 {
+				t.Fatal("painting after disable")
 			}
 		}
+	}
+	for _, ios := range []bool{true, false} {
+		iphoneMode.Store(ios)
+		found := false
+		for _, n := range buildSlashCommandTree(CompletionContext{}) {
+			if n.Name == "/themebg" {
+				found = true
+			}
+		}
+		if found != ios {
+			t.Fatal("command visibility", ios)
+		}
+	}
+	m.background = terminalBackground(false, true)
+	m.handleSlashCommand("/themebg on")
+	if m.background.disabled.Load() || m.background.primary != nil || terminalBackground(true, true).paintsPrimary() {
+		t.Fatal("non-iOS behavior changed")
 	}
 }
 
