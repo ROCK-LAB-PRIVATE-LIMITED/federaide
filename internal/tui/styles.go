@@ -78,6 +78,7 @@ type ThemePalette struct {
 
 type Styles struct {
 	indentGuide lipgloss.Style
+	ideFileName lipgloss.Style
 	ThemeName   string
 	Palette     ThemePalette
 	gitChanged  lipgloss.Style
@@ -415,6 +416,7 @@ func buildStyles(p ThemePalette) Styles {
 	return Styles{
 		ThemeName:   p.Name,
 		Palette:     p,
+		ideFileName: lipgloss.NewStyle().Foreground(lipgloss.Color(ideFileInk(p))),
 		indentGuide: lipgloss.NewStyle().Foreground(lipgloss.Color(BlendHex(p.BgBase, p.Primary, 0.6))),
 		gitChanged:  lipgloss.NewStyle().Foreground(lipgloss.Color(ContrastInk(p.BgBase, "#62D697", "#26753A"))),
 
@@ -571,6 +573,22 @@ func luminance(hex string) float64 {
 		return math.Pow((c+0.055)/1.055, 2.4)
 	}
 	return 0.2126*lin(r) + 0.7152*lin(g) + 0.0722*lin(b)
+}
+
+// Keep the secondary hue where possible, including over marked rows.
+// Compute once per theme so scrolling does no contrast calculations.
+func ideFileInk(p ThemePalette) string {
+	base, marked := luminance(p.BgBase), luminance(p.BgLessVisible)
+	ink := p.Secondary
+	for step := 1; step <= 10; step++ {
+		l := luminance(ink)
+		contrast := func(bg float64) float64 { return (max(l, bg) + 0.05) / (min(l, bg) + 0.05) }
+		if min(contrast(base), contrast(marked)) >= 4.5 {
+			break
+		}
+		ink = BlendHex(p.Secondary, p.FgBase, float64(step)/10)
+	}
+	return ink
 }
 
 func ContrastInk(bgHex, candA, candB string) string {

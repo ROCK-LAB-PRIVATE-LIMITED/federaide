@@ -39,6 +39,7 @@ import (
 	"github.com/rock-lab/fedlite/internal/gitauth"
 	"github.com/rock-lab/fedlite/internal/memory"
 	"github.com/rock-lab/fedlite/internal/orchestrator"
+	"github.com/rock-lab/fedlite/internal/selfupdate"
 	"github.com/rock-lab/fedlite/internal/tools"
 )
 
@@ -51,6 +52,22 @@ type CLIOptions struct {
 func ParseCLIArgs(args []string) (workspace string, resumeOffset int, initialPrompt string, showHelp bool, parseErr string) {
 	workspace, resumeOffset, initialPrompt, showHelp, _, _, _, parseErr = parseCLIArgsFull(args)
 	return
+}
+
+// Translate both the installer shortcut and subcommand before parsing flags.
+// Keep the path in one argument, including spaces, and resolve it before chdir.
+func ideLaunchArgs(program string, args []string) []string {
+	if filepath.Base(program) != "ide" {
+		if len(args) == 0 || args[0] != "ide" {
+			return args
+		}
+		args = args[1:]
+	}
+	path := "."
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		path, args = args[0], args[1:]
+	}
+	return append([]string{"--ide=" + path}, args...)
 }
 
 func parseCLIArgsFull(args []string) (workspace string, resumeOffset int, initialPrompt string, showHelp bool, debugMode bool, idePath *string, recordArgs []string, parseErr string) {
@@ -234,7 +251,7 @@ func RunCLI(opts CLIOptions) {
 	}
 
 	setUILanguage(config.LoadGlobalSettings().UILanguage)
-	ws, resumeOffset, initialPrompt, showHelp, debugMode, idePath, recordArgs, parseErr := parseCLIArgsFull(os.Args[1:])
+	ws, resumeOffset, initialPrompt, showHelp, debugMode, idePath, recordArgs, parseErr := parseCLIArgsFull(ideLaunchArgs(os.Args[0], os.Args[1:]))
 	if parseErr != "" {
 		fmt.Fprintf(os.Stderr, uiText("error_s"), parseErr)
 		os.Exit(1)
@@ -277,6 +294,12 @@ func RunCLI(opts CLIOptions) {
 	}
 	interactiveOutput := term.IsTerminal(os.Stdout.Fd())
 	if interactiveOutput {
+		// Upgrades performed by pre-shortcut releases only replaced the binary.
+		if executable, err := selfupdate.Executable(); err == nil {
+			if err := ensureIDELauncher(executable); err != nil {
+				debuglog.Log("IDE shortcut unavailable: %v", err)
+			}
+		}
 		clearTerminal()
 	}
 	if debugMode {
@@ -374,6 +397,12 @@ func RunCLI(opts CLIOptions) {
 		_, _ = os.Stdout.WriteString(terminalScreenLeave(keyboardFlags))
 	}
 	if interactiveOutput {
+		// Upgrades performed by pre-shortcut releases only replaced the binary.
+		if executable, err := selfupdate.Executable(); err == nil {
+			if err := ensureIDELauncher(executable); err != nil {
+				debuglog.Log("IDE shortcut unavailable: %v", err)
+			}
+		}
 		clearTerminal()
 	}
 	if err != nil {

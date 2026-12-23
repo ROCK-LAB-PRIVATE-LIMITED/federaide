@@ -224,6 +224,22 @@ that team's own project folder. Team state and project files live in separate
 directories. Existing files stay in place when upgrading, and an explicit
 path such as `federaide /path/to/project` still works at launch.
 
+### Open the IDE from a terminal
+
+Run `federaide ide` to browse the current directory. Normal installs and
+`/update` add an `ide` shortcut when the name is available. When upgrading
+from an older version, launch `federaide` once to enable the shortcut.
+
+```sh
+ide ./src                # Open the folder tree
+ide "project notes.md"   # Edit a file or start a named draft
+federaide ide main.go    # Same command without the shortcut
+```
+
+Relative paths start at the directory where you ran the command. Press
+Ctrl+S to write a new file. Opening a draft alone leaves the disk untouched.
+Use `federaide ./ide` to launch a workspace literally named `ide`.
+
 Open **Workspace Repo for this team** in Teams or run `/team workspace` to
 configure a separate HTTPS remote, username, and PAT. If the remote already
 contains a project, pull it into the workspace before starting work. FEDERaiDE

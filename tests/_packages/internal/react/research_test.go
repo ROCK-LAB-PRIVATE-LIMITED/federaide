@@ -204,6 +204,18 @@ func TestResearchRetriesInPlace(t *testing.T) {
 	r.settings.APIRetryDelay = 0
 	search, fetch, ask := r.search, r.fetch, r.ask
 	searches, reads, writes := 0, 0, 0
+	waits := 0
+	r.progress = func(ev SubagentProgress) {
+		if ev.Phase == SubagentRetrying {
+			waits++
+			if ev.Detail == "" || ev.EvidenceTarget != 2048 {
+				t.Fatal(ev)
+			}
+		}
+		if ev.Phase == SubagentReporting && ev.EvidenceTokens != 2048 {
+			t.Fatal(ev)
+		}
+	}
 	r.search = func(ctx context.Context, q string, log func(string)) ([]tools.WebResult, string) {
 		searches++
 		if searches == 1 {
@@ -233,12 +245,12 @@ func TestResearchRetriesInPlace(t *testing.T) {
 		return ask(ctx, system, body, n)
 	}
 	m := r.investigate(t.Context(), "test", researchTask{Prompt: "one"}, 0)
-	if m.err != nil || searches != 2 || reads != 2 || writes != 5 || m.tokens != 2048 {
+	if waits != 2 || m.err != nil || searches != 2 || reads != 2 || writes != 5 || m.tokens != 2048 {
 		t.Fatal(m.err, searches, reads, writes, m.tokens)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	r.settings.QuotaRetryDelay = 120
-	err := r.retryWeb(ctx, func() string { cancel(); return "HTTP 429" })
+	err := r.retryWeb(ctx, func() string { cancel(); return "HTTP 429" }, nil)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}

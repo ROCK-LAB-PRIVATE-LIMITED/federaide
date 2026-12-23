@@ -300,7 +300,22 @@ func oneLine(text string) string {
 
 func (m *Model) activityRows() int {
 	rows := len(m.toastErrors)
-	if len(m.subagents) > 0 {
+	ordinary := false
+	research := 0
+	for _, ev := range m.subagents {
+		if ev.EvidenceTarget > 0 {
+			research++
+		} else {
+			ordinary = true
+		}
+	}
+	if research > 0 {
+		rows += 1 + research
+		if m.expanded {
+			rows += research
+		}
+	}
+	if ordinary {
 		rows++
 	}
 	if m.toastText != "" && m.toastType != toastError {
@@ -345,7 +360,7 @@ func (m *Model) appendActivity(lines []string, width, rows int) []string {
 		rows--
 	}
 	if rows > 0 && len(m.subagents) > 0 {
-		lines = append(lines, m.renderSubagentProgress(width))
+		lines = append(lines, m.workerPanel(m.subagents, m.expanded, width, rows, "subagents")...)
 	}
 	return lines
 }
@@ -357,21 +372,15 @@ func (m *Model) renderSubagentProgress(width int) string {
 func formatSubagentProgress(progress map[uint64]react.SubagentProgress) string {
 	ids := make([]uint64, 0, len(progress))
 	for id := range progress {
-		ids = append(ids, id)
+		if progress[id].EvidenceTarget == 0 {
+			ids = append(ids, id)
+		}
 	}
 	slices.Sort(ids)
 	workers := make([]string, 0, len(ids))
 	for _, id := range ids {
 		event := progress[id]
-		phase := uiText("subagent_activity_thinking")
-		switch event.Phase {
-		case react.SubagentQueued:
-			phase = uiText("subagent_activity_queued")
-		case react.SubagentTool:
-			phase = oneLine(safeChatText(PrettyToolName(event.Tool)))
-		case react.SubagentReporting:
-			phase = uiText("subagent_activity_reporting")
-		}
+		phase := subagentPhaseLabel(event)
 		worker := oneLine(safeChatText(event.Agent)) + "/" + event.WorkerID
 		workers = append(workers, fmt.Sprintf(uiText("subagent_activity_worker"), worker, event.RemainingPct, phase))
 	}
@@ -526,4 +535,93 @@ func formatDownloadBytes(n int64) string {
 		return fmt.Sprintf(uiText("d_kib"), n/1024)
 	}
 	return fmt.Sprintf(uiText("d_d_mib"), n/mib, n%mib*10/mib)
+}
+
+func subagentPhaseLabel(event react.SubagentProgress) string {
+	phase := uiText("subagent_activity_thinking")
+	switch event.Phase {
+	case react.SubagentRetrying:
+		phase = uiText("research_retrying")
+	case react.SubagentComplete:
+		phase = "✓"
+	case react.SubagentFailed:
+		phase = "✗"
+	case react.SubagentQueued:
+		phase = uiText("subagent_activity_queued")
+	case react.SubagentTool:
+		phase = oneLine(safeChatText(PrettyToolName(event.Tool)))
+	case react.SubagentReporting:
+		phase = uiText("subagent_activity_reporting")
+	}
+
+	return phase
+}
+
+func (m *Model) workerPanel(events map[uint64]react.SubagentProgress, expanded bool, width, rows int, slot string) []string {
+	if rows <= 0 || width <= 0 {
+		return nil
+	}
+	ids := make([]uint64, 0, len(events))
+	complete := 0
+	for id, ev := range events {
+		if ev.EvidenceTarget > 0 {
+			ids = append(ids, id)
+			if ev.Phase == react.SubagentComplete {
+				complete++
+			}
+		}
+	}
+	var lines []string
+	if len(ids) > 0 {
+		slices.Sort(ids)
+		heading := fmt.Sprintf(uiText("research_workers_progress"), len(ids), complete)
+		lines = append(lines, m.sty.DialogTitle.Render(ansi.Truncate(heading, width, "…")))
+		rows--
+	}
+	if len(ids) < len(events) && rows > 0 {
+		if slot == "subagents" {
+			lines = append(lines, m.renderSubagentProgress(width))
+		} else {
+			lines = append(lines, m.renderBanner(slot, m.sty.DialogTitle.Render(uiText("subagent_activity_title")), formatSubagentProgress(events), width, false))
+		}
+		rows--
+	}
+	// Preserve every bar before spending scarce terminal rows on details.
+	details := expanded && rows >= 2*len(ids)
+	for _, id := range ids[:min(len(ids), rows)] {
+		ev := events[id]
+		lines = append(lines, m.researchBar(ev, width))
+		if details {
+			detail := oneLine(safeChatText(ev.Detail))
+			if detail == "" {
+				detail = oneLine(safeChatText(ev.ResearchTask))
+			}
+			lines = append(lines, m.sty.HeaderMeta.Render(ansi.Truncate("  ↳ "+detail, width, "…")))
+		}
+	}
+	return lines
+}
+
+func (m *Model) researchBar(ev react.SubagentProgress, width int) string {
+	pct := 100 * ev.EvidenceTokens / ev.EvidenceTarget
+	suffix := fmt.Sprintf(" %3d%%", pct)
+	if width >= 45 {
+		suffix += fmt.Sprintf(" %*d/%d", len(strconv.Itoa(ev.EvidenceTarget)), ev.EvidenceTokens, ev.EvidenceTarget)
+	}
+	field := func(text string, n int) string {
+		text = ansi.Truncate(oneLine(safeChatText(text)), n, "…")
+		return text + strings.Repeat(" ", max(0, n-ansi.StringWidth(text)))
+	}
+	if width >= 22 {
+		suffix += " " + field(subagentPhaseLabel(ev), min(12, width/4))
+	}
+	label := ev.WorkerID
+	space := width - ansi.StringWidth(suffix) - 2
+	if space >= 13 {
+		label += " " + field(ev.ResearchTask, min(28, space/2))
+	}
+	n := max(1, width-ansi.StringWidth(label+suffix)-1)
+	filled := n * pct / 100
+	bar := m.sty.DialogTitle.Render(strings.Repeat("█", filled)) + m.sty.HeaderMeta.Render(strings.Repeat("░", n-filled))
+	return ansi.Truncate(label+" "+bar+suffix, width, "")
 }

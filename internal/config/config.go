@@ -323,7 +323,7 @@ func DefaultGlobalSettings() GlobalSettings {
 		SearchProvider:             "duckduckgo",
 		SearXNGURL:                 "http://localhost:8080",
 		MaxResearchAgents:          4,
-		ResearchContextTokens:      28000,
+		ResearchContextTokens:      10000,
 		ResearchMinLength:          5000,
 		MaxSearchResults:           10,
 		ScraperMaxBytes:            1000000,

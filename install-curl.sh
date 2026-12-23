@@ -226,6 +226,11 @@ fi
 chmod +x "$TMP_DEST" && mv -f "$TMP_DEST" "$DEST" || die "Could not install federaide at $DEST."
 TMP_DEST=
 
+# A relative link follows binary updates. Leave existing commands alone.
+if ! command -v ide >/dev/null 2>&1 && [ ! -e "$INSTALL_DIR/ide" ] && [ ! -L "$INSTALL_DIR/ide" ]; then
+    ln -s "$BINARY_NAME" "$INSTALL_DIR/ide" || printf '%s\n' 'IDE shortcut unavailable. Use federaide ide instead.' >&2
+fi
+
 # 3. Ensure persistence in current and future sessions
 if [ "$NEEDS_PATH_EXPORT" -eq 1 ]; then
     EXPORT_CMD="export PATH=\"$INSTALL_DIR:\$PATH\""

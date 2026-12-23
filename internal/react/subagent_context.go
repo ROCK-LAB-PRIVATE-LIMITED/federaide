@@ -19,15 +19,21 @@ const (
 	SubagentTool
 	SubagentReporting
 	SubagentDone
+	SubagentComplete
+	SubagentFailed
+	SubagentRetrying
 )
 
 type SubagentProgress struct {
-	ID           uint64
-	Agent        string
-	WorkerID     string
-	Phase        SubagentPhase
-	Tool         string
-	RemainingPct int
+	Detail                         string
+	ID                             uint64
+	Agent                          string
+	WorkerID                       string
+	Phase                          SubagentPhase
+	Tool                           string
+	RemainingPct                   int
+	ResearchTask                   string
+	EvidenceTokens, EvidenceTarget int
 }
 
 type subagentProgressSink interface {

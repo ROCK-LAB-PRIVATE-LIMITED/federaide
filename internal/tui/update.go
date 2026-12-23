@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -15,8 +16,9 @@ type updateJob struct {
 	started  time.Time
 }
 type updateResult struct {
-	tag string
-	err error
+	shortcutErr error
+	tag         string
+	err         error
 }
 
 func (m *Model) startUpdate() tea.Cmd {
@@ -37,7 +39,11 @@ func (m *Model) startUpdate() tea.Cmd {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 		defer cancel()
 		tag, err := selfupdate.InstallLatest(ctx, http.DefaultClient, dest, iphone, &job.progress)
-		return updateResult{tag, err}
+		result := updateResult{tag: tag, err: err}
+		if err == nil {
+			result.shortcutErr = ensureIDELauncher(dest)
+		}
+		return result
 	}
 }
 
@@ -50,6 +56,9 @@ func (m *Model) finishUpdate(result updateResult) tea.Cmd {
 	if result.tag != "" {
 		m.pendingVersion = result.tag
 		message = uiText("fed_lite") + result.tag + uiText("is_installed_and_will_start")
+	}
+	if result.shortcutErr != nil {
+		message += " " + fmt.Sprintf(uiText("ide_shortcut_failed"), result.shortcutErr)
 	}
 	m.appendLog(uiText("update"), message)
 	return m.showToast(toastSuccess, message)

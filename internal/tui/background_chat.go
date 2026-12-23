@@ -464,9 +464,8 @@ func (m *Model) renderBackgroundChat(chat *backgroundChat) string {
 		bottom = wrapPlainLine(uiText("background_chat_controls"), w)
 	}
 	if len(chat.subagents) > 0 {
-		line := m.renderBanner("background-subagents", m.sty.DialogTitle.Render(uiText("subagent_activity_title")),
-			formatSubagentProgress(chat.subagents), w, false)
-		bottom = append([]string{line}, bottom...)
+		panel := m.workerPanel(chat.subagents, chat.expanded, w, h-len(bottom)-2, "background-subagents")
+		bottom = append(panel, bottom...)
 	}
 	switch req := chat.request.(type) {
 	case confirmReqMsg:

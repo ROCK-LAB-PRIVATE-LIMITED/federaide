@@ -111,6 +111,21 @@ try {
     }
 }
 
+$idePath = Join-Path $installDir "ide.cmd"
+if (-not (Get-Command ide -ErrorAction SilentlyContinue) -and -not (Test-Path -LiteralPath $idePath)) {
+    try {
+        $shortcut = [System.IO.File]::Open($idePath, [System.IO.FileMode]::CreateNew)
+        try {
+            $bytes = [Text.Encoding]::ASCII.GetBytes('@"%~dp0federaide.exe" ide %*' + "`r`n")
+            $shortcut.Write($bytes, 0, $bytes.Length)
+        } finally {
+            $shortcut.Dispose()
+        }
+    } catch {
+        Write-Warning "IDE shortcut unavailable. Use federaide ide instead."
+    }
+}
+
 # 2. Add to User Environment PATH permanently if not present
 $userPath = [Environment]::GetEnvironmentVariable("Path", [EnvironmentVariableTarget]::User)
 $pathParts = $userPath -split ';' | Where-Object { $_ -ne "" }

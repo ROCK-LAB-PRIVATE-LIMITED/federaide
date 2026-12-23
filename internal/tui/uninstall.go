@@ -12,6 +12,7 @@ import (
 
 type uninstallPlan struct {
 	executable string
+	shortcut   string
 	dirs       []string
 	confirmed  bool
 }
@@ -50,7 +51,7 @@ func (m *Model) uninstallCommand(args []string) (tea.Cmd, bool) {
 	if err != nil {
 		return m.showToast(toastError, fmt.Sprintf(uiText("uninstall_failed"), err)), false
 	}
-	plan := &uninstallPlan{executable: executable}
+	plan := &uninstallPlan{executable: executable, shortcut: installedIDEShortcut(executable)}
 	if mode != "normal" {
 		home, err := os.UserHomeDir()
 		if err != nil || !filepath.IsAbs(home) {
@@ -63,6 +64,9 @@ func (m *Model) uninstallCommand(args []string) (tea.Cmd, bool) {
 	}
 	m.uninstall = plan
 	paths := append([]string{plan.executable}, plan.dirs...)
+	if plan.shortcut != "" {
+		paths = append(paths, plan.shortcut)
+	}
 	for i, path := range paths {
 		paths[i] = fmt.Sprintf("%q", path)
 	}
@@ -73,6 +77,11 @@ func (m *Model) uninstallCommand(args []string) (tea.Cmd, bool) {
 func (plan *uninstallPlan) remove() error {
 	if err := removeInstalledExecutable(plan.executable); err != nil && !os.IsNotExist(err) {
 		return &os.PathError{Op: "uninstall", Path: plan.executable, Err: err}
+	}
+	if plan.shortcut != "" && installedIDEShortcut(plan.executable) == plan.shortcut {
+		if err := os.Remove(plan.shortcut); err != nil && !os.IsNotExist(err) {
+			return err
+		}
 	}
 	for _, dir := range plan.dirs {
 		if err := os.RemoveAll(dir); err != nil {

@@ -476,7 +476,7 @@ func (m *Model) renderIDEBrowser(b *ideBrowser, width, height int) (title, foote
 		if entry.directory {
 			name += "/"
 		}
-		prefix := guide + entry.icon(nerd)
+		icon := entry.icon(nerd)
 		suffix := ""
 		isMarked := !entry.parent && ideMarked(b.marks, entry.path)
 		if isMarked {
@@ -485,16 +485,18 @@ func (m *Model) renderIDEBrowser(b *ideBrowser, width, height int) (title, foote
 		if focused {
 			suffix += pointerStyle.Render(" ◀")
 		}
-		available := width - ansi.StringWidth(prefix) - ansi.StringWidth(suffix)
+		available := width - ansi.StringWidth(guide) - ansi.StringWidth(icon) - ansi.StringWidth(suffix)
 		if focused {
 			name = m.rollLine("browser.selected", name, available, false)
 		} else {
 			name = TruncateANSI(name, available, "…")
 		}
 		if entry.directory {
-			name = m.sty.DialogTitle.Render(name)
+			name = icon + m.sty.DialogTitle.Render(name)
+		} else {
+			name = m.sty.ideFileName.Render(icon + name)
 		}
-		row := prefix + name + suffix
+		row := guide + name + suffix
 		if isMarked {
 			row = markStyle.Render(TruncateANSI(row, width, ""))
 		}
