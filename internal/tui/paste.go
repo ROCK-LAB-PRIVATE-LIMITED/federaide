@@ -172,7 +172,7 @@ func (m *Model) tryInsertDataImageURI(pasted string) bool {
 	return true
 }
 
-func expandPastedBlocks(raw string, blocks []pasteBlock) string {
+func expandPastedBlocks(raw string, blocks []pasteBlock, plain bool) string {
 	if len(blocks) == 0 {
 		return raw
 	}
@@ -231,7 +231,7 @@ func expandPastedBlocks(raw string, blocks []pasteBlock) string {
 		}
 		if blk.isImage {
 			out.WriteString(fmt.Sprintf("[ImageBase64: %s]", blk.content))
-		} else if isSlash {
+		} else if plain || isSlash {
 			out.WriteString(blk.content)
 		} else if marked, ok := tools.WrapMediaPathPaste(blk.content); ok {
 			out.WriteString(marked)

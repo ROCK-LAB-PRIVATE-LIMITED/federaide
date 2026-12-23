@@ -128,3 +128,45 @@ func TestCredentialSettingsSkipHistory(t *testing.T) {
 		}
 	}
 }
+
+func TestCredentialPasteRejectedBeforeHistory(t *testing.T) {
+	for _, test := range []struct{ input, block string }{
+		{"/edit Rita api_key one\ntwo", ""},
+		{"/edit_agent Rita backup_api_key one\r\ntwo", ""},
+		{"/settings embedding_api_key one\n", ""},
+		{"/edit_agents Rita api_key %s", "one\ntwo"},
+		{"/settings embedding_api_key %s", "one\r"},
+		{"%s", "/edit Rita api_key one\ntwo"},
+		{"%s", "/settings embedding_api_key one"},
+		{"%s", "/voice key one"},
+		{"%s", "/team git one"},
+		{"/edit Rita api_key\n%s", "one"},
+	} {
+		m := regModel(t)
+		raw := test.input
+		var blocks []pasteBlock
+		if test.block != "" {
+			n := len(test.block)
+			raw = fmt.Sprintf(raw, fmt.Sprintf("[%d characters pasted]", n))
+			blocks = []pasteBlock{{count: n, content: test.block}}
+		}
+		history, items := len(m.history), len(m.items)
+		m.handleChatSubmit(raw, blocks)
+		if m.toastType != toastError || len(m.history) != history || len(m.items) != items {
+			t.Fatal("unsafe credential paste reached chat or history")
+		}
+	}
+}
+
+func TestCredentialValuePasteStillWorks(t *testing.T) {
+	m := regModel(t)
+	before := len(m.history)
+	m.handleChatSubmit("/edit Rita api_key [7 characters pasted]", []pasteBlock{{count: 7, content: "fixture"}})
+	if len(m.history) != before || m.orch.Keystore.GetAgentAPIKey("Rita", false) != "fixture" {
+		t.Fatal("single-line value paste failed or entered history")
+	}
+	m.handleChatSubmit("[7 characters pasted]", []pasteBlock{{count: 7, content: "one\ntwo"}})
+	if len(m.history) != before+1 {
+		t.Fatal("ordinary multiline chat was blocked")
+	}
+}

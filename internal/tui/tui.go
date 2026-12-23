@@ -3050,9 +3050,17 @@ func (m *Model) handleChatSubmit(displayRaw string, pasted []pasteBlock) (tea.Cm
 	if displayTrimmed == "" {
 		return nil, false
 	}
-	actualPrompt := strings.TrimSpace(expandPastedBlocks(displayRaw, pasted))
-	if fields := strings.Fields(actualPrompt); len(fields) >= 2 && strings.EqualFold(fields[0], "/voice") &&
-		(strings.EqualFold(fields[1], "key") || strings.EqualFold(fields[1], "elevenlabs-key")) {
+	expanded := expandPastedBlocks(displayRaw, pasted, false)
+	actualPrompt := strings.TrimSpace(expanded)
+	// A whole pasted command may be wrapped as chat content. Inspect the
+	// unwrapped text without turning pasted chat into an executable command.
+	if len(pasted) > 0 && strings.Contains(expanded, "<!-- FEDLITE_PASTE ") && (strings.HasPrefix(displayTrimmed, "[") || strings.HasPrefix(displayTrimmed, "/")) {
+		plain := strings.TrimSpace(expandPastedBlocks(displayRaw, pasted, true))
+		if strings.HasPrefix(plain, "/") && (isCredentialSetting(plain) || isGitCredentialCommand(plain) || isVoiceCredentialCommand(strings.Fields(plain))) {
+			return m.showToast(toastError, uiText("credential_paste_command")), false
+		}
+	}
+	if fields := strings.Fields(actualPrompt); isVoiceCredentialCommand(fields) {
 		if len(fields) > 2 && strings.EqualFold(fields[1], "elevenlabs-key") {
 			return m.showToast(toastError, uiText("elevenlabs_clipboard_invalid")), false
 		}
@@ -3061,7 +3069,10 @@ func (m *Model) handleChatSubmit(displayRaw string, pasted []pasteBlock) (tea.Cm
 		}
 		return m.handleVoiceCommand(fields[1:]), false
 	}
-	if isCredentialSetting(actualPrompt) && !strings.Contains(actualPrompt, "\n") {
+	if isCredentialSetting(actualPrompt) {
+		if strings.ContainsAny(expanded, "\r\n") {
+			return m.showToast(toastError, uiText("use_a_single_line_for")), false
+		}
 		return m.handleSlashCommand(actualPrompt)
 	}
 	if isGitCredentialCommand(actualPrompt) {
@@ -3929,6 +3940,10 @@ func (m *Model) updateActiveHuhForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(cmd, finishCmd)
 	}
 	return m, cmd
+}
+
+func isVoiceCredentialCommand(fields []string) bool {
+	return len(fields) >= 2 && strings.EqualFold(fields[0], "/voice") && (strings.EqualFold(fields[1], "key") || strings.EqualFold(fields[1], "elevenlabs-key"))
 }
 
 func isCredentialSetting(prompt string) bool {

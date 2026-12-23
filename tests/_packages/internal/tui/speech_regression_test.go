@@ -99,7 +99,7 @@ func TestRegressionGateway(t *testing.T) {
 		t.Fatal(err)
 	}
 	output(m.handleVoiceCommand([]string{"transcribe", file})().(sessionHookMsg))
-	if !strings.Contains(expandPastedBlocks(m.input.Value(), m.pastedBlocks), "spoken words") {
+	if !strings.Contains(expandPastedBlocks(m.input.Value(), m.pastedBlocks, false), "spoken words") {
 		t.Fatal("transcript missing")
 	}
 	action := func(args string) sessionHookMsg {
