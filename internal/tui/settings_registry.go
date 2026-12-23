@@ -481,6 +481,7 @@ var globalSettingSpecs = []globalSettingSpec{
 	researchSetting("max_research_agents", "research_agents", func(gs *config.GlobalSettings) *int { return &gs.MaxResearchAgents }, 1, 10),
 	researchSetting("research_context_tokens", "research_context", func(gs *config.GlobalSettings) *int { return &gs.ResearchContextTokens }, 2048, 128000),
 	researchSetting("research_min_length", "research_length", func(gs *config.GlobalSettings) *int { return &gs.ResearchMinLength }, 256, 32000),
+	researchSetting("research_report_attempts", "research_attempts", func(gs *config.GlobalSettings) *int { return &gs.ResearchReportAttempts }, 10, 100),
 	globalField("max_search_results", func(gs *config.GlobalSettings) *int { return &gs.MaxSearchResults },
 		func(current int) cmdNode {
 			return cmdNode{Desc: fmt.Sprintf(uiText("max_search_results_cur_d"), current), NeedsArg: true, Children: settingValueHint("<int>", fmt.Sprintf("%d", current))}

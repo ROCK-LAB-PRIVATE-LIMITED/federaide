@@ -58,14 +58,14 @@ type settingsFormState struct {
 	userMessageHighlightColor  string
 	agentMessageHighlightColor string
 
-	researchAgents, researchContext, researchLength string
-	searchProvider                                  string
-	searxngURL                                      string
-	searchPacingStr                                 string
-	maxSearchStr                                    string
-	scraperMaxBytes                                 string
-	scraperTimeoutStr                               string
-	scraperMaxTokStr                                string
+	researchAgents, researchContext, researchLength, researchAttempts string
+	searchProvider                                                    string
+	searxngURL                                                        string
+	searchPacingStr                                                   string
+	maxSearchStr                                                      string
+	scraperMaxBytes                                                   string
+	scraperTimeoutStr                                                 string
+	scraperMaxTokStr                                                  string
 
 	maxRetriesStr   string
 	retryDelayStr   string
@@ -178,6 +178,7 @@ func (m *Model) startSettingsForm() tea.Cmd {
 		searxngURL:      gs.SearXNGURL,
 		searchPacingStr: fmt.Sprintf("%.1f", gs.SearchPacingDelay),
 		researchAgents:  strconv.Itoa(gs.MaxResearchAgents), researchContext: strconv.Itoa(gs.ResearchContextTokens), researchLength: strconv.Itoa(gs.ResearchMinLength),
+		researchAttempts:  strconv.Itoa(gs.ResearchReportAttempts),
 		maxSearchStr:      strconv.Itoa(gs.MaxSearchResults),
 		scraperMaxBytes:   strconv.FormatInt(gs.ScraperMaxBytes, 10),
 		scraperTimeoutStr: fmt.Sprintf("%.1f", gs.ScraperTimeout),
@@ -326,6 +327,7 @@ func (m *Model) startSettingsForm() tea.Cmd {
 			huh.NewInput().Title(uiText("research_agents")).Value(&sf.researchAgents).Validate(researchValidator(1, 10)),
 			huh.NewInput().Title(uiText("research_context")).Value(&sf.researchContext).Validate(researchValidator(2048, 128000)),
 			huh.NewInput().Title(uiText("research_length")).Value(&sf.researchLength).Validate(researchValidator(256, 32000)),
+			huh.NewInput().Title(uiText("research_attempts")).Value(&sf.researchAttempts).Validate(researchValidator(10, 100)),
 			huh.NewInput().
 				Title(uiText("scraper_max_size_bytes")).
 				Value(&sf.scraperMaxBytes).
@@ -453,6 +455,7 @@ func (m *Model) finishSettingsForm() tea.Cmd {
 	gs.MaxResearchAgents, _ = strconv.Atoi(strings.TrimSpace(sf.researchAgents))
 	gs.ResearchContextTokens, _ = strconv.Atoi(strings.TrimSpace(sf.researchContext))
 	gs.ResearchMinLength, _ = strconv.Atoi(strings.TrimSpace(sf.researchLength))
+	gs.ResearchReportAttempts, _ = strconv.Atoi(strings.TrimSpace(sf.researchAttempts))
 	gs.SearchProvider = sf.searchProvider
 	if su := strings.TrimSpace(sf.searxngURL); su != "" {
 		gs.SearXNGURL = su

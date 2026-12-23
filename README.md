@@ -37,6 +37,10 @@ Once installed, simply start the harness:
 federaide
 ```
 
+On iOS (iSH), full-screen background painting is off by default to keep the terminal responsive.
+Run `FEDERAIDE_IOS_BACKGROUND=1 federaide` to enable it for one session.
+For future sessions, add `export FEDERAIDE_IOS_BACKGROUND=1` to `~/.profile`.
+
 **Ctrl+Q** quits from any screen. In chat, **Ctrl+A** cancels the active prompt
 or clears an unsent draft, and **Ctrl+C** copies the last agent reply.
 **Esc** jumps to the latest message in the desktop and Termux chat viewport.

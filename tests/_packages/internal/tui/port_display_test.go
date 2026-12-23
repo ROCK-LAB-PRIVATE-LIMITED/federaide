@@ -94,6 +94,7 @@ func TestResearchSettings(t *testing.T) {
 		{"max_research_agents", "6", "11"},
 		{"research_context_tokens", "52000", "0"},
 		{"research_min_length", "2600", "-1"},
+		{"research_report_attempts", "15", "9"},
 	} {
 		if msg, ok := applyGlobalSettingKV(test.key, test.valid, nil); !ok {
 			t.Fatal(msg)
@@ -103,7 +104,7 @@ func TestResearchSettings(t *testing.T) {
 		}
 	}
 	gs := config.LoadGlobalSettings()
-	if gs.MaxResearchAgents != 6 || gs.ResearchContextTokens != 52000 || gs.ResearchMinLength != 2600 {
+	if gs.MaxResearchAgents != 6 || gs.ResearchContextTokens != 52000 || gs.ResearchMinLength != 2600 || gs.ResearchReportAttempts != 15 {
 		t.Fatal("research settings not persisted")
 	}
 }

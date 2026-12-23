@@ -12,6 +12,28 @@ import (
 	"github.com/muesli/termenv"
 )
 
+func TestIPhoneBackgroundOptIn(t *testing.T) {
+	for _, value := range []string{"", "0", "1"} {
+		t.Setenv("FEDERAIDE_IOS_BACKGROUND", value)
+		for _, inline := range []bool{false, true} {
+			if bg := terminalBackground(false, inline); bg == nil || bg.primary != nil {
+				t.Fatal("non-iOS background changed")
+			}
+			bg := terminalBackground(true, inline)
+			if value == "1" {
+				if bg == nil || (bg.primary != nil) != inline {
+					t.Fatal("incorrect iOS background mode")
+				}
+			} else {
+				bg.set("#ffffff")
+				if bg != nil || bg.paint("chat", 80) != "chat" {
+					t.Fatal("painted without opt-in")
+				}
+			}
+		}
+	}
+}
+
 func TestIPhonePrimarySurface(t *testing.T) {
 	var s primarySurface
 	const light = "\x1b[48;2;250;244;237m"

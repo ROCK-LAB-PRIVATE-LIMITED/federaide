@@ -2040,6 +2040,7 @@ Remaining output:
 "research_confirmation","Search and read public sources, make multiple model requests, and save Markdown and PDF reports in research/.","প্রকাশ্য উৎস খুঁজে পড়ুন, মডেলে একাধিক অনুরোধ পাঠান এবং research/ ফোল্ডারে Markdown ও PDF রিপোর্ট সংরক্ষণ করুন।","सार्वजनिक स्रोत खोजें और पढ़ें, मॉडल को कई अनुरोध भेजें और research/ में Markdown व PDF रिपोर्ट सहेजें।"
 "research_agents","Deep research workers (1–10)","গবেষণা কর্মী (১–১০)","शोध एजेंट (1–10)"
 "research_context","Evidence tokens required per research worker","প্রতি কর্মীর গবেষণার প্রসঙ্গ (টোকেন)","प्रति एजेंट शोध संदर्भ (टोकन)"
+"research_attempts","Maximum attempts per research report or annex (10–100)","প্রতি গবেষণা প্রতিবেদন বা পরিশিষ্টের জন্য সর্বোচ্চ প্রচেষ্টা (১০–১০০)","प्रति शोध रिपोर्ट या परिशिष्ट अधिकतम प्रयास (10–100)"
 "research_length","Research report target (tokens)","গবেষণা রিপোর্টের লক্ষ্য (টোকেন)","शोध रिपोर्ट का लक्ष्य (टोकन)"
 "research_setting_range","Enter an integer from %d to %d.","%d থেকে %d পর্যন্ত পূর্ণসংখ্যা লিখুন।","%d से %d तक पूर्णांक दर्ज करें।"
 "research_workers_progress","%d research workers · %d complete","%d গবেষণা কর্মী · %d সম্পূর্ণ","%d शोध एजेंट · %d पूर्ण"

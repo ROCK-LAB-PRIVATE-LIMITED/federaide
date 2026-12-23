@@ -124,6 +124,7 @@ type GlobalSettings struct {
 	MaxResearchAgents          int         `json:"max_research_agents"`
 	ResearchContextTokens      int         `json:"research_context_tokens"`
 	ResearchMinLength          int         `json:"research_min_length"`
+	ResearchReportAttempts     int         `json:"research_report_attempts"`
 	MaxSearchResults           int         `json:"max_search_results"`
 	ScraperMaxBytes            int64       `json:"scraper_max_bytes"`
 	ScraperTimeout             float64     `json:"scraper_timeout"`
@@ -325,6 +326,7 @@ func DefaultGlobalSettings() GlobalSettings {
 		MaxResearchAgents:          4,
 		ResearchContextTokens:      10000,
 		ResearchMinLength:          5000,
+		ResearchReportAttempts:     10,
 		MaxSearchResults:           10,
 		ScraperMaxBytes:            1000000,
 		ScraperTimeout:             120.0,

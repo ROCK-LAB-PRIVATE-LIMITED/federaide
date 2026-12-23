@@ -181,6 +181,18 @@ type altScreenKeyboardOutput struct {
 	keyboardFlags   int
 }
 
+func terminalBackground(iphone, inline bool) *screenBackground {
+	// Full-frame painting is expensive under iSH's x86 emulation.
+	if iphone && os.Getenv("FEDERAIDE_IOS_BACKGROUND") != "1" {
+		return nil
+	}
+	bg := &screenBackground{out: os.Stdout}
+	if iphone && inline {
+		bg.primary = &primarySurface{}
+	}
+	return bg
+}
+
 func (out altScreenKeyboardOutput) Write(frame []byte) (int, error) {
 	if out.background != nil && out.background.primary != nil {
 		return out.background.primary.write(out.File, frame)
@@ -373,10 +385,7 @@ func RunCLI(opts CLIOptions) {
 	inline := interactiveOutput && !useAltScreen
 	keyboardFlags := terminalKeyboardFlags(runtime.GOOS, iphoneMode.Load())
 	if interactiveOutput {
-		model.background = &screenBackground{out: os.Stdout}
-		if inline && iphoneMode.Load() {
-			model.background.primary = &primarySurface{}
-		}
+		model.background = terminalBackground(iphoneMode.Load(), inline)
 		model.background.set(model.sty.Palette.BgBase)
 		progOpts = append(progOpts, tea.WithOutput(altScreenKeyboardOutput{background: model.background, File: os.Stdout, inline: inline, clearScrollback: iphoneMode.Load(), keyboardFlags: keyboardFlags}))
 		if model.chatViewport != nil && model.mouseOn {

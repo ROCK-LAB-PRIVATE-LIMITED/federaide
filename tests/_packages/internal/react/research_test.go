@@ -70,8 +70,14 @@ func fixtureResearch(t *testing.T) *researchRun {
 }
 
 func TestDeepResearchReports(t *testing.T) {
+	for _, target := range []int{256, 5000} {
+		t.Run(fmt.Sprint(target), func(t *testing.T) { testResearchReports(t, target) })
+	}
+}
+func testResearchReports(t *testing.T, target int) {
 	t.Setenv("HOME", t.TempDir())
 	r := fixtureResearch(t)
+	r.settings.ResearchMinLength = target
 	var mu sync.Mutex
 	active := map[uint64]bool{}
 	r.progress = func(e SubagentProgress) {
@@ -118,6 +124,12 @@ func TestDeepResearchReports(t *testing.T) {
 		t.Fatal(md)
 	}
 	dir := filepath.Join(r.workspace, filepath.Dir(md))
+	if target == 5000 {
+		log, err := os.ReadFile(filepath.Join(dir, "research_status.log"))
+		if err != nil || strings.Count(string(log), "Accepted best cited draft after 10 attempts") != 3 {
+			t.Fatal(err, string(log))
+		}
+	}
 	for _, name := range []string{"My_Report", "ANNEXURE_A_First", "ANNEXURE_B_Second"} {
 		for _, ext := range []string{".md", ".pdf"} {
 			raw, err := os.ReadFile(filepath.Join(dir, name+ext))
@@ -336,10 +348,45 @@ func TestResearchScreenFailsClosed(t *testing.T) {
 	if sources := citedSources("only [A2]", []string{"[A1] rejected", "[A2] used"}); len(sources) != 1 || sources[0] != "[A2] used" {
 		t.Fatal(sources)
 	}
-	r.ask = func(context.Context, string, string, int) (string, error) {
-		return strings.Repeat("short [A1]. ", 12), nil
+}
+
+func TestResearchShortReportFallback(t *testing.T) {
+	r := fixtureResearch(t)
+	r.settings.ResearchReportAttempts = 12
+	best := strings.Repeat("short [A1]. ", 12)
+	calls := 0
+	r.ask = func(_ context.Context, system, _ string, _ int) (string, error) {
+		calls++
+		switch calls {
+		case 1:
+			return best, nil
+		case 2:
+			want := fmt.Sprintf("%d tokens short", 256-r.budget.textTokens(best))
+			if !strings.Contains(system, want) {
+				t.Fatalf("missing %q in %s", want, system)
+			}
+			return "", nil
+		case 3:
+			return strings.Repeat("invalid [Z1]. ", 100), nil
+		case 4:
+			return strings.Repeat("partial [A1] incomplete", 100), nil
+		}
+		return "tiny [A1].", nil
 	}
-	if _, err := r.write(t.Context(), "", "", []string{"[A1] link"}, 256); err == nil {
-		t.Fatal("accepted undersized answer")
+	if got, err := r.write(t.Context(), "", "", []string{"[A1] link"}, 256); err != nil || got != strings.TrimSpace(best) || calls != 12 {
+		t.Fatal(got, err, calls)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	calls = 0
+	ask := r.ask
+	r.ask = func(ctx context.Context, sys, body string, n int) (string, error) {
+		if calls == 1 {
+			cancel()
+		}
+		return ask(ctx, sys, body, n)
+	}
+	if _, err := r.write(ctx, "", "", []string{"[A1] link"}, 256); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
 	}
 }
