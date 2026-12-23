@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/llm"
@@ -110,6 +111,9 @@ func TestCodexRefreshAndToolCallRoundTrip(t *testing.T) {
 		switch r.URL.String() {
 		case llm.ChatGPTTokenURL:
 			refreshes++
+			if refreshes > 1 {
+				return &http.Response{StatusCode: http.StatusUnauthorized, Body: io.NopCloser(strings.NewReader("expired"))}, nil
+			}
 			if r.FormValue("grant_type") != "refresh_token" || r.FormValue("refresh_token") != "fixture-refresh" {
 				t.Error("incorrect refresh request")
 			}
@@ -163,7 +167,15 @@ data: [DONE]
 	if err != nil || refreshes != 1 || requests != 2 || saved.RefreshToken != "fixture-refresh" || saved.IsExpired() {
 		t.Fatalf("token not reused: refreshes %d requests %d error %v", refreshes, requests, err)
 	}
-	if err := tokens.Clear(); err != nil || tokens.HasValidToken(t.Context()) {
-		t.Fatal("logout retained authorization")
+	// An expired token rejected by the provider must be cleared, even across clients.
+	saved.ExpiresAt = time.Time{}
+	if err := tokens.SaveToken(saved); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tokens.GetToken(t.Context()); err == nil || !strings.Contains(err.Error(), "401") {
+		t.Fatal("expected failed refresh", err)
+	}
+	if llm.NewOAuthTokenStore(keys).HasValidToken(t.Context()) || refreshes != 2 {
+		t.Fatal("revoked token was retained or retried", refreshes)
 	}
 }

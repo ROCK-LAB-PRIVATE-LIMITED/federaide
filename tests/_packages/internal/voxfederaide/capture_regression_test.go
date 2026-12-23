@@ -49,10 +49,11 @@ printf '%%0*d' %d 0
 func TestRegressionUnicodeSpeech(t *testing.T) {
 	for _, tc := range []struct {
 		s    string
-		n    int
 		want []string
-	}{{"  ", 3, nil}, {"界🚀é", 0, []string{"界", "🚀", "é"}}, {" world hello", 8, []string{"world", "hello"}}, {"abcde", 3, []string{"abc", "de"}}} {
-		if got := SpeechChunks(tc.s, tc.n); !slices.Equal(got, tc.want) {
+	}{
+		{"  ", nil}, {"界🚀é", []string{"界🚀é"}}, {" world hello", []string{"world hello"}}, {"abc\n界🚀é", []string{"abc", "界🚀é"}},
+	} {
+		if got := SpeechParagraphs(tc.s, true); !slices.Equal(got, tc.want) {
 			t.Fatal(tc, got)
 		}
 	}

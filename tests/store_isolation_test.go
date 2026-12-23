@@ -30,7 +30,8 @@ func TestSessionRestoreOnlyClearsItsOwnCheckpoints(t *testing.T) {
 		if err := db.PutCheckpoint(id, i+1, []llm.Message{{Role: llm.RoleUser, Content: id}}); err != nil {
 			t.Fatal(err)
 		}
-		if err := db.RecordWrite(id, "checkpoint", "task", 0, "messages", id); err != nil {
+		// Seed legacy write rows to verify session-scoped cleanup.
+		if _, err := reader.Exec(`INSERT INTO writes (thread_id, checkpoint_id, task_id, idx, channel, value) VALUES (?, 'checkpoint', 'task', 0, 'messages', ?)`, id, `"`+id+`"`); err != nil {
 			t.Fatal(err)
 		}
 	}

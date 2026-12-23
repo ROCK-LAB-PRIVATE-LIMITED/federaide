@@ -14,7 +14,7 @@ func TestInteractivePopupsUseTerminalWidth(t *testing.T) {
 	items := []CompletionCandidate{{Label: "/help", Desc: "Show all commands"}}
 	for _, width := range []int{12, 26, 160} {
 		for name, view := range map[string]string{
-			"slash":    RenderCompletionsPopup(sty, items, 0, width),
+			"slash":    renderSlashCompletionsPopup(sty, items, 0, width, 10, func(s string, n int) string { return TruncateANSI(s, n, "…") }),
 			"unlock":   renderUnlockCard(sty, width),
 			"confirm":  renderConfirmCard(sty, confirmReqMsg{agent: "Danny", toolName: "read"}, width),
 			"clarify":  m.renderClarifyCard(clarifyReqMsg{agent: "Danny", options: []string{"Yes", "No"}}, 0, "", width),

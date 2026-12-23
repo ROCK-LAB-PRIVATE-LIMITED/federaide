@@ -56,14 +56,15 @@ func TestRegressionGateway(t *testing.T) {
 	g.VoxFederaideSTTModel = "ready"
 	g.VoxFederaideAccount = "wrong"
 	ctx := t.Context()
-	if _, err := verifyAndSaveVoiceKey(ctx, g, ks, "fixture-key"); err == nil {
+	keyName := agentSpeechKey(m.orch.ActiveAgent(), g, m.orch.Paths.TeamDir())
+	if _, err := verifyAndSaveVoiceKeyAs(ctx, g, ks, "fixture-key", keyName); err == nil {
 		t.Fatal("account mismatch accepted")
 	}
 	g.VoxFederaideAccount = "reader"
-	if _, err := verifyAndSaveVoiceKey(ctx, g, ks, "fixture-key"); err != nil {
+	if _, err := verifyAndSaveVoiceKeyAs(ctx, g, ks, "fixture-key", keyName); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := verifyAndSaveVoiceKey(ctx, g, ks, "bad"); err == nil {
+	if _, err := verifyAndSaveVoiceKeyAs(ctx, g, ks, "bad", keyName); err == nil {
 		t.Fatal("bad key accepted")
 	}
 	if err := config.SaveGlobalSettings(g); err != nil {
@@ -86,6 +87,9 @@ func TestRegressionGateway(t *testing.T) {
 	}
 	if event := m.handleVoiceCommand([]string{"key", "fixture-key"})().(sessionHookMsg); !event.msg.(voiceOutputMsg).newAccount {
 		t.Fatal(event.msg)
+	}
+	if got, err := ks.Get("stt_" + voxfederaide.TokenKey(voiceServer(g))); err != nil || got != "fixture-key" {
+		t.Fatal("dictation credential missing", err)
 	}
 	if models := output(m.handleVoiceCommand([]string{"models"})().(sessionHookMsg)); !strings.Contains(models, "ready") || strings.Contains(models, "missing") {
 		t.Fatal(models)

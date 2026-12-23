@@ -52,28 +52,6 @@ func LocalEmbeddingsDisabled() bool {
 	return localEmbeddingsDisabled.Load()
 }
 
-func IsSemanticSearchDisabled() bool {
-	gs := config.LoadGlobalSettings()
-	prov := strings.ToLower(strings.TrimSpace(gs.EmbeddingProvider))
-	if prov == "disabled" {
-		return true
-	}
-	if (prov == "" || prov == "auto") && strings.TrimSpace(gs.EmbeddingBaseURL) == "" {
-		ml := strings.ToLower(strings.TrimSpace(gs.EmbeddingModel))
-		if !strings.HasPrefix(ml, "gemini-") && !strings.HasPrefix(ml, "models/gemini-") &&
-			ml != "text-embedding-004" && !strings.HasPrefix(ml, "text-embedding-") &&
-			!strings.HasPrefix(ml, "openai/") && !strings.HasPrefix(ml, "google/") {
-			if localEmbeddingsDisabled.Load() {
-				return true
-			}
-		}
-	}
-	if prov == "local" && localEmbeddingsDisabled.Load() {
-		return true
-	}
-	return false
-}
-
 type EmbeddingStatus struct {
 	ConfiguredProvider string
 	ResolvedProvider   string
@@ -805,15 +783,6 @@ type ReindexResult struct {
 	Embedded int
 	Skipped  int
 	Total    int
-}
-
-func (e *Engine) ReindexAllSessions(ctx context.Context, sessionsDir, modelName string, logFn func(string)) (int, error) {
-	res, err := e.ReindexAllSessionsProgress(ctx, sessionsDir, modelName, false, func(p ReindexProgress) {
-		if logFn != nil && (p.Done == 1 || p.Done%10 == 0 || p.Done == p.Total) {
-			logFn(fmt.Sprintf("Re-indexing episodic memory: %d/%d (%d new, %d resumed)", p.Done, p.Total, p.Embedded, p.Skipped))
-		}
-	})
-	return res.Embedded, err
 }
 
 func (e *Engine) ReindexAllSessionsProgress(

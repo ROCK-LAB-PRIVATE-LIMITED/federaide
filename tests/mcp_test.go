@@ -170,7 +170,11 @@ func TestMCPConfigAndRefresh(t *testing.T) {
 		t.Fatal("duplicate server tool names mapped to the same ID")
 	}
 	for index, expected := range []string{firstServerReply, "second"} {
-		if got := manager.CallTool(ctx, tools[index].Name, nil); got != expected {
+		bound, ok := manager.GetTool(tools[index].Name)
+		if !ok {
+			t.Fatal("missing bound tool", tools[index].Name)
+		}
+		if got := bound.Call(ctx, nil); got != expected {
 			t.Fatalf("tool %s returned %q, want %q", tools[index].Name, got, expected)
 		}
 	}

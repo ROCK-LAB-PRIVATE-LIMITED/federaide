@@ -151,7 +151,6 @@ type mathBox struct {
 }
 
 type mathCtx struct {
-	writer  *streamingPDFWriter
 	fontSz  float64
 	display bool
 	style   string // "", "bf", "rm", "it", "cal", "bb"
@@ -1180,7 +1179,7 @@ func layoutInlineMath(expr string, fontSz float64) *mathBox {
 func (w *streamingPDFWriter) renderDisplayMath(expr string, cw float64) {
 	st := w.style.body
 	sz := math.Max(11.0, st.fontSize*1.08)
-	items := parseMathItems(strings.TrimSpace(expr), mathCtx{writer: w, fontSz: sz, display: true})
+	items := parseMathItems(strings.TrimSpace(expr), mathCtx{fontSz: sz, display: true})
 	if len(items) == 0 {
 		return
 	}

@@ -364,15 +364,6 @@ func DefaultWorkspaceDir(home string) string {
 	return filepath.Join(home, "FedLiteWorkspace")
 }
 
-func SafeStartingDir() string {
-	ws := DefaultWorkspaceDir(HomeDir())
-	_ = os.MkdirAll(ws, 0o755)
-	if abs, err := filepath.Abs(ws); err == nil {
-		return abs
-	}
-	return ws
-}
-
 func ExpandPath(p string) string {
 	if p == "~" {
 		return HomeDir()

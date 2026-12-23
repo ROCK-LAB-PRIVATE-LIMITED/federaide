@@ -223,8 +223,10 @@ func TestChatOutputDoesNotPassTerminalControls(t *testing.T) {
 	sty := tui.LoadTheme("tokyo-night")
 	const output = "output\x1b[2J continues\rnext line\x1b]0;external title\a"
 	log := &tui.SystemLogItem{Source: "Test", Text: output}
+	tool := tui.NewToolCallItem(sty, "Rita", "#123456", "read", nil, false)
+	tool.Status, tool.Summary = tui.ToolStatusSuccess, output
 	for _, rendered := range []string{
-		tui.RenderToolOutput(sty, output, 80, false),
+		tool.Render(sty, 80, true),
 		tui.RenderMarkdown(sty, output, 80),
 		log.Render(sty, 80, false),
 	} {

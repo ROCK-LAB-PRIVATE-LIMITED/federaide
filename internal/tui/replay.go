@@ -114,7 +114,7 @@ func (m *Model) hasChatHistory() bool {
 	return false
 }
 
-func (m *Model) replayChat(scrollToBottom bool) {
+func (m *Model) replayChat() {
 	owner, hist := m.activeReplayHistory()
 	m.activeAI = map[string]*AIMsgItem{}
 	m.activeTools = map[string][]*ToolCallItem{}

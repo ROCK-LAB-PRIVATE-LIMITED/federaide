@@ -1051,10 +1051,6 @@ func expandHintLine(sty Styles, hidden int, kind string, width int) chatLine {
 	}
 }
 
-func RenderToolOutput(sty Styles, content string, width int, expanded bool) string {
-	return renderToolLines(appendToolOutput(nil, sty, content, width, expanded))
-}
-
 func renderToolLines(lines []chatLine) string {
 	out := make([]string, len(lines))
 	for i, line := range lines {

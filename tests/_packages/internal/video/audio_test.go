@@ -26,12 +26,12 @@ func TestAudioAttachmentGoesToDictationAsWAV(t *testing.T) {
 	if err := os.WriteFile(path, monoWAV(pcm, 16000), 0600); err != nil {
 		t.Fatal(err)
 	}
-	withoutDictation, err := Prepare(t.Context(), path, work, 10, nil)
+	withoutDictation, err := PrepareWithProgress(t.Context(), path, work, 10, nil, nil)
 	if err != nil || !errors.Is(withoutDictation.AudioError, ErrSTTOff) || withoutDictation.Spectrum == "" {
 		t.Fatalf("disabled dictation result = %+v, err = %v", withoutDictation, err)
 	}
 	calls := 0
-	result, err := Prepare(t.Context(), path, work, 10, func(_ context.Context, wav []byte) (string, error) {
+	result, err := PrepareWithProgress(t.Context(), path, work, 10, func(_ context.Context, wav []byte) (string, error) {
 		calls++
 		if string(wav[:4]) != "RIFF" || string(wav[8:12]) != "WAVE" ||
 			binary.LittleEndian.Uint32(wav[24:28]) != 16000 || binary.LittleEndian.Uint16(wav[22:24]) != 1 ||
@@ -39,7 +39,7 @@ func TestAudioAttachmentGoesToDictationAsWAV(t *testing.T) {
 			t.Fatal("dictation did not receive 16 kHz mono WAV")
 		}
 		return "spoken words", nil
-	})
+	}, nil)
 	if err != nil || calls != 1 || len(result.Frames) != 0 || result.Spectrum == "" || !strings.Contains(result.Transcript, "spoken words") {
 		t.Fatalf("audio = %+v, calls=%d, err=%v", result, calls, err)
 	}
@@ -100,20 +100,20 @@ func TestWaterfallIsSavedBeforeDictationFailure(t *testing.T) {
 	if err := os.WriteFile(source, monoWAV(pcm, audioRate), 0600); err != nil {
 		t.Fatal(err)
 	}
-	without, err := Prepare(t.Context(), source, dir, 1, nil)
+	without, err := PrepareWithProgress(t.Context(), source, dir, 1, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	providerErr := errors.New("provider unavailable")
 	calls := 0
-	failed, err := Prepare(t.Context(), source, dir, 1, func(context.Context, []byte) (string, error) {
+	failed, err := PrepareWithProgress(t.Context(), source, dir, 1, func(context.Context, []byte) (string, error) {
 		calls++
 		paths, err := filepath.Glob(filepath.Join(dir, "video-*", "audio-waterfall.png"))
 		if err != nil || len(paths) != 2 {
 			t.Fatalf("waterfall was not saved before dictation: %v, %v", paths, err)
 		}
 		return "", providerErr
-	})
+	}, nil)
 	if err != nil || calls != 1 || !errors.Is(failed.AudioError, providerErr) {
 		t.Fatalf("provider failure result = %+v, calls = %d, err = %v", failed, calls, err)
 	}
@@ -169,7 +169,7 @@ func TestVideoTranscriptionKeepsSampledFrames(t *testing.T) {
 							return tc.text, tc.providerErr
 						}
 					}
-					result, err := Prepare(t.Context(), filepath.Join("..", "..", "tests", "testdata", "video", name), t.TempDir(), 3, transcribe)
+					result, err := PrepareWithProgress(t.Context(), filepath.Join("..", "..", "tests", "testdata", "video", name), t.TempDir(), 3, transcribe, nil)
 					if err != nil || len(result.Frames) != 3 || calls != tc.wantCalls || !errors.Is(result.AudioError, tc.wantErr) {
 						t.Fatalf("video = %+v, provider called %d times, err = %v", result, calls, err)
 					}

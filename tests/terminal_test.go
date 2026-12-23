@@ -34,20 +34,19 @@ func TestTerminalPasswordEchoIsRedacted(t *testing.T) {
 		t.Fatalf("terminal did not pause for a password: %s", out)
 	}
 	sessionID, _, _ := strings.Cut(sessionPart, "\n")
-	out = tools.ResumeTerminalCommand(ctx, sessionID, password, true, false, false, false, "", false, false, time.Second, logLine, nil)
+	out = tools.ResumeForegroundTerminal(ctx, sessionID, tools.TerminalResumeOptions{Input: password, AppendNewline: true, Timeout: time.Second}, logLine, nil)
 	if !strings.Contains(out, "requires masked entry") || strings.Contains(out, password) {
 		t.Fatalf("foreground accepted direct input for a recognized password prompt: %s", out)
 	}
-	out = tools.ResumeTerminalCommand(ctx, sessionID, "", false, false, true, false, "", false, false, 200*time.Millisecond, logLine, nil)
+	out = tools.ResumeForegroundTerminal(ctx, sessionID, tools.TerminalResumeOptions{WaitOnly: true, Timeout: 200 * time.Millisecond}, logLine, nil)
 	if !strings.Contains(out, "password/secret prompt") {
 		t.Fatalf("waiting lost the masked-entry requirement: %s", out)
 	}
 	var secretPrompt bool
-	out = tools.ResumeTerminalCommand(ctx, sessionID, "", false, false, false, true, "Enter the requested value", false, false,
-		3*time.Second, logLine, func(_, _, _ string, isSecret bool) (string, string) {
-			secretPrompt = isSecret
-			return "send", password
-		})
+	out = tools.ResumeForegroundTerminal(ctx, sessionID, tools.TerminalResumeOptions{AppendNewline: true, AskUser: true, Prompt: "Enter the requested value", Timeout: 3 * time.Second}, logLine, func(_, _, _ string, isSecret bool) (string, string) {
+		secretPrompt = isSecret
+		return "send", password
+	})
 
 	if !secretPrompt {
 		t.Fatal("password was requested as visible input")

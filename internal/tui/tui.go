@@ -1413,7 +1413,7 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.chatViewport == nil && !m.orch.IsBusy() && len(m.items) > 0 {
 			if m.hasChatHistory() {
-				m.replayChat(true)
+				m.replayChat()
 			} else {
 				m.flushedCount = 0
 				m.pendingClearBeforeFlush = true
@@ -2858,7 +2858,7 @@ func (m *Model) replayRestoredChat() {
 	m.lastMoodAt = time.Time{}
 	m.lastCtxAt = time.Time{}
 	m.refreshPromptAndSuggestions()
-	m.replayChat(true)
+	m.replayChat()
 }
 
 func (m *Model) resetChatView() {

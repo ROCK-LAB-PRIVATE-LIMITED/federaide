@@ -40,10 +40,6 @@ var (
 	stopCh       chan struct{}
 )
 
-func Enabled() bool {
-	return enabled.Load()
-}
-
 func defaultLogPath() string {
 	if h, err := os.UserHomeDir(); err == nil && h != "" {
 		dir := filepath.Join(h, ".fedlite")

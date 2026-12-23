@@ -58,11 +58,11 @@ func TestRegressionEmbeddingModes(t *testing.T) {
 			t.Fatal(err)
 		}
 		st := e.DiagnosticStatus()
-		if st.ResolvedProvider != tc.provider || st.Ready != tc.ready || IsSemanticSearchDisabled() != tc.disabled || !st.Ready && st.MissingReason == "" {
+		if st.ResolvedProvider != tc.provider || st.Ready != tc.ready || st.Disabled != tc.disabled || !st.Ready && st.MissingReason == "" {
 			t.Fatal(st.Format())
 		}
 		if !st.Ready {
-			if _, err = e.ReindexAllSessions(ctx, t.TempDir(), "", nil); err == nil {
+			if _, err = e.ReindexAllSessionsProgress(ctx, t.TempDir(), "", false, nil); err == nil {
 				t.Fatal("unavailable model accepted")
 			}
 		}
@@ -93,9 +93,9 @@ func TestRegressionEmbeddingModes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	count, err := e.ReindexAllSessions(ctx, dir, "fixture", nil)
-	if err != nil || count != 3 {
-		t.Fatal(count, err)
+	result, err := e.ReindexAllSessionsProgress(ctx, dir, "fixture", false, nil)
+	if err != nil || result.Embedded != 3 || result.Total != 3 {
+		t.Fatal(result, err)
 	}
 	hits, err := e.Search(ctx, "Rita", "sample", 3, "20260101_010203", nil)
 	if err != nil || len(hits) != 1 {

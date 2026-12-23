@@ -41,13 +41,10 @@ var (
 
 type AnimSettings struct {
 	ID          string
-	Size        int
 	Label       string
 	LabelColor  string
 	GradColorA  string
 	GradColorB  string
-	CycleColors bool
-	NoScramble  bool
 	Suffix      func() string
 	SuffixColor string
 }

@@ -87,9 +87,7 @@ type Styles struct {
 	HeaderMeta     lipgloss.Style
 	HeaderSubtle   lipgloss.Style
 	HeaderSep      lipgloss.Style
-	HeaderBadge    lipgloss.Style
 	Divider        lipgloss.Style
-	SectionTitle   lipgloss.Style
 	StatusHelpKey  lipgloss.Style
 	StatusHelpDesc lipgloss.Style
 	StatusHelpSep  lipgloss.Style
@@ -103,21 +101,14 @@ type Styles struct {
 	ToastError   lipgloss.Style
 	ToastInfo    lipgloss.Style
 
-	UserMeta      lipgloss.Style
-	AIMeta        lipgloss.Style
 	AIFooter      lipgloss.Style
-	ThinkingBox   lipgloss.Style
 	ThinkingLabel lipgloss.Style
 
-	CodeBox    lipgloss.Style
-	CodeHeader lipgloss.Style
-	CodeChip   lipgloss.Style
-	QuoteBar   lipgloss.Style
-	QuoteText  lipgloss.Style
-	H1Badge    lipgloss.Style
-	H2Style    lipgloss.Style
-	H3Style    lipgloss.Style
-	LinkStyle  lipgloss.Style
+	QuoteBar  lipgloss.Style
+	H1Badge   lipgloss.Style
+	H2Style   lipgloss.Style
+	H3Style   lipgloss.Style
+	LinkStyle lipgloss.Style
 
 	ToolPending  lipgloss.Style
 	ToolSuccess  lipgloss.Style
@@ -125,7 +116,6 @@ type Styles struct {
 	ToolCanceled lipgloss.Style
 	ToolName     lipgloss.Style
 	ToolParam    lipgloss.Style
-	ToolBody     lipgloss.Style
 	ToolTree     lipgloss.Style
 	ToolErrTag   lipgloss.Style
 	ToolWarnTag  lipgloss.Style
@@ -137,7 +127,6 @@ type Styles struct {
 	PopupBox       lipgloss.Style
 	PopupNormal    lipgloss.Style
 	PopupSelected  lipgloss.Style
-	PopupMatch     lipgloss.Style
 	PopupDesc      lipgloss.Style
 
 	DialogBox   lipgloss.Style
@@ -424,9 +413,7 @@ func buildStyles(p ThemePalette) Styles {
 		HeaderMeta:     lipgloss.NewStyle().Foreground(lipgloss.Color(p.FgSubtle)),
 		HeaderSubtle:   lipgloss.NewStyle().Foreground(lipgloss.Color(p.FgMoreSubtle)),
 		HeaderSep:      lipgloss.NewStyle().Foreground(lipgloss.Color(p.FgMostSubtle)),
-		HeaderBadge:    lipgloss.NewStyle().Foreground(lipgloss.Color(p.Accent)).Bold(true),
 		Divider:        lipgloss.NewStyle().Foreground(lipgloss.Color(p.Separator)),
-		SectionTitle:   lipgloss.NewStyle().Foreground(lipgloss.Color(p.FgMostSubtle)).Bold(true),
 		StatusHelpKey:  lipgloss.NewStyle().Foreground(lipgloss.Color(p.FgMoreSubtle)).Bold(true),
 		StatusHelpDesc: lipgloss.NewStyle().Foreground(lipgloss.Color(p.FgMostSubtle)),
 		StatusHelpSep:  lipgloss.NewStyle().Foreground(lipgloss.Color(p.Separator)),
@@ -440,21 +427,14 @@ func buildStyles(p ThemePalette) Styles {
 		ToastError:   lipgloss.NewStyle().Foreground(lipgloss.Color(ContrastInk(p.Destructive, p.OnPrimary, p.FgBase))).Background(lipgloss.Color(p.Destructive)).Padding(0, 1).Bold(true),
 		ToastInfo:    lipgloss.NewStyle().Foreground(lipgloss.Color(ContrastInk(p.Info, p.OnPrimary, p.FgBase))).Background(lipgloss.Color(p.Info)).Padding(0, 1).Bold(true),
 
-		UserMeta:      lipgloss.NewStyle().Foreground(lipgloss.Color(p.FgMoreSubtle)),
-		AIMeta:        lipgloss.NewStyle().Foreground(lipgloss.Color(p.FgMoreSubtle)),
 		AIFooter:      lipgloss.NewStyle().Foreground(lipgloss.Color(p.FgMostSubtle)),
-		ThinkingBox:   filledStyle(p.BgLeastVisible).Foreground(lipgloss.Color(p.FgMoreSubtle)).Padding(0, 1),
 		ThinkingLabel: lipgloss.NewStyle().Foreground(lipgloss.Color(p.FgMostSubtle)).Italic(true),
 
-		CodeBox:    filledStyle(p.BgLeastVisible).Foreground(lipgloss.Color(p.FgSubtle)),
-		CodeHeader: filledStyle(p.BgLessVisible).Foreground(lipgloss.Color(p.FgMoreSubtle)).Padding(0, 1),
-		CodeChip:   filledStyle(p.BgLessVisible).Foreground(lipgloss.Color(p.Destructive)),
-		QuoteBar:   lipgloss.NewStyle().Foreground(lipgloss.Color(p.Primary)),
-		QuoteText:  lipgloss.NewStyle().Foreground(lipgloss.Color(p.FgSubtle)).Italic(true),
-		H1Badge:    lipgloss.NewStyle().Background(lipgloss.Color(p.Primary)).Foreground(lipgloss.Color(h1Ink)).Padding(0, 1).Bold(true),
-		H2Style:    lipgloss.NewStyle().Foreground(lipgloss.Color(p.Info)).Bold(true),
-		H3Style:    lipgloss.NewStyle().Foreground(lipgloss.Color(p.Secondary)).Bold(true),
-		LinkStyle:  lipgloss.NewStyle().Foreground(lipgloss.Color(p.Info)).Underline(true),
+		QuoteBar:  lipgloss.NewStyle().Foreground(lipgloss.Color(p.Primary)),
+		H1Badge:   lipgloss.NewStyle().Background(lipgloss.Color(p.Primary)).Foreground(lipgloss.Color(h1Ink)).Padding(0, 1).Bold(true),
+		H2Style:   lipgloss.NewStyle().Foreground(lipgloss.Color(p.Info)).Bold(true),
+		H3Style:   lipgloss.NewStyle().Foreground(lipgloss.Color(p.Secondary)).Bold(true),
+		LinkStyle: lipgloss.NewStyle().Foreground(lipgloss.Color(p.Info)).Underline(true),
 
 		ToolPending:  lipgloss.NewStyle().Foreground(lipgloss.Color(p.Accent)),
 		ToolSuccess:  lipgloss.NewStyle().Foreground(lipgloss.Color(p.Success)),
@@ -462,7 +442,6 @@ func buildStyles(p ThemePalette) Styles {
 		ToolCanceled: lipgloss.NewStyle().Foreground(lipgloss.Color(p.FgMoreSubtle)),
 		ToolName:     lipgloss.NewStyle().Foreground(lipgloss.Color(p.Info)).Bold(true),
 		ToolParam:    lipgloss.NewStyle().Foreground(lipgloss.Color(p.FgMoreSubtle)),
-		ToolBody:     lipgloss.NewStyle().Foreground(lipgloss.Color(p.FgSubtle)),
 		ToolTree:     lipgloss.NewStyle().Foreground(lipgloss.Color(p.FgMostSubtle)),
 		ToolErrTag:   lipgloss.NewStyle().Background(lipgloss.Color(p.Destructive)).Foreground(lipgloss.Color(ContrastInk(p.Destructive, p.OnPrimary, p.FgBase))).Padding(0, 1).Bold(true),
 		ToolWarnTag:  lipgloss.NewStyle().Background(lipgloss.Color(p.Attention)).Foreground(lipgloss.Color(ContrastInk(p.Attention, p.OnPrimary, p.FgBase))).Padding(0, 1).Bold(true),
@@ -474,7 +453,6 @@ func buildStyles(p ThemePalette) Styles {
 		PopupBox:       filledStyle(p.BgLeastVisible).Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color(p.Primary)).Padding(0, 1),
 		PopupNormal:    filledStyle(p.BgLeastVisible).Foreground(lipgloss.Color(p.FgBase)).Padding(0, 1),
 		PopupSelected:  filledStyle(p.Primary).Foreground(lipgloss.Color(h1Ink)).Padding(0, 1).Bold(true),
-		PopupMatch:     lipgloss.NewStyle().Underline(true).Bold(true),
 		PopupDesc:      lipgloss.NewStyle().Foreground(lipgloss.Color(p.FgMoreSubtle)),
 
 		DialogBox:   filledStyle(p.BgBase).Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color(p.Primary)).Padding(1, 2),
@@ -628,19 +606,6 @@ func RenderGradient(text, fromHex, toHex string) string {
 	}
 	sb.WriteString("\x1b[39;22m")
 	return sb.String()
-}
-
-func RenderSection(sty Styles, title string, width int) string {
-	if width <= 4 {
-		return sty.SectionTitle.Render(title)
-	}
-	label := sty.SectionTitle.Render(title)
-	lw := lipgloss.Width(label)
-	rem := width - lw - 1
-	if rem < 2 {
-		return label
-	}
-	return label + " " + sty.Divider.Render(strings.Repeat("─", rem))
 }
 
 func osc8Link(rawURL, text string) string {

@@ -111,7 +111,7 @@ func TestRegressionRejectedToolBatch(t *testing.T) {
 	o.Sessions.BroadcastMessage("User", "edit notes", false, nil, nil, nil)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	res, err := o.Runner.Run(ctx, a, react.ModeSemiAuto, "batch", "edit notes")
+	res, err := o.Runner.RunWithToolInput(ctx, a, react.ModeSemiAuto, "batch", "edit notes", nil)
 	if err != nil || h.turn != 2 || h.confirmations != 1 || len(res.ToolOutputs) != 3 || res.FullAIResponse != "draft unchanged" {
 		t.Fatal(err, h.turn, h.confirmations, res.ToolOutputs, res.FullAIResponse)
 	}

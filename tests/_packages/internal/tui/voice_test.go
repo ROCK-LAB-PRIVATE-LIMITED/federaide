@@ -123,15 +123,17 @@ func TestVoiceKeySaveVerifiesGatewayAndKeepsPreviousKeyOnRejection(t *testing.T)
 	}))
 	defer server.Close()
 	gs := config.GlobalSettings{VoxFederaideServer: server.URL}
-	message, err := verifyAndSaveVoiceKey(t.Context(), gs, keys, "expected-key")
+	agent := config.AgentConfig{Name: "Rita", VoiceProvider: "voxfederaide", VoiceTTSEndpoint: server.URL}
+	keyName := agentSpeechKey(agent, gs, "team")
+	message, err := verifyAndSaveVoiceKeyAs(t.Context(), agentVoxFederaideEndpoint(agent, gs), keys, "expected-key", keyName)
 	if err != nil || !strings.Contains(message, "owner") || !strings.Contains(message, server.URL) {
 		t.Fatalf("validation result: %q %v", message, err)
 	}
-	if _, err := verifyAndSaveVoiceKey(t.Context(), gs, keys, "wrong-key"); err == nil ||
+	if _, err := verifyAndSaveVoiceKeyAs(t.Context(), agentVoxFederaideEndpoint(agent, gs), keys, "wrong-key", keyName); err == nil ||
 		!strings.Contains(err.Error(), "401") || strings.Contains(err.Error(), "private fixture detail") {
 		t.Fatalf("unexpected rejection: %v", err)
 	}
-	if got, err := keys.Get(voxfederaide.TokenKey(server.URL)); err != nil || got != "expected-key" {
+	if got, err := keys.Get(keyName); err != nil || got != "expected-key" {
 		t.Fatalf("rejected key replaced the saved key: %v", err)
 	}
 }

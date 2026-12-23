@@ -34,25 +34,6 @@ func cleanSpeechText(raw string) string {
 	return raw
 }
 
-func SpeechChunks(input string, limit int) []string {
-	var chunks []string
-	remaining := []rune(strings.TrimSpace(input))
-	for len(remaining) > 0 {
-		end := min(max(1, limit), len(remaining))
-		if end < len(remaining) {
-			for i := end - 1; i > end/2; i-- {
-				if remaining[i] == ' ' {
-					end = i + 1
-					break
-				}
-			}
-		}
-		chunks = append(chunks, strings.TrimSpace(string(remaining[:end])))
-		remaining = remaining[end:]
-	}
-	return chunks
-}
-
 func Vocalisation(ctx context.Context, client *llm.Client, pacer *llm.Pacer, agent config.AgentConfig, original string, snapshot *affect.AffectSnapshot) string {
 	model, endpoint, token := client.ResolveEndpoint(agent)
 	if model == "" || endpoint == "" || token == "" {

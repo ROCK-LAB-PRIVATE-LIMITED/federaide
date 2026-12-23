@@ -79,7 +79,7 @@ func TestRegressionDeviceAuthCancellation(t *testing.T) {
 	store := NewOAuthTokenStore(ks)
 	prior := http.DefaultTransport
 	defer func() { http.DefaultTransport = prior }()
-	prefer := PreferDeviceOAuth()
+	prefer := preferDeviceOAuth.Load()
 	SetPreferDeviceOAuth(true)
 	defer SetPreferDeviceOAuth(prefer)
 	payload := ""

@@ -95,14 +95,13 @@ type FunctionDefinition struct {
 }
 
 type Message struct {
-	Role              Role          `json:"role"`
-	Name              string        `json:"name,omitempty"`
-	Content           string        `json:"content,omitempty"`
-	Parts             []ContentPart `json:"-"`
-	ToolCalls         []ToolCall    `json:"tool_calls,omitempty"`
-	ToolCallID        string        `json:"tool_call_id,omitempty"`
-	AdditionalThought string        `json:"-"`
-	PromptID          string        `json:"prompt_id,omitempty"`
+	Role       Role          `json:"role"`
+	Name       string        `json:"name,omitempty"`
+	Content    string        `json:"content,omitempty"`
+	Parts      []ContentPart `json:"-"`
+	ToolCalls  []ToolCall    `json:"tool_calls,omitempty"`
+	ToolCallID string        `json:"tool_call_id,omitempty"`
+	PromptID   string        `json:"prompt_id,omitempty"`
 }
 
 // MarshalWire converts Message to OpenAI Chat Completions wire JSON, applying

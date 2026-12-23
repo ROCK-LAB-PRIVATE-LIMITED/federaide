@@ -82,7 +82,13 @@ func TestRegressionCompletionContext(t *testing.T) {
 			t.Errorf("%s missing %s (%d)", input, want, len(items))
 			continue
 		}
-		if RenderCompletionsPopup(m.sty, items, 0, 72) == "" || renderSlashCompletionsPopup(m.sty, items, len(items)-1, 75, 7, func(s string, n int) string { return TruncateANSI(s, n, "…") }) == "" {
+		m.input.SetValue(input)
+		m.compItems, m.compCursor, m.height = items, 0, 12
+		if m.renderChatCompletions(72, nil, 0) == "" {
+			t.Fatal("missing first suggestion", input)
+		}
+		m.compCursor = len(items) - 1
+		if m.renderChatCompletions(75, nil, 0) == "" {
 			t.Fatal("hidden suggestions", input)
 		}
 	}

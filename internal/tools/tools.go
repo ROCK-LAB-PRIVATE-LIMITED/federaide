@@ -100,13 +100,9 @@ var (
 	}
 )
 
-// ExpandAmpersandRefs expands &file and &folder tokens inside the workspace.
+// ExpandAmpersandRefsContext expands &file and &folder tokens inside the workspace.
 // Single text files use numbered lines; image files attach via [Attached Image: ...];
 // folders recursively attach UTF-8 text with `--- relpath ---` headers within a byte budget.
-func ExpandAmpersandRefs(workspaceDir, prompt string, logFn func(string)) string {
-	return ExpandAmpersandRefsContext(context.Background(), workspaceDir, prompt, logFn)
-}
-
 func ExpandAmpersandRefsContext(ctx context.Context, workspaceDir, prompt string, logFn func(string)) string {
 	expanded, _ := expandPromptReferences(ctx, workspaceDir, prompt, logFn, false)
 	return expanded
@@ -795,7 +791,7 @@ func fetchURL(ctx context.Context, rawURL string, logFn func(string), followRedi
 	ct := strings.ToLower(resp.Header.Get("Content-Type"))
 	rawText := string(bodyBytes)
 	var out string
-	headLower := strings.ToLower(rawText[:minInt(len(rawText), 2048)])
+	headLower := strings.ToLower(rawText[:min(len(rawText), 2048)])
 	if strings.Contains(ct, "html") || strings.Contains(headLower, "<html") || strings.Contains(headLower, "<!doctype") {
 		out = htmlToMarkdown(rawText)
 	} else {
@@ -805,13 +801,6 @@ func fetchURL(ctx context.Context, rawURL string, logFn func(string), followRedi
 		out = out[:maxChars] + "\n\n... (Content truncated) ..."
 	}
 	return out
-}
-
-func minInt(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
 }
 
 func htmlToMarkdown(rawHTML string) string {

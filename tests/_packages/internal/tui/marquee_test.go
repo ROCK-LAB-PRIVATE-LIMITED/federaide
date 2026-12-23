@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
+	fedlite "github.com/rock-lab/fedlite"
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/orchestrator"
 )
@@ -38,7 +39,8 @@ func TestShortcutsScrollAcrossTheWrapWithoutPausing(t *testing.T) {
 func TestBrandFlairUsesEachColorAndRestoresTheTheme(t *testing.T) {
 	var brand brandLine
 	sty, start := LoadTheme("kitt"), time.Now()
-	const width = 72
+	// Keep the pulse midpoint on a stripe as the version label changes length.
+	width := len(uiText("fed_lite")+fedlite.Version()) + 1 + 55
 	const sweep = 900 * time.Millisecond
 	linear := config.AnimationSettings{FlourishDurationMS: 900, FlourishStartSpeed: 1, FlourishEndSpeed: 1}
 	idle := brand.render(sty, width, start, linear)

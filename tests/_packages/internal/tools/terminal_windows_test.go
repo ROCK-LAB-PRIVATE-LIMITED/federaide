@@ -33,7 +33,7 @@ func TestWindowsAgentTerminalRunsAndResumes(t *testing.T) {
 		t.Fatalf("command did not pause at its prompt: %s", out)
 	}
 	id, _, _ := strings.Cut(session, "\n")
-	out = ResumeTerminalCommand(ctx, id, "test response", true, false, false, false, "", false, false, 3*time.Second, nil, nil)
+	out = ResumeForegroundTerminal(ctx, id, TerminalResumeOptions{Input: "test response", AppendNewline: true, Timeout: 3 * time.Second}, nil, nil)
 	if !strings.Contains(out, "received-test response") || strings.Contains(out, "EXIT_ERROR") {
 		t.Fatalf("command did not receive the reply: %s", out)
 	}

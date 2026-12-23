@@ -59,7 +59,7 @@ func TestIntercomSystemPromptRefreshesExistingCheckpoint(t *testing.T) {
 	})
 	t.Cleanup(func() { http.DefaultTransport = transport })
 
-	if _, err := orch.Runner.Run(t.Context(), agent, react.ModeSafe, thread, userPrompt); err != nil {
+	if _, err := orch.Runner.RunWithToolInput(t.Context(), agent, react.ModeSafe, thread, userPrompt, nil); err != nil {
 		t.Fatal(err)
 	}
 	messages := request.Messages

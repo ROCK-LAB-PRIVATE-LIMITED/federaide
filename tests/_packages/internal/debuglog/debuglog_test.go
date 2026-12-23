@@ -26,7 +26,7 @@ import (
 )
 
 func TestDisabledIsNoopAndPreservesPanic(t *testing.T) {
-	if Enabled() {
+	if enabled.Load() {
 		t.Fatalf("expected debuglog disabled by default")
 	}
 	SetPhase("noop")
@@ -55,8 +55,8 @@ func TestEnabledLogsThreadPanicAndPhase(t *testing.T) {
 	}
 	defer Close()
 
-	if !Enabled() {
-		t.Fatalf("expected Enabled() == true")
+	if !enabled.Load() {
+		t.Fatalf("expected enabled.Load() == true")
 	}
 	SetPhase("test_phase")
 	Log("health check ok")

@@ -62,7 +62,7 @@ func TestEmptyFinalReplyAfterToolWork(t *testing.T) {
 		}
 	})
 
-	result, err := o.Runner.Run(t.Context(), agent, react.ModeSafe, "", prompt)
+	result, err := o.Runner.RunWithToolInput(t.Context(), agent, react.ModeSafe, "", prompt, nil)
 	if err != nil || calls != 4 || !strings.Contains(result.FullAIResponse, "The library is empty.") {
 		t.Fatalf("calls=%d reply=%q error=%v", calls, result.FullAIResponse, err)
 	}
@@ -89,7 +89,7 @@ func TestEmptyFinalReplyStopsAfterFiveAttempts(t *testing.T) {
 		}
 		return chatResponse("<AFFECT_UPDATE></AFFECT_UPDATE>")
 	})
-	_, err := o.Runner.Run(t.Context(), agent, react.ModeSafe, "", "Say hello.")
+	_, err := o.Runner.RunWithToolInput(t.Context(), agent, react.ModeSafe, "", "Say hello.", nil)
 	if err == nil || calls != 5 || !strings.Contains(err.Error(), "no final reply") {
 		t.Fatalf("calls=%d error=%v", calls, err)
 	}

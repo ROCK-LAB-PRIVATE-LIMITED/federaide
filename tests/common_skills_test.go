@@ -114,7 +114,7 @@ func TestCommonSkillExpiresAfterTurn(t *testing.T) {
 		return skillsHTTPResponse(http.StatusOK, string(raw))
 	})
 
-	first, err := o.Runner.Run(t.Context(), agent, react.ModeSafe, thread, "Find a test-first skill.")
+	first, err := o.Runner.RunWithToolInput(t.Context(), agent, react.ModeSafe, thread, "Find a test-first skill.", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestCommonSkillExpiresAfterTurn(t *testing.T) {
 		t.Fatal("the remote skill was saved to the library")
 	}
 	o.Sessions.SetHistory(agent.Name, append(history, session.HistoryMessage{Role: "human", Content: "A follow-up."}))
-	if _, err := o.Runner.Run(t.Context(), agent, react.ModeSafe, thread, "A follow-up."); err != nil {
+	if _, err := o.Runner.RunWithToolInput(t.Context(), agent, react.ModeSafe, thread, "A follow-up.", nil); err != nil {
 		t.Fatal(err)
 	}
 	if providerCalls != 4 {

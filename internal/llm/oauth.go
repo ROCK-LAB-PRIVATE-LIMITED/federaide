@@ -51,7 +51,7 @@ const (
 	ChatGPTDeviceRedirectURI  = "https://auth.openai.com/deviceauth/callback"
 	ChatGPTClaimsNamespace    = "https://api.openai.com/auth"
 	ChatGPTCodexBaseURL       = "https://chatgpt.com/backend-api/codex"
-	ChatGPTCodexResponsesURL  = "https://chatgpt.com/backend-api/codex/responses"
+	ChatGPTCodexResponsesURL  = ChatGPTCodexBaseURL + "/responses"
 	ChatGPTOAuthMarkerKey     = "CHATGPT_OAUTH_ACTIVE"
 	chatgptTokenChunkCountKey = "chatgpt_token_chunk_count"
 	chatgptTokenChunkPrefix   = "chatgpt_token_chunk_"
@@ -75,10 +75,6 @@ var preferDeviceOAuth atomic.Bool
 
 func SetPreferDeviceOAuth(v bool) {
 	preferDeviceOAuth.Store(v)
-}
-
-func PreferDeviceOAuth() bool {
-	return preferDeviceOAuth.Load()
 }
 
 func IsChatGPTOAuthAgent(agent config.AgentConfig) bool {
@@ -137,12 +133,6 @@ func (s *OAuthTokenStore) SaveToken(tok ChatGPTToken) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.saveLocked(tok)
-}
-
-func (s *OAuthTokenStore) Clear() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.clearLocked()
 }
 
 func (s *OAuthTokenStore) clearLocked() error {

@@ -141,12 +141,6 @@ func TeamGitRemote(paths *config.Paths, ks *config.Keystore, teamDir string) (re
 	return remoteURL, username
 }
 
-func SaveTeamGitCredentials(paths *config.Paths, ks *config.Keystore, remoteURL, username, pat, teamDir string) error {
-	token := []byte(pat)
-	defer clear(token)
-	return SaveTeamGitRemote(paths, ks, remoteURL, username, token, teamDir)
-}
-
 func SaveTeamGitRemote(paths *config.Paths, ks *config.Keystore, remoteURL, username string, token []byte, teamDir string) error {
 	defer clear(token)
 	if ks != nil && ks.NeedsUnlock() {

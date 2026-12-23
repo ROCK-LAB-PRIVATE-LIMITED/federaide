@@ -178,7 +178,7 @@ func TestOAuthTokenRoundTripsThroughOSKeyring(t *testing.T) {
 	if got, err := store.GetToken(t.Context()); got != want || err != nil {
 		t.Fatalf("OAuth token did not round-trip: %v", err)
 	}
-	if err := store.Clear(); err != nil {
+	if err := ks.Delete("chatgpt_oauth_token"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.GetToken(t.Context()); err == nil {

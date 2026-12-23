@@ -229,20 +229,6 @@ func (d *DB) PutCheckpoint(threadID string, step int, messages []llm.Message) er
 	return err
 }
 
-func (d *DB) RecordWrite(threadID, checkpointID, taskID string, idx int, channel string, val any) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	b, err := json.Marshal(val)
-	if err != nil {
-		return err
-	}
-	_, err = d.conn.Exec(
-		`INSERT OR REPLACE INTO writes (thread_id, checkpoint_id, task_id, idx, channel, value) VALUES (?, ?, ?, ?, ?, ?)`,
-		threadID, checkpointID, taskID, idx, channel, string(b),
-	)
-	return err
-}
-
 func (d *DB) DeleteThreadCheckpoints(threadIDPrefix string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()

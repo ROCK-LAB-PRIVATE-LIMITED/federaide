@@ -109,10 +109,6 @@ func ResumeBackgroundTerminal(ctx context.Context, id string, opts TerminalResum
 	return s.resume(ctx, opts, true, logFn, onPrompt, report...)
 }
 
-func ControlBackgroundJob(ctx context.Context, id, action, input string, onPrompt TerminalPromptCallback) string {
-	return ControlBackgroundJobWithOptions(ctx, id, action, TerminalResumeOptions{Input: input, AppendNewline: true}, onPrompt)
-}
-
 func ControlBackgroundJobWithOptions(ctx context.Context, id, action string, opts TerminalResumeOptions, onPrompt TerminalPromptCallback, report ...func(string)) string {
 	s := ownedBackgroundTerminal(ctx, id)
 	if s == nil {

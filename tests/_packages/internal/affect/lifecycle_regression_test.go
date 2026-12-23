@@ -102,7 +102,7 @@ func TestRegressionInnerLife(t *testing.T) {
 		}
 		OnTurnAbort(p, a, private, "conversation", agents)
 		prior := LoadInnerState(p, a.Name, private, "conversation")
-		later := SimulateTimePassage(p, a, 24, private, "conversation")
+		later, _ := advanceTimeUnlocked(p, a, prior.LastUpdatedTS+24*3600, true, private, "conversation")
 		if later == nil || later.LastUpdatedTS < prior.LastUpdatedTS {
 			t.Fatal("time reversed")
 		}

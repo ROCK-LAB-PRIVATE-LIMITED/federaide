@@ -90,7 +90,8 @@ func TestTurnsGradientAndTimeEvolution(t *testing.T) {
 	if lbl == "" || lbl == "steady" {
 		t.Fatalf("expected active mood label, got %q", lbl)
 	}
-	st := SimulateTimePassage(paths, ag, 12.0, false, "sess_1")
+	prior := LoadInnerState(paths, ag.Name, false, "sess_1")
+	st, _ := advanceTimeUnlocked(paths, ag, prior.LastUpdatedTS+12*3600, true, false, "sess_1")
 	if st == nil || st.Drives["connection_hunger"] <= 0.10 {
 		t.Fatalf("expected offline time simulation to evolve drives: %+v", st)
 	}

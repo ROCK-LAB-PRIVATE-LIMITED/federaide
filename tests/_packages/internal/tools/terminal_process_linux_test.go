@@ -30,7 +30,7 @@ func TestBackgroundStopKillsChildAndSuppressesExitEvent(t *testing.T) {
 	var pid int
 	childID := regexp.MustCompile(`child=(\d+)`)
 	for end := time.Now().Add(3 * time.Second); pid == 0 && time.Now().Before(end); {
-		out := ControlBackgroundJob(ctx, s.id, "logs", "", nil)
+		out := ControlBackgroundJobWithOptions(ctx, s.id, "logs", TerminalResumeOptions{}, nil)
 		if match := childID.FindStringSubmatch(out); len(match) > 0 {
 			pid, _ = strconv.Atoi(match[1])
 		} else {

@@ -582,10 +582,6 @@ func (s *terminalSession) runUntilPausedOrExit(ctx context.Context, logFn func(s
 	}
 }
 
-func RunTerminalCommand(ctx context.Context, workspaceDir, teamDir, command string, logFn func(string)) string {
-	return RunTerminalCommandWithTimeout(ctx, workspaceDir, teamDir, command, DefaultTerminalTimeoutSeconds*time.Second, logFn)
-}
-
 func RunTerminalCommandWithTimeout(ctx context.Context, workspaceDir, teamDir, command string, timeout time.Duration, logFn func(string), report ...func(string)) string {
 	if timeout <= 0 {
 		timeout = DefaultTerminalTimeoutSeconds * time.Second
@@ -608,25 +604,6 @@ type TerminalResumeOptions struct {
 	Input, Prompt                                                  string
 	AppendNewline, SendEOF, WaitOnly, AskUser, IsSecret, Terminate bool
 	Timeout                                                        time.Duration
-}
-
-func ResumeTerminalCommand(
-	ctx context.Context,
-	sessionID string,
-	input string,
-	appendNewline, sendEOF, waitOnly, askUser bool,
-	userPrompt string,
-	isSecret, terminate bool,
-	timeout time.Duration,
-	logFn func(string),
-	onPrompt TerminalPromptCallback,
-	report ...func(string),
-) string {
-	return ResumeForegroundTerminal(ctx, sessionID, TerminalResumeOptions{
-		Input: input, AppendNewline: appendNewline || askUser, SendEOF: sendEOF,
-		WaitOnly: waitOnly, AskUser: askUser, Prompt: userPrompt, IsSecret: isSecret,
-		Terminate: terminate, Timeout: timeout,
-	}, logFn, onPrompt, report...)
 }
 
 func ResumeForegroundTerminal(ctx context.Context, id string, opts TerminalResumeOptions, logFn func(string), onPrompt TerminalPromptCallback, report ...func(string)) string {

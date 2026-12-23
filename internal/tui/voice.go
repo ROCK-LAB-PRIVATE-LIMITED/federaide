@@ -700,10 +700,6 @@ func (m *Model) saveVoiceSettings(gs config.GlobalSettings) tea.Cmd {
 	return tea.Batch(m.showToast(toastSuccess, uiText("voice_settings_saved")), m.maybeWakeword())
 }
 
-func verifyAndSaveVoiceKey(ctx context.Context, gs config.GlobalSettings, keys *config.Keystore, key string) (string, error) {
-	return verifyAndSaveVoiceKeyAs(ctx, gs, keys, key, "")
-}
-
 func verifyAndSaveVoiceKeyAs(ctx context.Context, gs config.GlobalSettings, keys *config.Keystore, key, keyName string) (string, error) {
 	address, err := voxfederaide.ServerAddress(voiceServer(gs))
 	if err != nil {

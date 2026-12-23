@@ -45,10 +45,6 @@ type Result struct {
 	SpectrumError                          error
 }
 
-func Prepare(ctx context.Context, source, cache string, count int, transcribe Transcriber) (Result, error) {
-	return PrepareWithProgress(ctx, source, cache, count, transcribe, nil)
-}
-
 func IsFile(path string) bool {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".mp4", ".m4v", ".mov", ".webm", ".mkv", ".avi", ".ts", ".mpegts":

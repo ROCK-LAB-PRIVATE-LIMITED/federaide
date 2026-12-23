@@ -1210,10 +1210,6 @@ func (r *Runner) putCheckpoint(threadID string, step int, messages []llm.Message
 	})
 }
 
-func (r *Runner) Run(ctx context.Context, agent config.AgentConfig, mode OperatingMode, overrideThreadID string, incomingPrompt string) (RunResult, error) {
-	return r.RunWithToolInput(ctx, agent, mode, overrideThreadID, incomingPrompt, nil)
-}
-
 // RunWithToolInput notifies the caller at the boundaries of each tool. On
 // completion the caller can return user remarks addressed to this agent.
 func (r *Runner) RunWithToolInput(ctx context.Context, agent config.AgentConfig, mode OperatingMode, overrideThreadID, incomingPrompt string, toolInput func(bool) []string) (RunResult, error) {

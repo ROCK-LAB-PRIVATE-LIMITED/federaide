@@ -93,7 +93,9 @@ func TestRegressionProviderBoundaries(t *testing.T) {
 	}
 	o.Sessions.InitAgentSession(a, []config.AgentConfig{a})
 	o.Sessions.BroadcastMessage("User", "hello", false, nil, nil, nil)
-	run := func(id string) (react.RunResult, error) { return o.Runner.Run(ctx, a, react.ModeFullAuto, id, "hello") }
+	run := func(id string) (react.RunResult, error) {
+		return o.Runner.RunWithToolInput(ctx, a, react.ModeFullAuto, id, "hello", nil)
+	}
 	if _, e := run("isolated"); e == nil || !strings.Contains(e.Error(), "backup API key") || f.backup != 0 {
 		t.Fatal("cross-provider credential reuse", e, f.primary, f.backup)
 	}

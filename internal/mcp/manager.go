@@ -461,14 +461,6 @@ func (m *Manager) ServerNames() []string {
 	return slices.Clone(m.servers)
 }
 
-func (m *Manager) CallTool(ctx context.Context, name string, args map[string]any) string {
-	bt, ok := m.GetTool(name)
-	if !ok {
-		return fmt.Sprintf("MCP Tool Execution Failed: unknown MCP tool '%s'", name)
-	}
-	return bt.Call(ctx, args)
-}
-
 func (bt BoundTool) Call(ctx context.Context, args map[string]any) string {
 	if bt.Session == nil {
 		return fmt.Sprintf("MCP Tool Execution Failed: tool '%s' has no session", bt.Name)

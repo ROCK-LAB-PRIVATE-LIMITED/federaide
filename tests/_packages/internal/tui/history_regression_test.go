@@ -27,8 +27,8 @@ func TestRegressionReplay(t *testing.T) {
 		{Role: "human", Content: `<AGENT_INTERCOM_TOOL_RESPONSE agent="Ada" tool="read">external</AGENT_INTERCOM_TOOL_RESPONSE>`},
 		{Role: "human", Content: `<AGENT_INTERCOM_TOOL_RESPONSE agent="Bob" tool="read">separate</AGENT_INTERCOM_TOOL_RESPONSE>`}}
 	o.Sessions.SetHistory("Rita", history)
-	for _, scroll := range []bool{true, false} {
-		m.replayChat(scroll)
+	for range 2 {
+		m.replayChat()
 		var tools, users, replies []string
 		for _, item := range m.items {
 			switch v := item.(type) {

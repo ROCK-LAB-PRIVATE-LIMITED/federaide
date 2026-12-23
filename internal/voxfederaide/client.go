@@ -297,10 +297,6 @@ func (c *Client) Capabilities(ctx context.Context) (Capability, error) {
 	return caps, err
 }
 
-func (c *Client) Speak(ctx context.Context, speech Speech) error {
-	return c.SpeakWithProgress(ctx, speech, nil)
-}
-
 // SpeakWithProgress calls onAudio when the WAV's first sample bytes are ready.
 func (c *Client) SpeakWithProgress(ctx context.Context, speech Speech, onAudio func()) error {
 	speech.Stream = true

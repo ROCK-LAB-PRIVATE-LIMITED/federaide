@@ -49,11 +49,6 @@ type CLIOptions struct {
 	PrintMCPWarn bool
 }
 
-func ParseCLIArgs(args []string) (workspace string, resumeOffset int, initialPrompt string, showHelp bool, parseErr string) {
-	workspace, resumeOffset, initialPrompt, showHelp, _, _, _, parseErr = parseCLIArgsFull(args)
-	return
-}
-
 // Translate both the installer shortcut and subcommand before parsing flags.
 // Keep the path in one argument, including spaces, and resolve it before chdir.
 func ideLaunchArgs(program string, args []string) []string {

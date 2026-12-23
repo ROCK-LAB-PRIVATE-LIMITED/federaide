@@ -160,7 +160,7 @@ func TestPrivateSubagentToolLoop(t *testing.T) {
 		data, err := json.Marshal(map[string]any{"choices": []any{map[string]any{"message": reply}}})
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(data)))}, err
 	})
-	result, err := o.Runner.Run(t.Context(), agent, react.ModeFullAuto, "parent", "parent-only request")
+	result, err := o.Runner.RunWithToolInput(t.Context(), agent, react.ModeFullAuto, "parent", "parent-only request", nil)
 	if err != nil || n != 4 || len(result.ToolCalls) != 1 || result.FullAIResponse != "Done" {
 		t.Fatalf("requests=%d result=%+v error=%v", n, result, err)
 	}

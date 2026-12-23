@@ -1003,10 +1003,6 @@ func (o *Orchestrator) TranslateBackstory(ctx context.Context, cfg config.AgentC
 	return translated, nil
 }
 
-func (o *Orchestrator) TranslateTeamBackstories(ctx context.Context, host config.AgentConfig) {
-	o.translateTeamBackstories(ctx, host, o.Hooks)
-}
-
 func (o *Orchestrator) translateTeamBackstories(ctx context.Context, host config.AgentConfig, hooks react.Hooks) {
 	o.backstoryLock.Lock()
 	defer o.backstoryLock.Unlock()

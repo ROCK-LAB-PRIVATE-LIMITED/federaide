@@ -357,7 +357,7 @@ func TestThemeDialogAndCompletionsHaveContinuousFill(t *testing.T) {
 	profile := lipgloss.ColorProfile()
 	lipgloss.SetColorProfile(termenv.TrueColor)
 	t.Cleanup(func() { lipgloss.SetColorProfile(profile) })
-	m, _, _ := newChatTestModel(t)
+	m, orch, hooks := newChatTestModel(t)
 	m.Update(tea.WindowSizeMsg{Width: 44, Height: 24})
 	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/")})
 	frame := m.View()
@@ -374,10 +374,20 @@ func TestThemeDialogAndCompletionsHaveContinuousFill(t *testing.T) {
 
 	tui.SetIPhoneMode(true)
 	t.Cleanup(func() { tui.SetIPhoneMode(false) })
-	compact := tui.RenderCompletionsPopup(tui.LoadTheme("kitt"), []tui.CompletionCandidate{
-		{Label: "/help", Desc: "Show all commands"}, {Label: "/theme", Desc: "Switch theme"},
-	}, 0, 44)
-	checkPanelBackground(t, compact, "")
+	if err := orch.Keystore.SetAgentAPIKey(orch.ActiveAgent().Name, false, "test-key"); err != nil {
+		t.Fatal(err)
+	}
+	mobile := tui.NewModel(orch, hooks)
+	mobile.Update(tea.WindowSizeMsg{Width: 44, Height: 24})
+	mobile.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/")})
+	lines := strings.Split(mobile.View(), "\n")
+	for i, line := range lines {
+		if strings.TrimSpace(ansi.Strip(line)) == "> /help" && i+3 < len(lines) && strings.TrimSpace(ansi.Strip(lines[i+2])) == "/theme" {
+			checkPanelBackground(t, strings.Join(lines[i:i+4], "\n"), "")
+			return
+		}
+	}
+	t.Fatal("missing compact slash completions")
 }
 
 func TestSlashCompletionsKeepCommandVisibleWhileDescriptionScrolls(t *testing.T) {

@@ -869,16 +869,6 @@ func renderSlashCompletionsPopup(sty Styles, items []CompletionCandidate, select
 	return popup
 }
 
-func RenderCompletionsPopup(sty Styles, items []CompletionCandidate, selected int, maxWidth int) string {
-	clip := func(text string, width int) string {
-		return TruncateANSI(text, width, "…")
-	}
-	if len(items) > 0 && strings.HasPrefix(items[0].Label, "/") {
-		return renderSlashCompletionsPopup(sty, items, selected, maxWidth, 10, clip)
-	}
-	return renderCompletionsPopup(sty, items, selected, maxWidth, clip)
-}
-
 func renderCompletionsPopup(sty Styles, items []CompletionCandidate, selected int, maxWidth int, rollSelected func(string, int) string) string {
 	if len(items) == 0 {
 		return ""

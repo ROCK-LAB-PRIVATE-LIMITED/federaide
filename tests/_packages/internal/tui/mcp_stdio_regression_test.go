@@ -70,14 +70,18 @@ func TestRegressionMCPStdio(t *testing.T) {
 			t.Fatal(tc.cmd, p, m.toastText)
 		}
 	}
-	if got := mgr.CallTool(t.Context(), name, map[string]any{"text": "sample", "optional": nil}); got != `{"text":"sample"}` {
+	bound, ok := mgr.GetTool(name)
+	if !ok {
+		t.Fatal("missing bound tool", name)
+	}
+	if got := bound.Call(t.Context(), map[string]any{"text": "sample", "optional": nil}); got != `{"text":"sample"}` {
 		t.Fatal(got)
 	}
-	if got := mgr.CallTool(t.Context(), name, map[string]any{"text": "fail"}); !strings.Contains(got, "MCP Error") {
+	if got := bound.Call(t.Context(), map[string]any{"text": "fail"}); !strings.Contains(got, "MCP Error") {
 		t.Fatal(got)
 	}
 	for input, want := range map[string]string{"structured": `{"total":3}`, "media": "preview\n[ImageBase64: data:image/png;base64,YWJj]\ndescription\n[ImageBase64: data:image/jpeg;base64,ZGVm]\n[Attached Resource: example://binary]"} {
-		if got := mgr.CallTool(t.Context(), name, map[string]any{"text": input}); got != want {
+		if got := bound.Call(t.Context(), map[string]any{"text": input}); got != want {
 			t.Error(input, got)
 		}
 	}

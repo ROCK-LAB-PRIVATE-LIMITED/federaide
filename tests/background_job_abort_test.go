@@ -24,7 +24,7 @@ func TestBackgroundJobCtrlAStopsJobWhileIdle(t *testing.T) {
 		t.Fatal("expected no active agent turn")
 	}
 	m.Update(tea.KeyMsg{Type: tea.KeyCtrlA})
-	if got := tools.ControlBackgroundJob(ctx, id, "status", "", nil); !strings.Contains(got, "not found") {
+	if got := tools.ControlBackgroundJobWithOptions(ctx, id, "status", tools.TerminalResumeOptions{}, nil); !strings.Contains(got, "not found") {
 		t.Fatalf("Ctrl+A did not remove the job: %s", got)
 	}
 }

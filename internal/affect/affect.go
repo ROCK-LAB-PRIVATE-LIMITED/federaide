@@ -1455,38 +1455,6 @@ func advanceTimeUnlocked(paths *config.Paths, agent config.AgentConfig, nowTS fl
 	return &state, schema
 }
 
-func AdvanceTime(paths *config.Paths, agent config.AgentConfig, nowTS float64, persist bool, isNoMem bool, sessionID string) *InnerState {
-	if !IsAgentEmotionsEnabled(agent, isNoMem) {
-		return nil
-	}
-	lock := getAgentLock(agent.Name)
-	lock.Lock()
-	defer lock.Unlock()
-	st, _ := advanceTimeUnlocked(paths, agent, nowTS, persist, isNoMem, sessionID)
-	return st
-}
-
-func SimulateTimePassage(paths *config.Paths, agent config.AgentConfig, hours float64, isNoMem bool, sessionID string) *InnerState {
-	if !IsAgentEmotionsEnabled(agent, isNoMem) {
-		return nil
-	}
-	schema := LoadAgentAffectSchema(paths, agent.Name)
-	lock := getAgentLock(agent.Name)
-	lock.Lock()
-	defer lock.Unlock()
-	state := loadInnerStateUnlocked(paths, agent.Name, isNoMem, sessionID, schema)
-	evolveStateInPlace(paths, &state, math.Max(0.0, hours*3600.0), agent, schema, isNoMem)
-	now := nowFloat()
-	state.LastUpdatedTS = now
-	for _, rdata := range state.Relations {
-		if rdata != nil {
-			rdata.LastUpdatedTS = now
-		}
-	}
-	saveInnerStateUnlocked(paths, agent.Name, state, isNoMem, sessionID)
-	return &state
-}
-
 func expandLegacyAndFallbackDeltas(deltas map[string]float64, explicitTarget, hasKnownParticipantTarget bool) map[string]float64 {
 	out := map[string]float64{}
 	for k, v := range deltas {
