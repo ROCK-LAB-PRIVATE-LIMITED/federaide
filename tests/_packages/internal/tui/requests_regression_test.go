@@ -58,18 +58,18 @@ func TestRegressionQueuedPrompts(t *testing.T) {
 }
 func TestRegressionCLIOptions(t *testing.T) {
 	for _, args := range [][]string{{"--workspace", "folder", "-r", "3"}, {"--workspace=folder", "--resume=3"}, {"folder", "-r=3"}} {
-		w, n, p, h, _, _, _, err := parseCLIArgsFull(args)
+		w, n, p, h, _, _, err := parseCLIArgsFull(args)
 		if err != "" || w != "folder" || n != 3 || p != "" || h {
 			t.Fatal(args, w, n, p, h, err)
 		}
 	}
 	for _, args := range [][]string{{"-p"}, {"--prompt=hello", "--resume"}, {"-r", "-p", "hello"}} {
-		if _, _, _, _, _, _, _, err := parseCLIArgsFull(args); err == "" {
+		if _, _, _, _, _, _, err := parseCLIArgsFull(args); err == "" {
 			t.Fatal("invalid args accepted", args)
 		}
 	}
-	_, _, prompt, help, debug, path, _, err := parseCLIArgsFull([]string{"--debug", "--help", "--ide=source file", "--prompt=hello world"})
-	if err != "" || !help || !debug || path == nil || *path != "source file" || prompt != "hello world" {
+	_, _, prompt, help, path, _, err := parseCLIArgsFull([]string{"--help", "--ide=source file", "--prompt=hello world"})
+	if err != "" || !help || path == nil || *path != "source file" || prompt != "hello world" {
 		t.Fatal("options dropped", err)
 	}
 }

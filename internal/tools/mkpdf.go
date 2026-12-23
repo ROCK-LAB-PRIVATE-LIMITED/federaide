@@ -39,8 +39,6 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
-
-	"github.com/rock-lab/fedlite/internal/debuglog"
 )
 
 type makePDFJob struct {
@@ -2000,7 +1998,6 @@ func renderMarkdownToPDFCore(
 	if logFn != nil {
 		logFn("Rendering PDF: " + filepath.ToSlash(dispOut))
 	}
-	debuglog.Log("mkpdf.start out=%s style=%s lowMem=%v", dispOut, styleName, lowMem)
 
 	fonts := newFontResolver(ctx, workspaceDir, style.fontFaces, style.importURLs, lowMem)
 	fonts.unicodeFonts().noto.cjk = notoCJKHint(mdText)
@@ -2543,6 +2540,5 @@ func renderMarkdownToPDFCore(
 	if w.missingUnicode {
 		msg += "\nFont warning: Some characters had no available fallback font. Add a font with those glyphs to the workspace's fonts folder."
 	}
-	debuglog.Log("mkpdf.done out=%s pages=%d bytes=%d imgs=%d fonts=%d", dispOut, w.pageCount, sizeBytes, imgCount, len(fonts.embedList))
 	return msg, nil
 }

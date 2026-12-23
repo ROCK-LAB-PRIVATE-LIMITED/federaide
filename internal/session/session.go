@@ -39,10 +39,10 @@ import (
 
 	"github.com/rock-lab/fedlite/internal/affect"
 	"github.com/rock-lab/fedlite/internal/config"
-	"github.com/rock-lab/fedlite/internal/debuglog"
 	"github.com/rock-lab/fedlite/internal/memory"
 	"github.com/rock-lab/fedlite/internal/mesh"
 	"github.com/rock-lab/fedlite/internal/store"
+	"github.com/rock-lab/fedlite/internal/worker"
 )
 
 const AttachmentInstructions = "Inspect images and rendered PDF pages already attached to the conversation directly. For a workspace image or PDF you still need to inspect, use the built-in read tool first. Use its 1-based start_page and end_page to request additional PDF pages or GIF frames. For routine inspection, use these built-in capabilities before writing shell or Python readers. If an attachment failed or the current model cannot see it, explain the limitation and ask for a usable attachment or relevant text. Distinguish any content you actually saw from content that was unavailable."
@@ -201,9 +201,6 @@ func (am *AgentManager) loadAgentsLocked() {
 		err = am.keys.WriteToolPolicies(team, policies)
 	}
 	if err != nil {
-		if !errors.Is(err, config.ErrKeystoreLocked) {
-			debuglog.Log("could not load agent tool policies: %s", debuglog.CompactErr(err))
-		}
 		policies = nil
 	}
 	for _, p := range profiles {
@@ -218,10 +215,7 @@ func (am *AgentManager) loadAgentsLocked() {
 		}
 		clean, changed, scrubErr := config.StripAgentToolPolicy(p.raw)
 		if scrubErr == nil && changed {
-			scrubErr = config.AtomicWriteFile(filepath.Join(dir, p.name), clean, 0o644)
-		}
-		if scrubErr != nil {
-			debuglog.Log("could not strip the legacy agent tool policy: %s", debuglog.CompactErr(scrubErr))
+			_ = config.AtomicWriteFile(filepath.Join(dir, p.name), clean, 0o644)
 		}
 	}
 }
@@ -1230,9 +1224,8 @@ func (sm *SessionManager) BroadcastMessage(senderName, content string, isAI bool
 }
 
 func (sm *SessionManager) SyncAllSessions() {
-	defer debuglog.RecoverWorker("session.SyncAllSessions")
-	debuglog.Log("thread started: session.SyncAllSessions")
-	defer debuglog.Log("thread stopped: session.SyncAllSessions")
+	defer worker.Recover(nil)
+
 	for _, sDir := range []string{sm.paths.SessionsDir(), sm.paths.NoMemSessionsDir()} {
 		entries, err := os.ReadDir(sDir)
 		if err != nil {

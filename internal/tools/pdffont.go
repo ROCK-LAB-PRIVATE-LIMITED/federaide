@@ -38,7 +38,6 @@ import (
 	"unicode"
 
 	"github.com/rock-lab/fedlite/internal/config"
-	"github.com/rock-lab/fedlite/internal/debuglog"
 )
 
 type fontFaceSpec struct {
@@ -786,10 +785,8 @@ func fetchGoogleFontVariant(ctx context.Context, family string, bold, italic boo
 	if bestURL == "" {
 		return ""
 	}
-	debuglog.Log("mkpdf.fetchFont family=%s variant=%s url=%s", family, variantSuffix(bold, italic), bestURL)
 	p, err := downloadFontToCache(ctx, bestURL, cacheFile)
 	if err != nil {
-		debuglog.Log("mkpdf.fetchFont failed: %v", err)
 		return ""
 	}
 	return p
@@ -915,7 +912,6 @@ func (fr *fontResolver) resolve(customFamily string, bold, italic bool) *parsedT
 	}
 	parsed, err := parseTTF(raw, fam+"_"+variantSuffix(bold, italic))
 	if err != nil {
-		debuglog.Log("mkpdf.parseTTF failed path=%s err=%v", ttfPath, err)
 		fr.failed[key] = true
 		return nil
 	}

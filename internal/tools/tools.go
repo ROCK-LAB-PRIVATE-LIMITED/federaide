@@ -37,7 +37,6 @@ import (
 	"time"
 
 	"github.com/rock-lab/fedlite/internal/config"
-	"github.com/rock-lab/fedlite/internal/debuglog"
 	"github.com/rock-lab/fedlite/internal/i18n"
 	"github.com/rock-lab/fedlite/internal/publichttp"
 	"golang.org/x/net/html"
@@ -546,7 +545,6 @@ func performDDGSearch(ctx context.Context, query string, limit int) ([]WebResult
 		var out ddgOut
 		defer func() {
 			if r := recover(); r != nil {
-				debuglog.Log("[WORKER PANIC] thread=tools.ddgSearch err=%v", r)
 				out.err = errors.New("Web search temporarily unavailable")
 				ch <- out
 			}

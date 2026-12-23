@@ -35,7 +35,6 @@ import (
 	"github.com/charmbracelet/x/term"
 	"github.com/muesli/termenv"
 	"github.com/rock-lab/fedlite/internal/config"
-	"github.com/rock-lab/fedlite/internal/debuglog"
 	"github.com/rock-lab/fedlite/internal/gitauth"
 	"github.com/rock-lab/fedlite/internal/memory"
 	"github.com/rock-lab/fedlite/internal/orchestrator"
@@ -65,7 +64,7 @@ func ideLaunchArgs(program string, args []string) []string {
 	return append([]string{"--ide=" + path}, args...)
 }
 
-func parseCLIArgsFull(args []string) (workspace string, resumeOffset int, initialPrompt string, showHelp bool, debugMode bool, idePath *string, recordArgs []string, parseErr string) {
+func parseCLIArgsFull(args []string) (workspace string, resumeOffset int, initialPrompt string, showHelp bool, idePath *string, recordArgs []string, parseErr string) {
 	isDigits := func(s string) bool {
 		if s == "" {
 			return false
@@ -85,8 +84,6 @@ func parseCLIArgsFull(args []string) (workspace string, resumeOffset int, initia
 		switch {
 		case arg == "-h" || arg == "--help" || arg == "-help":
 			showHelp = true
-		case arg == "-debug" || arg == "--debug":
-			debugMode = true
 		case arg == "-rec" || arg == "-record" || arg == "--record":
 			if recordArgs == nil {
 				recordArgs = make([]string, 0, len(args)-1)
@@ -104,7 +101,7 @@ func parseCLIArgsFull(args []string) (workspace string, resumeOffset int, initia
 			idePath = &path
 		case arg == "-p" || arg == "--prompt":
 			if i+1 >= len(args) {
-				return "", 0, "", false, false, nil, nil, uiText("cli_prompt_requires_string")
+				return "", 0, "", false, nil, nil, uiText("cli_prompt_requires_string")
 			}
 			hasPrompt = true
 			initialPrompt = args[i+1]
@@ -146,12 +143,12 @@ func parseCLIArgsFull(args []string) (workspace string, resumeOffset int, initia
 		}
 	}
 	if hasPrompt && hasResume {
-		return "", 0, "", false, debugMode, nil, nil, uiText("cli_prompt_resume_conflict")
+		return "", 0, "", false, nil, nil, uiText("cli_prompt_resume_conflict")
 	}
 	if recordArgs != nil {
 		recordArgs = append(recordArgs, args[recordFrom:]...)
 	}
-	return workspace, resumeOffset, initialPrompt, showHelp, debugMode, idePath, recordArgs, ""
+	return workspace, resumeOffset, initialPrompt, showHelp, idePath, recordArgs, ""
 }
 
 func clearTerminal() {
@@ -268,7 +265,7 @@ func RunCLI(opts CLIOptions) {
 	}
 
 	setUILanguage(config.LoadGlobalSettings().UILanguage)
-	ws, resumeOffset, initialPrompt, showHelp, debugMode, idePath, recordArgs, parseErr := parseCLIArgsFull(ideLaunchArgs(os.Args[0], os.Args[1:]))
+	ws, resumeOffset, initialPrompt, showHelp, idePath, recordArgs, parseErr := parseCLIArgsFull(ideLaunchArgs(os.Args[0], os.Args[1:]))
 	if parseErr != "" {
 		fmt.Fprintf(os.Stderr, uiText("error_s"), parseErr)
 		os.Exit(1)
@@ -320,26 +317,12 @@ func RunCLI(opts CLIOptions) {
 	if interactiveOutput {
 		clearTerminal()
 	}
-	if debugMode {
-		if lp, dErr := debuglog.Init(""); dErr == nil {
-			fmt.Fprintf(os.Stderr, uiText("debug_arm_s_length_diagnostics_enabled_s"), lp)
-			defer debuglog.Close()
-		} else {
-			fmt.Fprintf(os.Stderr, uiText("debug_failed_to_initialize_debug_log_v"), dErr)
-		}
-		defer debuglog.Recover("main")
-		debuglog.SetPhase("boot")
-		debuglog.Log("starting binary=%s pid=%d", opts.BinaryName, os.Getpid())
-	}
 
-	debuglog.SetPhase("init_hooks")
 	hooks := NewHooks()
 	defer hooks.Close()
 
-	debuglog.SetPhase("init_orchestrator")
 	orch, err := orchestrator.New(ws, hooks)
 	if err != nil {
-		debuglog.Log("orchestrator.New failed: %s", debuglog.CompactErr(err))
 		fmt.Fprintf(os.Stderr, uiText("initialization_error_v"), err)
 		os.Exit(1)
 	}
@@ -352,11 +335,9 @@ func RunCLI(opts CLIOptions) {
 
 	_ = os.Chdir(orch.Paths.WorkspaceDir())
 
-	debuglog.SetPhase("init_mcp")
 	if !orch.Keystore.NeedsUnlock() {
 		mcpCtx, mcpCancel := context.WithTimeout(context.Background(), 15*time.Second)
 		if err := orch.InitMCP(mcpCtx, false); err != nil {
-			debuglog.Log("InitMCP failed")
 			if opts.PrintMCPWarn {
 				fmt.Fprintf(os.Stderr, uiText("warning_mcp_init_encountered_error_v"), err)
 			}
@@ -364,7 +345,6 @@ func RunCLI(opts CLIOptions) {
 		mcpCancel()
 	}
 
-	debuglog.SetPhase("init_tui")
 	model := NewModel(orch, hooks)
 	model.ApplyResumeFlag(resumeOffset)
 	model.ApplyPromptFlag(initialPrompt)
@@ -390,7 +370,6 @@ func RunCLI(opts CLIOptions) {
 	p := tea.NewProgram(&model, progOpts...)
 	hooks.SetProgram(p)
 
-	debuglog.SetPhase("tui_running")
 	// Keep the main screen's keyboard mode on its own stack so modal
 	// alternate screens and the shell retain their original modes.
 	if inline {
@@ -418,16 +397,13 @@ func RunCLI(opts CLIOptions) {
 		clearTerminal()
 	}
 	if err != nil {
-		debuglog.Log("p.Run failed: %s", debuglog.CompactErr(err))
 		fmt.Fprintf(os.Stderr, uiText("tui_error_v"), err)
 		os.Exit(1)
 	}
-	debuglog.SetPhase("shutdown")
 	if model.uninstall != nil && model.uninstall.confirmed {
 		hooks.Close()
 		_ = orch.Close()
 		orchClosed = true
-		debuglog.Close()
 		if err := model.uninstall.remove(); err != nil {
 			fmt.Fprintln(os.Stderr, fmt.Sprintf(uiText("uninstall_failed"), err))
 			os.Exit(1)

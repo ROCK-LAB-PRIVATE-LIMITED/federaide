@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rock-lab/fedlite/internal/debuglog"
 	"github.com/rock-lab/fedlite/internal/i18n"
 	"github.com/rock-lab/fedlite/internal/react"
 )
@@ -90,9 +89,7 @@ func (o *Orchestrator) checkSchedules(now time.Time) {
 		title := i18n.Tf("schedule_background_title", "Scheduled run · %s", job.Agent)
 		done := func() {
 			defer o.pendingSchedules.Delete(key)
-			if err := o.Keystore.CompleteOneTimeSchedule(team, occurrence); err != nil {
-				debuglog.Log("complete one-time schedule: %s", debuglog.CompactErr(err))
-			}
+			_ = o.Keystore.CompleteOneTimeSchedule(team, occurrence)
 		}
 		if !o.startBackgroundChat(team, title, job.Prompt, backgroundChatKey{jobID: job.ID}, &job, "", approve, done) {
 			done()

@@ -44,7 +44,7 @@ func main() {
 func exercise(root, binary string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, filepath.Join(root, binary), "--debug", root)
+	cmd := exec.CommandContext(ctx, filepath.Join(root, binary), root)
 	cmd.Dir = root
 	f, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: 32, Cols: 120})
 	if err != nil {

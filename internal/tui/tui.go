@@ -47,7 +47,6 @@ import (
 	"github.com/rock-lab/fedlite/internal/affect"
 	"github.com/rock-lab/fedlite/internal/compress"
 	"github.com/rock-lab/fedlite/internal/config"
-	"github.com/rock-lab/fedlite/internal/debuglog"
 	"github.com/rock-lab/fedlite/internal/llm"
 	"github.com/rock-lab/fedlite/internal/memory"
 	"github.com/rock-lab/fedlite/internal/mesh"
@@ -55,6 +54,7 @@ import (
 	"github.com/rock-lab/fedlite/internal/react"
 	"github.com/rock-lab/fedlite/internal/session"
 	"github.com/rock-lab/fedlite/internal/tools"
+	"github.com/rock-lab/fedlite/internal/worker"
 )
 
 var (
@@ -1855,7 +1855,6 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case oauthDoneMsg:
 		if msg.err != nil {
-			debuglog.Log("oauth failed: %s", debuglog.CompactErr(msg.err))
 			cmds = append(cmds, m.showToast(toastError, uiText("oauth_failed")+msg.err.Error()))
 		} else {
 			cmds = append(cmds, m.showToast(toastSuccess, uiText("oauth_authorized")))
@@ -1865,7 +1864,6 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case setupVerifiedMsg:
 		if msg.err != nil {
-			debuglog.Log("agent verify failed agent=%s err=%s", msg.agentName, debuglog.CompactErr(msg.err))
 			cmds = append(cmds, m.showToast(toastWarn, uiText("saved")+msg.agentName+uiText("verify_failed_tag")))
 		} else {
 			cmds = append(cmds, m.showToast(toastSuccess, msg.agentName+uiText("verified")))
@@ -3177,7 +3175,7 @@ func (m *Model) copyLastAIResponse() tea.Cmd {
 	_, _ = fmt.Fprintf(os.Stdout, "\x1b]52;c;%s\a", b64)
 
 	go func(s string) {
-		defer debuglog.RecoverWorker("tui.clipboardCopy")
+		defer worker.Recover(nil)
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		cmd := clipboardTextCommand(ctx)

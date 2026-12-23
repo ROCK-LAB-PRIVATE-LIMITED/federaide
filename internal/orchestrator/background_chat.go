@@ -9,10 +9,10 @@ import (
 	"github.com/rock-lab/fedlite/internal/affect"
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/contractor"
-	"github.com/rock-lab/fedlite/internal/debuglog"
 	"github.com/rock-lab/fedlite/internal/i18n"
 	"github.com/rock-lab/fedlite/internal/react"
 	"github.com/rock-lab/fedlite/internal/session"
+	"github.com/rock-lab/fedlite/internal/worker"
 )
 
 type backgroundChatObserver interface {
@@ -76,7 +76,7 @@ func (o *Orchestrator) startBackgroundChat(team, title, prompt string, key backg
 		if done != nil {
 			defer done()
 		}
-		defer debuglog.RecoverWorker("orchestrator.backgroundChat")
+		defer worker.Recover(nil)
 		o.runBackgroundChat(ctx, previous, observer, paths, agent.Name, job, dispatchPeer, title, prompt, approve)
 	}()
 	return true

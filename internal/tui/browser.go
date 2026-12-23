@@ -26,7 +26,7 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
-	"github.com/rock-lab/fedlite/internal/debuglog"
+	"github.com/rock-lab/fedlite/internal/worker"
 )
 
 var bareURLRe = regexp.MustCompile(`https?://[^\s<>"'` + "`" + `]+`)
@@ -113,7 +113,7 @@ func openBrowserURL(rawURL string) bool {
 		return false
 	}
 	go func(c *exec.Cmd) {
-		defer debuglog.RecoverWorker("tui.openBrowser")
+		defer worker.Recover(nil)
 		c.Stdin = nil
 		c.Stdout = nil
 		c.Stderr = nil

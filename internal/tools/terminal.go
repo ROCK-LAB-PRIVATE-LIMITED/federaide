@@ -34,8 +34,8 @@ import (
 
 	gopty "github.com/aymanbagabas/go-pty"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/rock-lab/fedlite/internal/debuglog"
 	"github.com/rock-lab/fedlite/internal/i18n"
+	"github.com/rock-lab/fedlite/internal/worker"
 )
 
 // TerminalPromptCallback handles a prompt explicitly deferred to the user by the agent via ask_user=true.
@@ -297,7 +297,7 @@ func (s *terminalSession) signalOutput() {
 
 func (s *terminalSession) readLoop() {
 	defer close(s.readerDone)
-	defer debuglog.RecoverWorker("pty.readLoop:" + s.id)
+	defer worker.Recover(nil)
 	defer func() {
 		s.mu.Lock()
 		s.capture.ingest(nil, true)
@@ -329,7 +329,7 @@ func (s *terminalSession) closePtyOnce() {
 func (s *terminalSession) waitLoop() {
 	defer close(s.procDone)
 	defer s.closePtyOnce()
-	defer debuglog.RecoverWorker("pty.waitLoop:" + s.id)
+	defer worker.Recover(nil)
 	err := s.cmd.Wait()
 	s.mu.Lock()
 	s.exited = true

@@ -36,7 +36,6 @@ import (
 	"github.com/rock-lab/fedlite/internal/compress"
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/contractor"
-	"github.com/rock-lab/fedlite/internal/debuglog"
 	"github.com/rock-lab/fedlite/internal/i18n"
 	"github.com/rock-lab/fedlite/internal/llm"
 	"github.com/rock-lab/fedlite/internal/mcp"
@@ -1757,7 +1756,6 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 
 		if turnErr != nil {
 			if ctx.Err() != nil {
-				debuglog.Log("react.Run aborted agent=%s thread=%s", agent.Name, threadID)
 				// Interrupted / aborted: heal any incomplete tool_calls and persist partial work.
 				r.healAndSaveAborted(agent, fullAIResponse.String(), collectedCalls, &collectedOutputs, allAgents)
 				return RunResult{
@@ -1771,7 +1769,6 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 			if errors.Is(turnErr, llm.ErrEmptyResponse) {
 				providerFailures = 0
 				emptyReplies++
-				debuglog.Log("react.Run empty response guardrail agent=%s attempt=%d/%d", agent.Name, emptyReplies, maxEmptyReplies)
 				if emptyReplies >= maxEmptyReplies {
 					return RunResult{}, errors.New(i18n.Tf("error_empty_reply_limit", "The provider returned no final reply after %d attempts.", maxEmptyReplies))
 				}
@@ -1790,7 +1787,6 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 			errLower := strings.ToLower(turnErr.Error())
 			if failure, retryDelay := chatProviderRetry(turnErr, provider.StreamingEnabled()); failure != "" {
 				providerFailures++
-				debuglog.Log("react.Run provider failure agent=%s attempt=%d/%d err=%s", agent.Name, providerFailures, providerAttempts, debuglog.CompactErr(turnErr))
 				if providerFailures == providerAttempts {
 					label, nextLabel := "primary", "backup"
 					if provider.UseBackup {
@@ -1863,14 +1859,12 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 				}
 			}
 			if isSchemaErr && !strings.Contains(threadID, "_rst_") {
-				debuglog.Log("react.Run triggering _rst_ recovery agent=%s thread=%s err=%s", agent.Name, threadID, debuglog.CompactErr(turnErr))
 				if r.hooks != nil {
 					r.hooks.OnLog(agent.Name, i18n.T("log_state_recovery", "State Corruption or API Error Detected. Performing Automated Recovery..."))
 				}
 				newThread := fmt.Sprintf("%s_rst_%d", threadID, time.Now().Unix())
 				return r.run(ctx, provider, mode, newThread, incomingPrompt, firstProviderFailure, toolInput)
 			}
-			debuglog.Log("react.Run failed agent=%s thread=%s err=%s", agent.Name, threadID, debuglog.CompactErr(turnErr))
 			_ = r.sm.WhileCurrent(func() error { return r.db.DeleteThreadCheckpoints(threadID) })
 			return RunResult{}, turnErr
 		}

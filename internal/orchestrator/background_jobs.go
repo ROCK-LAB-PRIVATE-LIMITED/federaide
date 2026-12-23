@@ -4,11 +4,11 @@ import (
 	"context"
 
 	"github.com/rock-lab/fedlite/internal/contractor"
-	"github.com/rock-lab/fedlite/internal/debuglog"
 	"github.com/rock-lab/fedlite/internal/i18n"
 	"github.com/rock-lab/fedlite/internal/react"
 	"github.com/rock-lab/fedlite/internal/session"
 	"github.com/rock-lab/fedlite/internal/tools"
+	"github.com/rock-lab/fedlite/internal/worker"
 )
 
 type jobFollowUp struct {
@@ -46,7 +46,7 @@ func (o *Orchestrator) enqueueToolFollowUp(chat *session.SessionManager, agent s
 }
 
 func (o *Orchestrator) dispatchJobFollowUps() {
-	defer debuglog.RecoverWorker("orchestrator.jobFollowUp")
+	defer worker.Recover(nil)
 	o.chatLock.Lock()
 	defer o.chatLock.Unlock()
 	o.turnLock.Lock()

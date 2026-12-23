@@ -1125,11 +1125,11 @@ Ctrl+P पीछे  Enter सहेजें"
 ","IDE পাথ নির্ধারণ করা যায়নি: %v
 ","IDE पथ हल नहीं हो सका: %v
 "
-"usage_s_workspace_path_workspace_dir_ide","Usage: %s [workspace_path] [--workspace dir] [--ide [file-or-directory]] [-debug] [-rec] [-p ""prompt"" | -r [n] | --resume [n]]
+"usage_s_workspace_path_workspace_dir_ide","Usage: %s [workspace_path] [--workspace dir] [--ide [file-or-directory]] [-rec] [-p ""prompt"" | -r [n] | --resume [n]]
        %[1]s ide [file-or-directory]
-","ব্যবহার: %s [workspace_path] [--workspace dir] [--ide [file-or-directory]] [-debug] [-rec] [-p ""prompt"" | -r [n] | --resume [n]]
+","ব্যবহার: %s [workspace_path] [--workspace dir] [--ide [file-or-directory]] [-rec] [-p ""prompt"" | -r [n] | --resume [n]]
        %[1]s ide [file-or-directory]
-","प्रयोग: %s [workspace_path] [--workspace dir] [--ide [file-or-directory]] [-debug] [-rec] [-p ""prompt"" | -r [n] | --resume [n]]
+","प्रयोग: %s [workspace_path] [--workspace dir] [--ide [file-or-directory]] [-rec] [-p ""prompt"" | -r [n] | --resume [n]]
        %[1]s ide [file-or-directory]
 "
 "cli_recording_error","Could not record the terminal session: %v
@@ -1334,14 +1334,6 @@ Or type 'reset:<new_password>' to initialize a fresh encrypted keystore.","স�
 অথবা নতুন এনক্রিপ্টেড কিস্টোর শুরু করতে 'reset:<new_password>' লিখুন।","सहेजे गए क्रेडेंशियल अनलॉक करने के लिए अपना मास्टर पासवर्ड दर्ज करें।
 या नया एन्क्रिप्टेड कीस्टोर शुरू करने के लिए 'reset:<new_password>' लिखें।"
 "disable_all_tools_a_off","Disable all tools [A]: off","সব টুল নিষ্ক্রিয় [A]: বন্ধ","सभी टूल अक्षम [A]: बंद"
-"debug_arm_s_length_diagnostics_enabled_s","[debug] arm's-length diagnostics enabled -> %s
-","[debug] আর্মস-লেংথ ডায়াগনস্টিকস চালু -> %s
-","[debug] आर्म्स-लेंथ डायग्नोस्टिक्स सक्षम -> %s
-"
-"debug_failed_to_initialize_debug_log_v","[debug] failed to initialize debug log: %v
-","[debug] ডিবাগ লগ শুরু করতে ব্যর্থ: %v
-","[debug] डीबग लॉग प्रारंभ करने में विफल: %v
-"
 "loaded_mcp_tools","Loaded MCP Tools:","লোড হওয়া MCP টুল:","लोड किए गए MCP टूल:"
 "active_team_changed_run_the_command_again","Active team changed. Run the command again.","সক্রিয় দল বদলেছে। কমান্ডটি আবার চালান।","सक्रिय टीम बदल गई है। कमांड फिर से चलाएँ।"
 "conflict_detected_resolve_via_team_auto_merge","CONFLICT detected! Resolve via: /team auto_merge | /team force_push | /team reset_remote","সংঘাত ধরা পড়েছে! সমাধান করুন: /team auto_merge | /team force_push | /team reset_remote","टकराव मिला! समाधान करें: /team auto_merge | /team force_push | /team reset_remote"

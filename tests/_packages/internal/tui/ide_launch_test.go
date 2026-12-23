@@ -19,7 +19,7 @@ func TestIDELaunchPaths(t *testing.T) {
 	}
 	launch := func(bin string, args ...string) *ideScreen {
 		t.Helper()
-		ws, _, _, _, _, path, _, problem := parseCLIArgsFull(ideLaunchArgs(bin, args))
+		ws, _, _, _, path, _, problem := parseCLIArgsFull(ideLaunchArgs(bin, args))
 		if problem != "" || ws != "" || path == nil {
 			t.Fatalf("invalid launch %q %q", ws, problem)
 		}

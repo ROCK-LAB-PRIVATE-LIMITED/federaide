@@ -37,7 +37,6 @@ import (
 	"github.com/rock-lab/fedlite/internal/compress"
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/contractor"
-	"github.com/rock-lab/fedlite/internal/debuglog"
 	"github.com/rock-lab/fedlite/internal/gitrepo"
 	"github.com/rock-lab/fedlite/internal/i18n"
 	"github.com/rock-lab/fedlite/internal/llm"
@@ -50,6 +49,7 @@ import (
 	"github.com/rock-lab/fedlite/internal/teamgit"
 	"github.com/rock-lab/fedlite/internal/tools"
 	"github.com/rock-lab/fedlite/internal/video"
+	"github.com/rock-lab/fedlite/internal/worker"
 )
 
 type Orchestrator struct {
@@ -98,9 +98,7 @@ type Orchestrator struct {
 
 func New(workspaceDir string, hooks react.Hooks) (*Orchestrator, error) {
 	paths := config.NewPaths(workspaceDir)
-	if err := config.PurgeLegacySkillRepositories(); err != nil {
-		debuglog.Log("could not purge legacy skill repositories: %s", debuglog.CompactErr(err))
-	}
+	_ = config.PurgeLegacySkillRepositories()
 	gs := config.LoadGlobalSettings()
 	ks := config.NewKeystore(paths, gs.UseOSKeychain)
 	oauth := llm.NewOAuthTokenStore(ks)
@@ -147,7 +145,7 @@ func New(workspaceDir string, hooks react.Hooks) (*Orchestrator, error) {
 	o.startTeamGit()
 	o.initTeamGit()
 	go func() {
-		defer debuglog.RecoverWorker("orchestrator.autoPublish")
+		defer worker.Recover(nil)
 		_ = mesh.AutoPublishManifest(paths, ks, "", func(alert string) {
 			o.log("SECURITY", alert)
 		})
@@ -572,7 +570,7 @@ func (o *Orchestrator) submitPrompt(prompt string, files *tools.TextSelection, o
 		}
 		o.turnLock.Unlock()
 		go func(rawPrompt string) {
-			defer debuglog.RecoverWorker("orchestrator.expandAndDispatch", func() {
+			defer worker.Recover(func() {
 				o.turnLock.Lock()
 				current := batchID == o.currentBatchID && ctx.Err() == nil
 				if current {
@@ -691,7 +689,7 @@ func logTurnFailure(hooks react.Hooks, agent string, reason any) {
 
 func (o *Orchestrator) runAgentTask(ctx context.Context, sm *session.SessionManager, hooks react.Hooks, agent config.AgentConfig, prompt string, batchID int64, followUp turnPrompt) {
 	defer func() { go o.dispatchJobFollowUps() }()
-	defer debuglog.RecoverWorker("agentTask:"+agent.Name, func() {
+	defer worker.Recover(func() {
 		if ctx.Err() == nil {
 			logTurnFailure(hooks, agent.Name, i18n.T("error_turn_worker_stopped", "The turn stopped unexpectedly."))
 		}
@@ -708,7 +706,6 @@ func (o *Orchestrator) runAgentTask(ctx context.Context, sm *session.SessionMana
 	additions := input.beforeTurn
 	input.beforeTurn = nil
 	o.turnLock.Unlock()
-	debuglog.Log("agentTask started agent=%s batch=%d mode=%s", agent.Name, batchID, mode)
 
 	var newParCandidates []config.AgentConfig
 	var newSeqCandidates []config.AgentConfig
@@ -857,18 +854,15 @@ func (o *Orchestrator) runAgentTask(ctx context.Context, sm *session.SessionMana
 			return
 		}
 		if ctx.Err() != nil || res.Aborted {
-			debuglog.Log("agentTask aborted agent=%s batch=%d", agent.Name, batchID)
 			logTo(hooks, agent.Name, i18n.T("log_aborted_by_user", "Operation Aborted by User. Partial tool results saved."))
 			return
 		}
-		debuglog.Log("agentTask failed agent=%s batch=%d err=%s", agent.Name, batchID, debuglog.CompactErr(err))
 		logTurnFailure(hooks, agent.Name, err)
 		return
 	}
 	if ctx.Err() != nil || !sm.IsCurrent() {
 		return
 	}
-	debuglog.Log("agentTask finished agent=%s batch=%d", agent.Name, batchID)
 
 	if strings.TrimSpace(res.FullAIResponse) != "" || len(res.ToolOutputs) > 0 || len(res.ToolCalls) > 0 {
 		aiResp := strings.TrimSpace(res.FullAIResponse)
@@ -883,13 +877,13 @@ func (o *Orchestrator) runAgentTask(ctx context.Context, sm *session.SessionMana
 		hasFollowUp := len(input.followUps) > 0
 		if !hasFollowUp && batchID == o.currentBatchID && ctx.Err() == nil {
 			teamDir := o.Paths.TeamDir()
-			o.runTeamGitLocked("teamgit.autoCommit", func(gitCtx context.Context) {
+			o.runTeamGitLocked(func(gitCtx context.Context) {
 				teamgit.AutoCommitState(gitCtx, o.Paths, o.Keystore, o.DB, teamDir, agent.Name+": Completed response turn", func(alert string) {
 					logTo(hooks, "SECURITY", alert)
 				})
 			})
 			if gitrepo.ManagedWorkspaceContains(o.Paths, o.Paths.WorkspaceDir()) {
-				o.runTeamGitLocked("workspacegit.autoCommit", func(gitCtx context.Context) {
+				o.runTeamGitLocked(func(gitCtx context.Context) {
 					if err := gitrepo.WorkspaceOperation(gitCtx, o.Paths, o.Keystore, teamDir, "checkpoint", agent.Name+": Completed response turn", nil); err != nil && gitCtx.Err() == nil {
 						logTo(hooks, i18n.T("workspace_git_title", "Workspace repository"), o.RedactChatText(err.Error()))
 					}
@@ -1104,7 +1098,7 @@ func (o *Orchestrator) ForceUpdateAllBackstories(ctx context.Context) {
 }
 
 func (o *Orchestrator) triggerBackgroundNaming(ctx context.Context, sm *session.SessionManager, hooks react.Hooks, agent config.AgentConfig, userPrompt, agentResponse string) {
-	defer debuglog.RecoverWorker("orchestrator.backgroundNaming")
+	defer worker.Recover(nil)
 	if !sm.IsCurrent() || ctx.Err() != nil {
 		return
 	}
@@ -1372,9 +1366,8 @@ func (o *Orchestrator) alertFn() func(string) {
 }
 
 func (o *Orchestrator) meshPollLoop(stop <-chan struct{}) {
-	defer debuglog.RecoverWorker("orchestrator.meshPollLoop")
-	debuglog.Log("thread started: orchestrator.meshPollLoop")
-	defer debuglog.Log("thread stopped: orchestrator.meshPollLoop")
+	defer worker.Recover(nil)
+
 	for {
 		interval := config.LoadGlobalSettings().MeshPollInterval
 		if interval < 10.0 {
@@ -1401,7 +1394,6 @@ func (o *Orchestrator) CheckMeshInbox() {
 	inbox := o.Paths.Snapshot()
 	disp, err := mesh.PollInbox(inbox, o.Keystore, "", o.alertFn())
 	if err != nil {
-		debuglog.Log("mesh.PollInbox failed: %s", debuglog.CompactErr(err))
 		o.log(i18n.T("mesh", "Mesh"), i18n.Tf("log_relay_verify_failed", "Relay verification failed: %v", err))
 		return
 	}
@@ -1509,7 +1501,7 @@ func (o *Orchestrator) switchTeam(teamDir, displayName string, create bool) erro
 	o.selectDefaultAgent()
 
 	go func() {
-		defer debuglog.RecoverWorker("orchestrator.switchTeamInit")
+		defer worker.Recover(nil)
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
 		_ = o.InitMCP(ctx, true)

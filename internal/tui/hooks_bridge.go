@@ -25,7 +25,6 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/rock-lab/fedlite/internal/debuglog"
 	"github.com/rock-lab/fedlite/internal/memory"
 	"github.com/rock-lab/fedlite/internal/react"
 	"github.com/rock-lab/fedlite/internal/session"
@@ -195,9 +194,6 @@ func (h *Hooks) Pending() int {
 }
 
 func (h *Hooks) dispatchLoop() {
-	defer debuglog.Recover("hooks.dispatchLoop")
-	debuglog.Log("thread started: hooks.dispatchLoop")
-	defer debuglog.Log("thread stopped: hooks.dispatchLoop")
 	for {
 		h.mu.Lock()
 		for len(h.queue) == 0 && !h.closed {

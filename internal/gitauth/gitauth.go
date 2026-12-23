@@ -43,7 +43,7 @@ import (
 	"github.com/rock-lab/fedlite/internal/i18n"
 	"golang.org/x/crypto/chacha20poly1305"
 
-	"github.com/rock-lab/fedlite/internal/debuglog"
+	"github.com/rock-lab/fedlite/internal/worker"
 )
 
 // ValidateRemoteURL accepts an HTTPS repository URL with credentials supplied separately.
@@ -297,7 +297,7 @@ func withAskpass(ctx context.Context, pat []byte, target string, onCompromised f
 
 	go func() {
 		defer close(brokerDone)
-		defer debuglog.RecoverWorker("gitauth.broker")
+		defer worker.Recover(nil)
 		for {
 			if tcpLn, ok := ln.(*net.TCPListener); ok {
 				_ = tcpLn.SetDeadline(time.Now().Add(250 * time.Millisecond))

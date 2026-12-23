@@ -10,7 +10,6 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/rock-lab/fedlite/internal/debuglog"
 	"github.com/rock-lab/fedlite/internal/memory"
 )
 
@@ -89,7 +88,6 @@ func (m *Model) finishReindex(msg reindexDoneMsg) tea.Cmd {
 		level = toastWarn
 		notice = fmt.Sprintf(uiText("re_index_canceled_at_d_d_run"), done, res.Total)
 	default:
-		debuglog.Log("reindex failed done=%d total=%d err=%s", done, res.Total, debuglog.CompactErr(msg.err))
 		tool.Status = ToolStatusError
 		tool.Summary = fmt.Sprintf(uiText("stopped_at_d_d_error_v"), done, res.Total, msg.err)
 		level = toastError

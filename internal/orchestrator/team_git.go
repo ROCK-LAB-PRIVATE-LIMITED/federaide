@@ -3,8 +3,8 @@ package orchestrator
 import (
 	"context"
 
-	"github.com/rock-lab/fedlite/internal/debuglog"
 	"github.com/rock-lab/fedlite/internal/teamgit"
+	"github.com/rock-lab/fedlite/internal/worker"
 )
 
 // The team Git context and worker registration share turnLock. Team changes
@@ -24,7 +24,7 @@ func (o *Orchestrator) stopTeamGit() {
 	o.teamGitWorkers.Wait()
 }
 
-func (o *Orchestrator) runTeamGitLocked(worker string, run func(context.Context)) {
+func (o *Orchestrator) runTeamGitLocked(run func(context.Context)) {
 	ctx := o.teamGitContext
 	if ctx == nil || ctx.Err() != nil {
 		return
@@ -32,7 +32,7 @@ func (o *Orchestrator) runTeamGitLocked(worker string, run func(context.Context)
 	o.teamGitWorkers.Add(1)
 	go func() {
 		defer o.teamGitWorkers.Done()
-		defer debuglog.RecoverWorker(worker)
+		defer worker.Recover(nil)
 		run(ctx)
 	}()
 }
@@ -44,7 +44,7 @@ func (o *Orchestrator) initTeamGit() {
 	}
 	o.turnLock.Lock()
 	defer o.turnLock.Unlock()
-	o.runTeamGitLocked("teamgit.initPull", func(ctx context.Context) {
+	o.runTeamGitLocked(func(ctx context.Context) {
 		_, _ = teamgit.SyncTeamRemoteContext(ctx, o.Paths, o.Keystore, o.DB, "pull", teamDir, o.alertFn())
 	})
 }

@@ -279,8 +279,12 @@ func TestIDEMousePlacesCaretAndSelectsText(t *testing.T) {
 	typeText("X")
 	press(tea.KeyCtrlS)
 	expectFile(path, "ab\t界!cd\n"+long[:30]+"X line")
+	// The file can be visible before the editor processes the save completion.
+	capture.waitFor(t, "Saved selection.txt")
 	press(tea.KeyCtrlA)
 	typeText("replacement")
+	// Render the edit so the next identical save message is redrawn.
+	capture.waitFor(t, "replacement")
 	beforeSave := len(capture.contents())
 	press(tea.KeyCtrlS)
 	expectFile(path, "replacement")

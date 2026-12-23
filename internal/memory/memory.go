@@ -43,10 +43,10 @@ import (
 	"github.com/rock-lab/fedlite/internal/activeskill"
 	"github.com/rock-lab/fedlite/internal/affect"
 	"github.com/rock-lab/fedlite/internal/config"
-	"github.com/rock-lab/fedlite/internal/debuglog"
 	"github.com/rock-lab/fedlite/internal/i18n"
 	"github.com/rock-lab/fedlite/internal/llm"
 	"github.com/rock-lab/fedlite/internal/sqlitedriver"
+	"github.com/rock-lab/fedlite/internal/worker"
 )
 
 func init() {
@@ -711,7 +711,7 @@ func cosineSimilarity(a, b []float64) float64 {
 }
 
 func (e *Engine) IndexMessage(agentName, sessionID string, messageIdx int, text, modelName string, affectSnapshot *affect.AffectSnapshot) {
-	defer debuglog.RecoverWorker("memory.IndexMessage")
+	defer worker.Recover(nil)
 	if !e.CanEmbed() || strings.TrimSpace(text) == "" || strings.HasPrefix(sessionID, "sess_nomem_") {
 		return
 	}
@@ -722,15 +722,12 @@ func (e *Engine) IndexMessage(agentName, sessionID string, messageIdx int, text,
 		_, err := e.getEncoder(ctx, resolvedModel)
 		cancel()
 		if err != nil {
-			debuglog.Log("memory.IndexMessage failed agent=%s session=%s idx=%d err=%s", agentName, sessionID, messageIdx, debuglog.CompactErr(err))
 			return
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	if err := e.indexMessageErr(ctx, agentName, sessionID, messageIdx, text, modelName, affectSnapshot, 0, nil); err != nil {
-		debuglog.Log("memory.IndexMessage failed agent=%s session=%s idx=%d err=%s", agentName, sessionID, messageIdx, debuglog.CompactErr(err))
-	}
+	_ = e.indexMessageErr(ctx, agentName, sessionID, messageIdx, text, modelName, affectSnapshot, 0, nil)
 }
 
 func (e *Engine) IsIndexed(agentName, sessionID string, messageIdx int) bool {
