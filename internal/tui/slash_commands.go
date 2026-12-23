@@ -665,7 +665,7 @@ func (m *Model) handleTeamCmd(args []string) tea.Cmd {
 		if !filepath.IsAbs(folder) && !strings.HasPrefix(folder, "~/") {
 			folder = filepath.Join(config.SysDir(), "teams", folder)
 		}
-		if err := m.orch.SwitchTeam(folder, name); err != nil {
+		if err := m.orch.CreateTeam(folder, name); err != nil {
 			return m.showToast(toastError, uiText("create_failed")+err.Error())
 		}
 		m.resetChatAfterTeamSwitch()
@@ -712,7 +712,7 @@ func (m *Model) handleTeamCmd(args []string) tea.Cmd {
 		var delPath, delName string
 		var kept []config.TeamEntry
 		for _, t := range gs.RegisteredTeams {
-			if strings.EqualFold(t.Name, target) && delPath == "" {
+			if delPath == "" && (strings.EqualFold(t.Name, target) || (!purge && filepath.IsAbs(target) && config.ExpandPath(t.Path) == target)) {
 				delPath = config.ExpandPath(t.Path)
 				delName = t.Name
 				continue

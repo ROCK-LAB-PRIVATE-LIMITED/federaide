@@ -40,6 +40,8 @@ const (
 	overlayNone overlayKind = iota
 	overlayTheme
 	overlayAgents
+	overlayTeams
+	overlayRunSetup
 	overlaySessions
 	overlayInnerLife
 	overlaySettingsForm

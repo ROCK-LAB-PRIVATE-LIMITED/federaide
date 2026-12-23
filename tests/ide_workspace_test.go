@@ -424,3 +424,52 @@ func TestIDECreateBlankFileAndWideCSVHeaders(t *testing.T) {
 	capture.waitForAfter(t, "AA", len(output))
 	capture.waitForAfter(t, "AB", len(output))
 }
+
+func TestIDEFunctionKeyWorkflows(t *testing.T) {
+	m, orch, hooks := newChatTestModel(t)
+	root := orch.Paths.WorkspaceDir()
+	if err := os.Mkdir(filepath.Join(root, "projects"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	p, capture := startIDEWorkspaceTest(t, &m, hooks)
+	press := func(key tea.KeyType) { p.Send(tea.KeyMsg{Type: key}) }
+	press(tea.KeyF1)
+	capture.waitFor(t, "N Add")
+	sendIDEWorkspaceText(p, "n")
+	capture.waitFor(t, "first agent")
+	press(tea.KeyEsc)
+	press(tea.KeyEsc)
+	press(tea.KeyF7)
+	capture.waitFor(t, "projects/")
+	press(tea.KeyDown)
+	press(tea.KeyEnter)
+	capture.waitFor(t, "Back to folders")
+	sendIDEWorkspaceText(p, "report")
+	press(tea.KeyEnter)
+	created := capture.waitFor(t, "report/")
+	press(tea.KeyF8)
+	capture.waitFor(t, "Change browser directory")
+	out := capture.waitForAfter(t, "report/", len(created))
+	press(tea.KeyDown)
+	press(tea.KeyEnter)
+	capture.waitForAfter(t, "Files · ", len(out))
+	if got := orch.Paths.WorkspaceDir(); got != filepath.Join(root, "projects", "report") {
+		t.Fatal(got)
+	}
+	press(tea.KeyF9)
+	capture.waitFor(t, "1/3")
+	press(tea.KeyEnter)
+	capture.waitFor(t, "2/3")
+	press(tea.KeyEsc)
+	press(tea.KeyF10)
+	capture.waitFor(t, "Use an existing environment")
+	press(tea.KeyDown)
+	press(tea.KeyEnter)
+	capture.waitFor(t, ".venv")
+	press(tea.KeyEsc)
+	press(tea.KeyF1)
+	sendIDEWorkspaceText(p, "n")
+	sendIDEWorkspaceText(p, "Research")
+	press(tea.KeyEnter)
+	capture.waitFor(t, "Provider")
+}

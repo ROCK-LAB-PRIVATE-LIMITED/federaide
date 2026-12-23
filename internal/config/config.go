@@ -378,27 +378,63 @@ func ExpandPath(p string) string {
 	return abs
 }
 
-// WorkspaceForTeam returns a sibling project location outside team state.
-func WorkspaceForTeam(teamDir string) string {
-	teamDir = ExpandPath(teamDir)
-	base := filepath.Base(teamDir)
+func workspaceName(teamDir string) string {
 	var name strings.Builder
 	for _, word := range strings.Split(TeamTagForDir(teamDir), "_") {
 		if word != "" {
 			name.WriteString(strings.ToUpper(word[:1]) + word[1:])
 		}
 	}
-	suffix := ""
-	standard := filepath.Dir(teamDir) == filepath.Join(SysDir(), "teams") && base == TeamTagForDir(teamDir)
-	if !standard || strings.Contains(base, "_") {
-		sum := sha256.Sum256([]byte(teamDir))
-		suffix = fmt.Sprintf("-%x", sum[:5])
+	return "FedLite" + name.String() + "Workspace"
+}
+
+// TeamConflict checks both the display name and the portable workspace name.
+// An edit may replace its own registration at source.
+func TeamConflict(teams []TeamEntry, name, dir, source string) bool {
+	target := workspaceName(ExpandPath(dir))
+	for _, team := range teams {
+		path := ExpandPath(team.Path)
+		if path == source {
+			continue
+		}
+		if strings.EqualFold(strings.TrimSpace(team.Name), strings.TrimSpace(name)) ||
+			strings.EqualFold(workspaceName(path), target) {
+			return true
+		}
 	}
+	return false
+}
+
+// WorkspaceForTeam keeps existing workspaces accessible until the team is opened.
+func WorkspaceForTeam(teamDir string) string {
+	return teamWorkspace(ExpandPath(teamDir), false)
+}
+
+func teamWorkspace(teamDir string, opening bool) string {
 	root := strings.TrimSpace(os.Getenv("FEDLITE_WORKSPACES_DIR"))
 	if root == "" {
 		root = HomeDir()
 	}
-	return filepath.Join(ExpandPath(root), "FedLite"+name.String()+suffix+"Workspace")
+	name := workspaceName(teamDir)
+	target := filepath.Join(ExpandPath(root), name)
+
+	// Only look up the old hash to migrate an existing folder. Never create one.
+	base := filepath.Base(teamDir)
+	if filepath.Dir(teamDir) == filepath.Join(SysDir(), "teams") && base == TeamTagForDir(teamDir) && !strings.Contains(base, "_") {
+		return target
+	}
+	sum := sha256.Sum256([]byte(teamDir))
+	old := strings.TrimSuffix(target, "Workspace") + fmt.Sprintf("-%xWorkspace", sum[:5])
+	info, err := os.Lstat(old)
+	if err != nil || !info.IsDir() {
+		return target
+	}
+	if opening && !TeamConflict(LoadGlobalSettings().RegisteredTeams, "", teamDir, teamDir) {
+		if _, err := os.Lstat(target); os.IsNotExist(err) && os.Rename(old, target) == nil {
+			return target
+		}
+	}
+	return old
 }
 
 type Paths struct {
@@ -416,7 +452,7 @@ func NewPaths(workspaceDir string) *Paths {
 	teamDir = ExpandPath(teamDir)
 	_ = os.MkdirAll(teamDir, 0o755)
 	if strings.TrimSpace(workspaceDir) == "" {
-		workspaceDir = WorkspaceForTeam(teamDir)
+		workspaceDir = teamWorkspace(teamDir, true)
 		_ = os.MkdirAll(workspaceDir, 0o755)
 	} else {
 		workspaceDir = ExpandPath(workspaceDir)
@@ -448,7 +484,7 @@ func (p *Paths) SetTeamDir(dir string) {
 	_ = os.MkdirAll(abs, 0o755)
 	p.mu.Lock()
 	if p.activeTeamDir != abs {
-		p.workspaceDir = WorkspaceForTeam(abs)
+		p.workspaceDir = teamWorkspace(abs, true)
 		_ = os.MkdirAll(p.workspaceDir, 0o755)
 	}
 	p.activeTeamDir = abs

@@ -1436,13 +1436,43 @@ func (o *Orchestrator) CheckMeshInbox() {
 }
 
 func (o *Orchestrator) SwitchTeam(teamDir, displayName string) error {
+	return o.switchTeam(teamDir, displayName, false)
+}
+
+func (o *Orchestrator) CreateTeam(teamDir, displayName string) error {
+	return o.switchTeam(teamDir, displayName, true)
+}
+
+func (o *Orchestrator) switchTeam(teamDir, displayName string, create bool) error {
 	o.chatLock.Lock()
 	defer o.chatLock.Unlock()
+	absDir := config.ExpandPath(teamDir)
+	gs := config.LoadGlobalSettings()
+	dName := strings.TrimSpace(displayName)
+	if dName == "" {
+		dName = strings.TrimLeft(filepath.Base(absDir), ".")
+		if dName == "" {
+			dName = "Default"
+		}
+	}
+	source := ""
+	unchanged := false
+	if !create {
+		source = absDir
+		for _, team := range gs.RegisteredTeams {
+			if config.ExpandPath(team.Path) == absDir {
+				unchanged = displayName == "" || team.Name == dName
+				break
+			}
+		}
+	}
+	if !unchanged && config.TeamConflict(gs.RegisteredTeams, dName, absDir, source) {
+		return errors.New(i18n.T("team_name_conflict", "A team already uses this name or workspace. Choose a different name or folder."))
+	}
 	o.stopBackgroundChats()
 	o.abort(true, true)
 	o.stopTeamGit()
 	o.startTeamGit()
-	absDir := config.ExpandPath(teamDir)
 	if err := o.DB.Reconnect(config.TeamDBPath(absDir), func() error {
 		if o.Memory == nil {
 			return nil
@@ -1454,15 +1484,8 @@ func (o *Orchestrator) SwitchTeam(teamDir, displayName string) error {
 	o.Paths.SetTeamDir(absDir)
 	o.initTeamGit()
 
-	gs := config.LoadGlobalSettings()
+	gs = config.LoadGlobalSettings()
 	gs.ActiveTeamDir = absDir
-	dName := strings.TrimSpace(displayName)
-	if dName == "" {
-		dName = strings.TrimLeft(filepath.Base(absDir), ".")
-		if dName == "" {
-			dName = "Default"
-		}
-	}
 	found := false
 	for i := range gs.RegisteredTeams {
 		if config.ExpandPath(gs.RegisteredTeams[i].Path) == absDir {

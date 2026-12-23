@@ -259,6 +259,7 @@ type Model struct {
 	themeFilter   string
 	customThemes  map[string]ThemePalette
 	themeRefresh  uint64
+	teamPicker    teamPicker
 	agentList     []config.AgentConfig
 	agentDefault  string
 	sessionList   []SessionEntry
@@ -1094,6 +1095,10 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if s.browser == nil {
 				s.browser = &ideBrowser{marks: make(map[string]bool)}
 			}
+			if s.pathAction != "" {
+				msg.dir.foldersOnly(true)
+				s.pathBase = msg.dir.path
+			}
 			s.browser.setDirectory(msg.dir)
 		default:
 			if existing := m.ideFileScreen(msg.disk.path); existing != nil && existing != s && s.gitOwner == nil {
@@ -1164,11 +1169,8 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 			s.message = msg.err.Error()
 			return m, nil
 		}
-		s.creating, s.pathAction = false, ""
-		if s.browser != nil && m.ide == s && m.overlay == overlayIDE {
-			return m, m.loadIDEFile(s.browser.dir.path)
-		}
-		if s.buffer == nil && s.table == nil && m.ide == s && m.overlay == overlayIDE {
+		s.finishFolderPicker()
+		if m.ide == s && m.overlay == overlayIDE {
 			return m, m.loadIDEFile(s.pathBase)
 		}
 		s.message = uiText("ide_action_saved")
@@ -1863,6 +1865,16 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	default:
+		if s := m.ideRunSetup; m.overlay == overlayRunSetup && s != nil && !s.pending {
+			var cmd tea.Cmd
+			s.input, cmd = s.input.Update(msg)
+			return m, cmd
+		}
+		if m.overlay == overlayTeams && m.teamPicker.adding {
+			var cmd tea.Cmd
+			m.teamPicker.name, cmd = m.teamPicker.name.Update(msg)
+			return m, cmd
+		}
 		if p := m.contractorPanel; m.overlay == overlayContractors && p != nil && p.input.Focused() && p.cancel == nil {
 			var cmd tea.Cmd
 			p.input, cmd = p.input.Update(msg)
@@ -2583,6 +2595,8 @@ func (m *Model) handleOverlayKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
+	case overlayTeams:
+		return m, m.teamPickerKey(msg)
 	case overlayAgents:
 		switch msg.String() {
 		case "esc":
@@ -3528,6 +3542,10 @@ func (m *Model) renderActiveOverlay(w, h int) string {
 		)
 		return lipgloss.Place(w, h, lipgloss.Center, lipgloss.Center, modal)
 
+	case overlayRunSetup:
+		return lipgloss.Place(w, h, lipgloss.Center, lipgloss.Center, m.renderRunWizard(w, h))
+	case overlayTeams:
+		return lipgloss.Place(w, h, lipgloss.Center, lipgloss.Center, m.renderTeamPicker(w, h))
 	case overlayAgents:
 		var rows []string
 		curr := m.orch.ActiveAgent().Name

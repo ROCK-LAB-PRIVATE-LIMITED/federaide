@@ -131,6 +131,20 @@ func readIDEDirectory(ctx context.Context, path string, lowMem bool) (*ideDirect
 	return dir, nil
 }
 
+func (dir *ideDirectory) foldersOnly(root bool) {
+	dir.entries = slices.DeleteFunc(dir.entries, func(e ideBrowserEntry) bool { return !e.directory })
+	if len(dir.entries) > 0 {
+		dir.entries[len(dir.entries)-1].lastChild = true
+	}
+	if root {
+		index := 0
+		if len(dir.entries) > 0 && dir.entries[0].parent {
+			index = 1
+		}
+		dir.entries = slices.Insert(dir.entries, index, ideBrowserEntry{name: ".", path: dir.path, directory: true, lastChild: index == len(dir.entries)})
+	}
+}
+
 func (b *ideBrowser) setDirectory(dir *ideDirectory) {
 	var previous string
 	if b.dir != nil {
@@ -281,6 +295,9 @@ func (m *Model) finishIDEFolderExpansion(msg ideBrowserExpandMsg) {
 		return
 	}
 	b := screen.browser
+	if screen.pathAction != "" {
+		msg.dir.foldersOnly(false)
+	}
 	children := msg.dir.entries
 	if len(children) > 0 && children[0].parent {
 		children = children[1:]
@@ -490,10 +507,15 @@ func (m *Model) renderIDEBrowser(b *ideBrowser, width, height int) (title, foote
 		lines = append(lines, "")
 	}
 	status := fmt.Sprintf(uiText("d_marks_enter_open_space"), marked)
+	footer = uiText("m_mark_ctrl_c_copy")
+	if m.ide != nil && m.ide.pathAction != "" {
+		title = idePathActionTitle(m.ide.pathAction) + " · " + cleanMCPText(b.dir.path)
+		status = uiText("folder_tree_keys")
+		footer = uiText("folder_choose_keys")
+	}
 	if b.dir.limited {
 		status += uiText("ide_listing_limited")
 	}
 	lines = append(lines, m.sty.DialogHint.Render(m.rollLine("browser.status", status, width, false)))
-	footer = uiText("m_mark_ctrl_c_copy")
 	return title, footer, lines
 }

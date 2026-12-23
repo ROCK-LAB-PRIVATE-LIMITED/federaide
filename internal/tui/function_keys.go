@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -41,15 +42,15 @@ func (m *Model) desktopFunctionKey(key tea.KeyMsg) (tea.Cmd, bool) {
 			m.ide.editorVisible = true
 		}
 		return m.toggleIDE(), true
-	case shortcuts.CreateFolder, shortcuts.ChangeFolder, shortcuts.PythonVenv:
-		if !inIDE {
-			cmd := m.openIDEScreen(m.orch.Paths.WorkspaceDir(), true)
-			if m.overlay == overlayIDE && m.ide.creating {
-				cmd = m.beginIDEPathAction(action)
-			}
-			return cmd, true
-		}
-		return m.beginIDEPathAction(action), true
+	case "/runsettings":
+		return m.startIDERunSetup(nil), true
+	case "/team":
+		m.openTeamPicker()
+		return nil, true
+	case shortcuts.CreateFolder, shortcuts.ChangeFolder:
+		return m.openFolderPicker(action), true
+	case shortcuts.PythonVenv:
+		return m.startVirtualenvSetup(), true
 	case shortcuts.HoldMic:
 		if inIDE {
 			return nil, false
@@ -80,70 +81,147 @@ func idePathActionTitle(action string) string {
 	}
 }
 
-func (m *Model) beginIDEPathAction(action string) tea.Cmd {
+func (m *Model) ideActionDirectory() string {
+	if m.overlay == overlayIDE && m.ide != nil {
+		if m.ide.browser != nil {
+			return m.ide.browser.dir.path
+		}
+		if m.ide.disk.path != "" {
+			return filepath.Dir(m.ide.disk.path)
+		}
+	}
+	return m.orch.Paths.WorkspaceDir()
+}
+
+func (m *Model) openFolderPicker(action string) tea.Cmd {
+	dir := m.ideActionDirectory()
+	previous := m.ide
+	inIDE := m.overlay == overlayIDE
+	if inIDE && previous.pathAction != "" {
+		previous.pathAction, previous.message = action, ""
+		return nil
+	}
+	// Reuse an existing browser without losing its place on cancellation.
+	if inIDE && previous.browser != nil {
+		previous.pickerBrowser, previous.browser = previous.browser, nil
+		previous.pathAction, previous.pathBase = action, dir
+		return m.loadIDEFile(dir)
+	}
+	// A separate tab keeps open files, selections and unsaved edits intact.
+	cmd := m.openIDEScreen(dir, true)
+	if m.ide == previous {
+		return cmd
+	}
 	s := m.ide
-	dir := m.orch.Paths.WorkspaceDir()
-	if s.browser != nil {
-		dir = s.browser.dir.path
-	} else if s.disk.path != "" {
-		dir = filepath.Dir(s.disk.path)
+	if inIDE {
+		s.pickerOwner = previous
 	}
+	s.creating, s.pathAction, s.pathBase = false, action, dir
+	s.path.Blur()
+	return m.loadIDEFile(dir)
+}
+
+func (m *Model) folderPickerKey(key tea.KeyMsg) tea.Cmd {
+	s := m.ide
+	if key.Type == tea.KeyEsc {
+		if s.pickerBrowser != nil {
+			if s.pending {
+				return nil
+			}
+			s.browser, s.pickerBrowser = s.pickerBrowser, nil
+			s.pathAction, s.message = "", ""
+			return nil
+		}
+		owner := s.pickerOwner
+		m.closeIDE()
+		if owner != nil && slices.Contains(m.ideScreens, owner) {
+			return m.activateIDE(owner)
+		}
+		return nil
+	}
+	if s.pending {
+		return nil
+	}
+	s.message = ""
+	if key.Type == tea.KeyTab {
+		m.promptFolder(s.pathBase)
+		return s.path.Focus()
+	}
+	if s.browser == nil || s.browser.cursor >= len(s.browser.dir.entries) {
+		return nil
+	}
+	switch key.String() {
+	case "enter":
+		entry := s.browser.dir.entries[s.browser.cursor]
+		if entry.parent {
+			return m.loadIDEFile(entry.path)
+		}
+		if s.pathAction == shortcuts.CreateFolder {
+			m.promptFolder(entry.path)
+			return s.path.Focus()
+		}
+		s.path.SetValue(entry.path)
+		return m.submitIDEPathAction()
+	case "right", " ":
+		entry := s.browser.dir.entries[s.browser.cursor]
+		if entry.parent || entry.path == s.browser.dir.path {
+			return nil
+		}
+	case "left", "backspace", "up", "down", "pgup", "pgdown", "home", "end", "i", "I":
+	default:
+		return nil
+	}
+	return m.handleIDEBrowserKey(key)
+}
+
+func (m *Model) promptFolder(dir string) {
+	s := m.ide
 	s.beginNewFile(dir)
-	s.pathAction, s.pathBase = action, dir
+	s.pathBase = dir
 	s.path.Prompt = "> "
-	if action == shortcuts.PythonVenv {
-		s.path.SetValue("")
-		s.path.Placeholder = uiText("ide_venv_help")
+	s.path.Placeholder = idePathActionTitle(s.pathAction)
+	s.path.SetValue("")
+	if s.pathAction == shortcuts.ChangeFolder {
+		s.path.SetValue(dir)
+		s.path.CursorEnd()
 	}
-	return s.path.Focus()
 }
 
 func (m *Model) submitIDEPathAction() tea.Cmd {
 	s := m.ide
-	action, input := s.pathAction, strings.TrimSpace(s.path.Value())
+	input := strings.TrimSpace(s.path.Value())
 	if input == "" {
 		return nil
 	}
-	resolve := func(path string) string {
-		if filepath.IsAbs(path) || path == "~" || strings.HasPrefix(path, "~/") || strings.HasPrefix(path, `~\`) {
-			return config.ExpandPath(path)
-		}
-		return filepath.Join(s.pathBase, path)
-	}
-	if action == shortcuts.ChangeFolder {
-		path := resolve(input)
-		info, err := os.Stat(path)
-		if err != nil || !info.IsDir() {
+	path := resolveIDEPath(s.pathBase, input)
+	if s.pathAction == shortcuts.ChangeFolder {
+		if info, err := os.Stat(path); err != nil || !info.IsDir() {
 			s.message = uiText("ide_folder_required")
 			return nil
 		}
-		s.pathAction, s.creating = "", false
+		s.finishFolderPicker()
 		m.orch.Paths.SetWorkspaceDir(path)
 		m.gitBranch = readGitBranch(path)
 		return m.loadIDEFile(path)
 	}
 	s.pending = true
-	if action == shortcuts.CreateFolder {
-		path := resolve(input)
-		return func() tea.Msg {
-			return idePathActionDone{s, os.Mkdir(path, 0o755)}
-		}
-	}
-	operation, path, _ := strings.Cut(input, " ")
-	if operation != "default" && strings.TrimSpace(path) == "" {
-		s.pending = false
-		s.message = uiText("ide_venv_help")
-		return nil
-	}
-	path = resolve(strings.Trim(strings.TrimSpace(path), "\"'"))
-	team := m.orch.Paths.TeamDir()
-	return func() tea.Msg {
-		err := setIDEVirtualenv(s, team, operation, path)
-		return idePathActionDone{s, err}
-	}
+	return func() tea.Msg { return idePathActionDone{s, os.Mkdir(path, 0755)} }
 }
 
-func setIDEVirtualenv(s *ideScreen, team, operation, path string) error {
+func (s *ideScreen) finishFolderPicker() {
+	s.creating, s.pathAction = false, ""
+	s.pickerOwner, s.pickerBrowser = nil, nil
+	s.path.Blur()
+}
+
+func resolveIDEPath(base, input string) string {
+	if filepath.IsAbs(input) || input == "~" || strings.HasPrefix(input, "~/") || strings.HasPrefix(input, `~\`) {
+		return config.ExpandPath(input)
+	}
+	return filepath.Join(base, input)
+}
+
+func setIDEVirtualenv(parent context.Context, team, operation, path string) error {
 	configs, err := loadIDERunConfigs()
 	if err != nil {
 		return err
@@ -160,7 +238,7 @@ func setIDEVirtualenv(s *ideScreen, team, operation, path string) error {
 			if _, err := os.Lstat(path); !os.IsNotExist(err) {
 				return fmt.Errorf(uiText("ide_new_file_exists"), path)
 			}
-			ctx, cancel := context.WithTimeout(s.ctx, 2*time.Minute)
+			ctx, cancel := context.WithTimeout(parent, 2*time.Minute)
 			defer cancel()
 			python := "python3"
 			if _, err := exec.LookPath(python); err != nil {
@@ -175,8 +253,10 @@ func setIDEVirtualenv(s *ideScreen, team, operation, path string) error {
 		if runtime.GOOS == "windows" {
 			python = filepath.Join(path, "Scripts", "python.exe")
 		}
-		if _, err := os.Stat(python); err != nil {
+		if info, err := os.Stat(python); err != nil {
 			return err
+		} else if !info.Mode().IsRegular() || (runtime.GOOS != "windows" && info.Mode().Perm()&0111 == 0) {
+			return fmt.Errorf(uiText("venv_invalid_python"), python)
 		}
 		cfg.Executable = python
 	default:

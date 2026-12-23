@@ -45,35 +45,33 @@ func TestRegressionFolderShortcuts(t *testing.T) {
 			t.Fatal("paste activated shortcut", k)
 		}
 	}
-	regPress(m, tea.KeyF7)
+	_, open := m.updateInner(regKey(tea.KeyF7))
+	m.Update(open())
 	s := m.ide
 	if s == nil || s.pathAction != shortcuts.CreateFolder {
 		t.Fatal("folder not requested")
 	}
+	regPress(m, tea.KeyEnter)
 	s.path.SetValue("nested dir")
-	m.Update(m.submitIDEPathAction()())
+	_, refresh := m.updateInner(m.submitIDEPathAction()())
+	m.Update(refresh())
 	dir := filepath.Join(base, "nested dir")
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
 		t.Fatal(err)
 	}
-	if m.ide == nil {
-		m.openIDEScreen(base, true)
-	}
-	m.beginIDEPathAction(shortcuts.ChangeFolder)
+	_, open = m.updateInner(regKey(tea.KeyF8))
+	m.Update(open())
 	s = m.ide
+	regPress(m, tea.KeyTab)
 	s.path.SetValue("missing")
 	if m.submitIDEPathAction() != nil || m.orch.Paths.WorkspaceDir() != base {
 		t.Fatal("missing directory selected")
 	}
-	s.path.SetValue(dir)
-	m.Update(m.submitIDEPathAction()())
+	regPress(m, tea.KeyEsc, tea.KeyDown)
+	_, open = m.updateInner(regKey(tea.KeyEnter))
+	m.Update(open())
 	if m.orch.Paths.WorkspaceDir() != dir || s.browser == nil {
 		t.Fatal("not switched", s.message)
-	}
-	m.beginIDEPathAction(shortcuts.PythonVenv)
-	s.path.SetValue("use")
-	if m.submitIDEPathAction() != nil || s.pending {
-		t.Fatal("missing venv accepted")
 	}
 	python := filepath.Join(dir, "bin", "python")
 	if runtime.GOOS == "windows" {
@@ -86,17 +84,25 @@ func TestRegressionFolderShortcuts(t *testing.T) {
 		t.Fatal(err)
 	}
 	team := m.orch.Paths.TeamDir()
-	if err := setIDEVirtualenv(s, team, "create", dir); err == nil {
+	if err := setIDEVirtualenv(s.ctx, team, "create", dir); err == nil {
 		t.Fatal("replaced folder")
 	}
-	if err := setIDEVirtualenv(s, team, "use", dir); err != nil {
+	if runtime.GOOS != "windows" {
+		if err := setIDEVirtualenv(s.ctx, team, "use", dir); err == nil {
+			t.Fatal("accepted non-executable Python")
+		}
+		if err := os.Chmod(python, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := setIDEVirtualenv(s.ctx, team, "use", dir); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := loadIDERunConfigs()
 	if err != nil || cfg["python"].Executable != python {
 		t.Fatal(cfg, err)
 	}
-	if err = setIDEVirtualenv(s, team, "default", ""); err != nil {
+	if err = setIDEVirtualenv(s.ctx, team, "default", ""); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err = loadIDERunConfigs()

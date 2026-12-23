@@ -25,6 +25,12 @@ func TestRegressionTeamCommands(t *testing.T) {
 		}
 	}
 	two := m.orch.Paths.TeamDir()
+	for _, args := range [][]string{{"create", "One"}, {"create", "oNe", "other"}, {"create", "Unique", "o_ne"}, {"switch", filepath.Join(t.TempDir(), "one")}} {
+		m.handleTeamCmd(args)
+		if m.toastType != toastError || m.orch.Paths.TeamDir() != two {
+			t.Fatalf("accepted colliding team %v: %s", args, m.toastText)
+		}
+	}
 	m.handleTeamCmd(nil)
 	if !strings.Contains(m.items[len(m.items)-1].(*SystemLogItem).Text, "Two") {
 		t.Error("team list missing")

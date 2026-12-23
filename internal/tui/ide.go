@@ -22,6 +22,8 @@ type ideScreen struct {
 	cancel           context.CancelFunc
 	path             textinput.Model
 	creating         bool
+	pickerOwner      *ideScreen
+	pickerBrowser    *ideBrowser
 	pathAction       string
 	pathBase         string
 	tableCopyActive  bool
@@ -349,7 +351,10 @@ func (m *Model) handleIDEKey(key tea.KeyMsg) tea.Cmd {
 	if s.git != nil {
 		return m.handleIDEGitKey(key)
 	}
-	if key.Type == tea.KeyCtrlG && !key.Alt && !key.Paste {
+	if s.pathAction != "" && !s.creating {
+		return m.folderPickerKey(key)
+	}
+	if s.pathAction == "" && key.Type == tea.KeyCtrlG && !key.Alt && !key.Paste {
 		if owner := m.gitConflictOwner(); owner != nil {
 			return m.returnToGitConflicts(owner)
 		}
@@ -358,8 +363,11 @@ func (m *Model) handleIDEKey(key tea.KeyMsg) tea.Cmd {
 	if s.creating && !s.pending {
 		switch key.Type {
 		case tea.KeyEsc:
-			if s.pathAction != "" && (s.browser != nil || s.buffer != nil || s.table != nil) {
-				s.pathAction, s.creating, s.message = "", false, ""
+			if s.pathAction != "" && (s.browser != nil || s.pickerBrowser != nil) {
+				s.creating, s.message = false, ""
+				if s.browser != nil {
+					s.pathBase = s.browser.dir.path
+				}
 				s.path.Blur()
 				return nil
 			}
@@ -788,6 +796,10 @@ func (m *Model) renderIDE(width, height int) string {
 		}
 		footer = uiText("ide_new_file_keys")
 		body = []string{s.path.View()}
+		if s.pathAction != "" {
+			title += " · " + s.pathBase
+			footer = uiText("folder_input_keys")
+		}
 	case s.inExecution():
 		title = uiText("execution") + filepath.Base(s.buffer.path)
 		footer = uiText("ctrl_t_editor_ctrl_a")
@@ -879,7 +891,7 @@ func (m *Model) renderIDE(width, height int) string {
 	} else if s.message != "" {
 		footer = s.message
 	}
-	if !s.creating && s.jump == nil && s.search == nil {
+	if s.pathAction == "" && !s.creating && s.jump == nil && s.search == nil {
 		title += uiText("ide_git_shortcut")
 		if !s.inExecution() {
 			title += uiText("ide_new_file_shortcut")
