@@ -1117,6 +1117,8 @@ func PrettyToolName(raw string) string {
 		return uiText("edit")
 	case "save_file":
 		return uiText("write")
+	case "perform_research":
+		return uiText("deep_research")
 	case "renderpdf":
 		return uiText("render_pdf")
 	case "fetch_url":

@@ -318,6 +318,10 @@ func renderConfirmCard(sty Styles, req confirmReqMsg, width int) string {
 				p = "."
 			}
 			preview = sty.DialogHint.Render(uiText("path") + p)
+		case "perform_research":
+			topic, _ := req.args["topic"].(string)
+			instructions, _ := req.args["specific_instructions"].(string)
+			preview = sty.DialogHint.Width(innerW).Render(uiText("research_confirmation") + "\n" + cleanMCPText(strings.TrimSpace(topic+"\n"+instructions)))
 		case "renderpdf":
 			outP, _ := req.args["output_path"].(string)
 			mdP, _ := req.args["markdown_path"].(string)

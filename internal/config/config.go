@@ -121,6 +121,9 @@ type GlobalSettings struct {
 	SkillRepositoriesOptedIn   bool        `json:"skill_repositories_opted_in,omitempty"`
 	SearchProvider             string      `json:"search_provider"`
 	SearXNGURL                 string      `json:"searxng_url"`
+	MaxResearchAgents          int         `json:"max_research_agents"`
+	ResearchContextTokens      int         `json:"research_context_tokens"`
+	ResearchMinLength          int         `json:"research_min_length"`
 	MaxSearchResults           int         `json:"max_search_results"`
 	ScraperMaxBytes            int64       `json:"scraper_max_bytes"`
 	ScraperTimeout             float64     `json:"scraper_timeout"`
@@ -319,6 +322,9 @@ func DefaultGlobalSettings() GlobalSettings {
 		UseOSKeychain:              true,
 		SearchProvider:             "duckduckgo",
 		SearXNGURL:                 "http://localhost:8080",
+		MaxResearchAgents:          4,
+		ResearchContextTokens:      28000,
+		ResearchMinLength:          5000,
 		MaxSearchResults:           10,
 		ScraperMaxBytes:            1000000,
 		ScraperTimeout:             120.0,

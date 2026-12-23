@@ -1,0 +1,76 @@
+package tui
+
+import (
+	"fmt"
+	"io"
+	"strings"
+	"sync/atomic"
+
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
+)
+
+// Only interactive CLI sessions own the terminal palette. OSC 11 also colors
+// erased cells and unused rows in inline mode. Paint frames for terminals
+// that implement SGR backgrounds but ignore OSC 11.
+type screenBackground struct {
+	out      io.StringWriter
+	sequence atomic.Value
+	fill     string
+}
+
+func (bg *screenBackground) set(color string) {
+	if bg == nil {
+		return
+	}
+	r, g, b, ok := parseHexRGB(color)
+	if !ok {
+		return
+	}
+	hex := fmt.Sprintf("#%02x%02x%02x", int(r*255), int(g*255), int(b*255))
+	seq := ansi.SetBackgroundColor(hex)
+	if bg.sequence.Load() == seq {
+		return
+	}
+	bg.sequence.Store(seq)
+	bg.fill, _, _ = strings.Cut(lipgloss.NewStyle().Background(lipgloss.Color(hex)).Render(" "), " ")
+	bg.apply()
+}
+func (bg *screenBackground) apply() {
+	if bg != nil {
+		if s, ok := bg.sequence.Load().(string); ok {
+			_, _ = bg.out.WriteString(s)
+		}
+	}
+}
+func (bg *screenBackground) reset() {
+	if bg != nil && bg.sequence.Load() != nil {
+		_, _ = bg.out.WriteString(ansi.ResetStyle + ansi.ResetBackgroundColor)
+	}
+}
+func (bg *screenBackground) paint(view string, width int) string {
+	if bg == nil || bg.fill == "" || view == "" || width <= 0 {
+		return view
+	}
+	var out strings.Builder
+	for {
+		line, rest, more := strings.Cut(view, "\n")
+		out.WriteString(bg.fill)
+		if strings.Contains(line, "\x1b[") {
+			line = strings.ReplaceAll(line, "\x1b[0m", "\x1b[0m"+bg.fill)
+			line = strings.ReplaceAll(line, ansi.ResetStyle, ansi.ResetStyle+bg.fill)
+			line = strings.ReplaceAll(line, "\x1b[49m", bg.fill)
+		}
+		out.WriteString(line)
+		if pad := width - ansi.StringWidth(line); pad > 0 {
+			out.WriteString(strings.Repeat(" ", pad))
+		}
+		out.WriteString(ansi.ResetStyle)
+		if !more {
+			break
+		}
+		out.WriteByte('\n')
+		view = rest
+	}
+	return out.String()
+}

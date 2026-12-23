@@ -534,15 +534,15 @@ func getSearchDelay() time.Duration {
 	return time.Duration(sleepNeeded * float64(time.Second))
 }
 
-type rawSearchResult struct {
+type WebResult struct {
 	Title   string
 	Link    string
 	Snippet string
 }
 
-func performDDGSearch(ctx context.Context, query string, limit int) ([]rawSearchResult, error) {
+func performDDGSearch(ctx context.Context, query string, limit int) ([]WebResult, error) {
 	type ddgOut struct {
-		results []rawSearchResult
+		results []WebResult
 		err     error
 	}
 	ch := make(chan ddgOut, 1)
@@ -571,7 +571,7 @@ func performDDGSearch(ctx context.Context, query string, limit int) ([]rawSearch
 			return
 		}
 		for _, r := range results {
-			out.results = append(out.results, rawSearchResult{
+			out.results = append(out.results, WebResult{
 				Title:   r.Title,
 				Link:    r.Link.String(),
 				Snippet: r.Description,
@@ -596,94 +596,13 @@ func SearchFailed(result string) bool {
 }
 
 func SearchWeb(ctx context.Context, query string, logFn func(string)) string {
-	if ctx.Err() != nil {
-		return "Search failed: aborted"
-	}
-	delay := getSearchDelay()
-	if delay > 0 {
-		if logFn != nil {
-			logFn(fmt.Sprintf("Throttling search to prevent abuse (sleeping %ds)...", int(delay.Seconds())))
-		}
-		t := time.NewTimer(delay)
-		select {
-		case <-ctx.Done():
-			t.Stop()
-			return "Search failed: aborted by user"
-		case <-t.C:
-		}
-	}
-	if logFn != nil {
-		logFn(fmt.Sprintf("Searching for: '%s'...", query))
-	}
-
-	gs := config.LoadGlobalSettings()
-	maxResults := gs.MaxSearchResults
-	if maxResults <= 0 {
-		maxResults = 10
-	}
-
-	var results []rawSearchResult
-	if strings.EqualFold(gs.SearchProvider, "searxng") {
-		baseURL := strings.TrimRight(gs.SearXNGURL, "/")
-		if !strings.HasPrefix(baseURL, "http://") && !strings.HasPrefix(baseURL, "https://") {
-			baseURL = "http://" + baseURL
-		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/search?format=json&q="+url.QueryEscape(query), nil)
-		if err != nil {
-			return fmt.Sprintf("Search failed: %v", err)
-		}
-		req.Header.Set("User-Agent", "FED-LITE/1.0")
-		resp, err := (&http.Client{Timeout: 20 * time.Second}).Do(req)
-		if err != nil {
-			return fmt.Sprintf("Search failed: %v", err)
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode >= 400 {
-			return fmt.Sprintf("Search failed: HTTP %d", resp.StatusCode)
-		}
-		var sx struct {
-			Results []struct {
-				Title   string `json:"title"`
-				URL     string `json:"url"`
-				Link    string `json:"link"`
-				Content string `json:"content"`
-				Snippet string `json:"snippet"`
-			} `json:"results"`
-		}
-		if err := json.NewDecoder(resp.Body).Decode(&sx); err != nil {
-			return fmt.Sprintf("Search failed: %v", err)
-		}
-		for i, r := range sx.Results {
-			if i >= maxResults {
-				break
-			}
-			link := r.URL
-			if link == "" {
-				link = r.Link
-			}
-			snip := r.Content
-			if snip == "" {
-				snip = r.Snippet
-			}
-			results = append(results, rawSearchResult{Title: r.Title, Link: link, Snippet: snip})
-		}
-	} else {
-		var err error
-		results, err = performDDGSearch(ctx, query, maxResults)
-		if err != nil {
-			return fmt.Sprintf("Search failed: %v", err)
-		}
-	}
-
-	if len(results) == 0 {
-		return fmt.Sprintf("No web results found for '%s'", query)
+	results, problem := SearchWebResults(ctx, query, logFn)
+	if problem != "" {
+		return problem
 	}
 	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf("Found %d web results for '%s':\n\n", len(results), query))
 	for i, r := range results {
-		if i >= maxResults {
-			break
-		}
 		title := r.Title
 		if title == "" {
 			title = "No title"
@@ -699,6 +618,93 @@ func SearchWeb(ctx context.Context, query string, logFn func(string)) string {
 		sb.WriteString(fmt.Sprintf("%d. **%s**\n   %s\n   %s...\n\n", i+1, title, link, snip))
 	}
 	return sb.String()
+}
+
+// SearchWebResults preserves provider URLs for research citations.
+func SearchWebResults(ctx context.Context, query string, logFn func(string)) ([]WebResult, string) {
+	if ctx.Err() != nil {
+		return nil, "Search failed: aborted"
+	}
+	delay := getSearchDelay()
+	if delay > 0 {
+		if logFn != nil {
+			logFn(fmt.Sprintf("Throttling search to prevent abuse (sleeping %ds)...", int(delay.Seconds())))
+		}
+		t := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return nil, "Search failed: aborted by user"
+		case <-t.C:
+		}
+	}
+	if logFn != nil {
+		logFn(fmt.Sprintf("Searching for: '%s'...", query))
+	}
+
+	gs := config.LoadGlobalSettings()
+	maxResults := gs.MaxSearchResults
+	if maxResults <= 0 {
+		maxResults = 10
+	}
+
+	var results []WebResult
+	if strings.EqualFold(gs.SearchProvider, "searxng") {
+		baseURL := strings.TrimRight(gs.SearXNGURL, "/")
+		if !strings.HasPrefix(baseURL, "http://") && !strings.HasPrefix(baseURL, "https://") {
+			baseURL = "http://" + baseURL
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/search?format=json&q="+url.QueryEscape(query), nil)
+		if err != nil {
+			return nil, fmt.Sprintf("Search failed: %v", err)
+		}
+		req.Header.Set("User-Agent", "FED-LITE/1.0")
+		resp, err := (&http.Client{Timeout: 20 * time.Second}).Do(req)
+		if err != nil {
+			return nil, fmt.Sprintf("Search failed: %v", err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode >= 400 {
+			return nil, fmt.Sprintf("Search failed: HTTP %d", resp.StatusCode)
+		}
+		var sx struct {
+			Results []struct {
+				Title   string `json:"title"`
+				URL     string `json:"url"`
+				Link    string `json:"link"`
+				Content string `json:"content"`
+				Snippet string `json:"snippet"`
+			} `json:"results"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&sx); err != nil {
+			return nil, fmt.Sprintf("Search failed: %v", err)
+		}
+		for i, r := range sx.Results {
+			if i >= maxResults {
+				break
+			}
+			link := r.URL
+			if link == "" {
+				link = r.Link
+			}
+			snip := r.Content
+			if snip == "" {
+				snip = r.Snippet
+			}
+			results = append(results, WebResult{Title: r.Title, Link: link, Snippet: snip})
+		}
+	} else {
+		var err error
+		results, err = performDDGSearch(ctx, query, maxResults)
+		if err != nil {
+			return nil, fmt.Sprintf("Search failed: %v", err)
+		}
+	}
+
+	if len(results) == 0 {
+		return nil, fmt.Sprintf("No web results found for '%s'", query)
+	}
+	return results[:min(len(results), maxResults)], ""
 }
 
 // --- fetch_url ---

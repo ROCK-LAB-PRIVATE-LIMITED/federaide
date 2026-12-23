@@ -1,0 +1,245 @@
+package react
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/tools"
+)
+
+func fixtureResearch(t *testing.T) *researchRun {
+	t.Helper()
+	r := &researchRun{workspace: t.TempDir(), agent: "Test", settings: config.DefaultGlobalSettings(), budget: subagentBudget{limit: 8000, bytesPerToken: 3}, allowed: func() bool { return true }}
+	r.settings.ResearchMinLength = 256
+	r.settings.MaxResearchAgents = 2
+	r.settings.ResearchContextTokens = 2048
+	r.search = func(ctx context.Context, q string, log func(string)) ([]tools.WebResult, string) {
+		return []tools.WebResult{{Link: "file:///etc/passwd"}, {Link: "https://example.org/" + q}, {Link: "https://example.org/" + q + "#dup"}}, ""
+	}
+	r.fetch = func(ctx context.Context, u string) string {
+		if !strings.HasPrefix(u, "https://example.org/") {
+			t.Errorf("unexpected fetch %s", u)
+		}
+		if strings.HasSuffix(u, "offline") {
+			return "Error fetching URL: offline"
+		}
+		return strings.Repeat("Evidence for "+u+" ", 220)
+	}
+	r.ask = func(ctx context.Context, system, body string, maxOutput int) (string, error) {
+		if maxOutput <= 0 || r.budget.textTokens(system+body)+maxOutput > r.budget.limit {
+			t.Error("budget overflow")
+		}
+		switch {
+		case strings.HasPrefix(system, "Plan"):
+			return `{"title":"../../My Report","tasks":[{"task_name":"First","search_prompt":"one"},{"task_name":"Second","search_prompt":"two"},{"task_name":"Missing","search_prompt":"offline"}]}`, nil
+		case strings.HasPrefix(system, "Write"):
+			if !strings.Contains(body, "Evidence for") || strings.Contains(body, "#dup") {
+				t.Error(body)
+			}
+			if strings.Contains(body, "ANNEXURE A") {
+				return strings.Repeat("First finding [A1].", 45), nil
+			}
+			return strings.Repeat("Second finding [B1].", 45), nil
+		case strings.HasPrefix(system, "Synthesize"):
+			if !strings.Contains(body, "First finding") || !strings.Contains(body, "Second finding") {
+				t.Error("missing annexes")
+			}
+			return strings.Repeat("# Combined\n\nCompare [A1] and [B1].", 28), nil
+		}
+		return "", errors.New("unexpected call")
+	}
+	return r
+}
+
+func TestDeepResearchReports(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	r := fixtureResearch(t)
+	var mu sync.Mutex
+	active := map[uint64]bool{}
+	r.progress = func(e SubagentProgress) {
+		mu.Lock()
+		defer mu.Unlock()
+		if e.Phase == SubagentDone {
+			delete(active, e.ID)
+		} else {
+			active[e.ID] = true
+		}
+	}
+	// Hold each search until both planned workers are in flight.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	entered := make(chan struct{}, 2)
+	both := make(chan struct{})
+	var release sync.Once
+	search := r.search
+	r.search = func(ctx context.Context, q string, log func(string)) ([]tools.WebResult, string) {
+		select {
+		case entered <- struct{}{}:
+		case <-ctx.Done():
+			return nil, "timeout"
+		}
+		if len(entered) == 2 {
+			release.Do(func() { close(both) })
+		}
+		select {
+		case <-both:
+			return search(ctx, q, log)
+		case <-ctx.Done():
+			return nil, "timeout"
+		}
+	}
+	result, err := r.run(ctx, "Example", "Compare evidence")
+	if err != nil || strings.Contains(result, "ANNEXURE C") || !strings.Contains(result, "https://example.org/one") {
+		t.Fatal(result, err)
+	}
+	if len(active) != 0 {
+		t.Fatal("progress left active")
+	}
+	md, _, _ := strings.Cut(result, "\n")
+	if !filepath.IsLocal(md) || filepath.Base(md) != "My_Report.md" {
+		t.Fatal(md)
+	}
+	dir := filepath.Join(r.workspace, filepath.Dir(md))
+	for _, name := range []string{"My_Report", "ANNEXURE_A_First", "ANNEXURE_B_Second"} {
+		for _, ext := range []string{".md", ".pdf"} {
+			raw, err := os.ReadFile(filepath.Join(dir, name+ext))
+			if err != nil || len(raw) == 0 || ext == ".pdf" && !strings.HasPrefix(string(raw), "%PDF-") {
+				t.Fatal(name, ext, err)
+			}
+		}
+	}
+}
+func TestResearchFailureModes(t *testing.T) {
+	r := fixtureResearch(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := r.run(ctx, "x", ""); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	r.allowed = func() bool { return false }
+	if _, err := r.run(t.Context(), "x", ""); err == nil {
+		t.Fatal("ignored permissions")
+	}
+	r = fixtureResearch(t)
+	r.fetch = func(context.Context, string) string { return "" }
+	if _, err := r.run(t.Context(), "x", ""); err == nil {
+		t.Fatal("fabricated evidence")
+	}
+	r = fixtureResearch(t)
+	r.ask = func(context.Context, string, string, int) (string, error) { return "fake [A99]", nil }
+	if _, err := r.write(t.Context(), "", "", []string{"[A1] https://example.org"}, 256); err == nil {
+		t.Fatal("bad citation accepted")
+	}
+	if _, err := r.plan(t.Context(), "x"); err == nil {
+		t.Fatal("invalid plan accepted")
+	}
+}
+func TestResearchWorkspaceBoundary(t *testing.T) {
+	r := fixtureResearch(t)
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(r.workspace, "research")); err != nil {
+		t.Skip(err)
+	}
+	if _, err := r.run(t.Context(), "x", ""); err == nil {
+		t.Fatal("wrote outside workspace")
+	}
+}
+
+func TestResearchBucketEnforced(t *testing.T) {
+	r := fixtureResearch(t)
+	r.settings.MaxResearchAgents = 3
+	ask := r.ask
+	r.ask = func(ctx context.Context, system, body string, n int) (string, error) {
+		if strings.HasPrefix(system, "Generate") {
+			return "offline", nil
+		}
+		if strings.HasPrefix(system, "Synthesize") {
+			t.Error("synthesized incomplete research")
+		}
+		return ask(ctx, system, body, n)
+	}
+	if _, err := r.run(t.Context(), "topic", ""); err == nil || !strings.Contains(err.Error(), "ANNEXURE C - Missing: evidence bucket incomplete (0/2048") {
+		t.Fatal(err)
+	}
+}
+func TestResearchFollowUp(t *testing.T) {
+	r := fixtureResearch(t)
+	r.settings.ResearchContextTokens = 10000
+	searches, folds := 0, 0
+	r.ask = func(ctx context.Context, system, body string, n int) (string, error) {
+		switch {
+		case strings.HasPrefix(system, "Generate"):
+			searches++
+			return "three\nfour\nfive", nil
+		case strings.HasPrefix(system, "Condense"):
+			folds++
+			return "notes [A1]", nil
+		case strings.HasPrefix(system, "Write"):
+			return strings.Repeat("finding [A1]", 70), nil
+		}
+		return "", errors.New("unexpected request")
+	}
+	r.fetch = func(ctx context.Context, u string) string {
+		if strings.HasSuffix(u, "two") {
+			u = "https://example.org/one"
+		}
+		return u + strings.Repeat("x", 9000)
+	}
+	m := r.investigate(t.Context(), "test", researchTask{Queries: []string{"one", "two"}}, 0)
+	if m.err != nil || m.tokens != 10000 || searches != 1 || folds == 0 || len(m.sources) != 4 {
+		t.Fatal(m, searches, folds)
+	}
+}
+
+func TestResearchRetriesInPlace(t *testing.T) {
+	r := fixtureResearch(t)
+	r.settings.QuotaRetryDelay = 0
+	r.settings.APIRetryDelay = 0
+	search, fetch, ask := r.search, r.fetch, r.ask
+	searches, reads, writes := 0, 0, 0
+	r.search = func(ctx context.Context, q string, log func(string)) ([]tools.WebResult, string) {
+		searches++
+		if searches == 1 {
+			return nil, "Search failed: HTTP 429"
+		}
+		return search(ctx, q, log)
+	}
+	r.fetch = func(ctx context.Context, url string) string {
+		reads++
+		if reads == 1 {
+			return "Error fetching URL: HTTP 503"
+		}
+		return fetch(ctx, url)
+	}
+	r.ask = func(ctx context.Context, system, body string, n int) (string, error) {
+		writes++
+		switch writes {
+		case 1:
+			return "", errors.New("HTTP 400: context_length_exceeded")
+		case 2:
+			return "", nil
+		case 3:
+			return "bad citation [A99]", nil
+		case 4:
+			return "too short [A1]", nil
+		}
+		return ask(ctx, system, body, n)
+	}
+	m := r.investigate(t.Context(), "test", researchTask{Prompt: "one"}, 0)
+	if m.err != nil || searches != 2 || reads != 2 || writes != 5 || m.tokens != 2048 {
+		t.Fatal(m.err, searches, reads, writes, m.tokens)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	r.settings.QuotaRetryDelay = 120
+	err := r.retryWeb(ctx, func() string { cancel(); return "HTTP 429" })
+	if !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+}

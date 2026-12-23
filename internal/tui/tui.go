@@ -158,6 +158,7 @@ func IsIPhoneMode() bool {
 }
 
 type Model struct {
+	background         *screenBackground
 	providerRetries    []*react.ProviderRetry
 	uninstall          *uninstallPlan
 	brand              brandLine
@@ -814,7 +815,7 @@ func (m *Model) flushFinalizedCmd() tea.Cmd {
 			state.flushedCount = end
 		}
 		if len(chunks) > 0 {
-			cmds = append(cmds, tea.Println(strings.Join(chunks, "\n\n")+"\n"))
+			cmds = append(cmds, tea.Println(m.background.paint(strings.Join(chunks, "\n\n"), m.width)+"\n"))
 		}
 	}
 	if len(cmds) == 0 {
@@ -2701,6 +2702,7 @@ func (m *Model) applyThemePalette(palette ThemePalette) {
 	m.brand = brandLine{}
 	userHighlight, agentHighlight := m.sty.userMessageHighlight, m.sty.agentMessageHighlight
 	m.sty = buildStyles(palette)
+	m.background.set(palette.BgBase)
 	m.sty.setMessageHighlights(userHighlight, agentHighlight)
 	styleComposerInputs(m.sty.Palette, &m.input, &m.passInput)
 	if m.input.Focused() {
@@ -3610,6 +3612,10 @@ func (m *Model) renderActiveOverlay(w, h int) string {
 }
 
 func (m *Model) View() string {
+	return m.background.paint(m.screenView(), m.width)
+}
+
+func (m *Model) screenView() string {
 	if m.quitting || !m.sizeReady {
 		return ""
 	}

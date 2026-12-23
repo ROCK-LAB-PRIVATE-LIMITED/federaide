@@ -28,6 +28,7 @@ var externalBuiltinTools = []manageableTool{
 	{id: "dispatch_subagent", label: "dispatch_subagent", alwaysSafe: true},
 	{id: "read", label: "read"},
 	{id: "search_web", label: "search_web", alwaysSafe: true},
+	{id: "perform_research", label: "perform_research"},
 	{id: "fetch_url", label: "fetch_url"},
 	{id: "save_file", label: "save_file"},
 	{id: "edit_file", label: "edit_file"},

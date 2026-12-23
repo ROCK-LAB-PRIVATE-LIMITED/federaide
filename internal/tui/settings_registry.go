@@ -145,6 +145,18 @@ func formatSkillRepositories(repositories []string) string {
 	return strings.Join(repositories, ", ")
 }
 
+func researchSetting(key, label string, field func(*config.GlobalSettings) *int, low, high int) globalSettingSpec {
+	return globalField(key, field, func(current int) cmdNode {
+		return cmdNode{Desc: uiText(label), NeedsArg: true, Children: settingValueHint("<int>", strconv.Itoa(current))}
+	}, "%d", func(v string) (int, string) {
+		n, err := strconv.Atoi(strings.TrimSpace(v))
+		if err != nil || n < low || n > high {
+			return 0, fmt.Sprintf(uiText("research_setting_range"), low, high)
+		}
+		return n, ""
+	})
+}
+
 var globalSettingSpecs = []globalSettingSpec{
 	{key: "language",
 		completion: func(_ config.GlobalSettings) cmdNode {
@@ -466,6 +478,9 @@ var globalSettingSpecs = []globalSettingSpec{
 			return f, ""
 		},
 	),
+	researchSetting("max_research_agents", "research_agents", func(gs *config.GlobalSettings) *int { return &gs.MaxResearchAgents }, 1, 10),
+	researchSetting("research_context_tokens", "research_context", func(gs *config.GlobalSettings) *int { return &gs.ResearchContextTokens }, 2048, 128000),
+	researchSetting("research_min_length", "research_length", func(gs *config.GlobalSettings) *int { return &gs.ResearchMinLength }, 256, 32000),
 	globalField("max_search_results", func(gs *config.GlobalSettings) *int { return &gs.MaxSearchResults },
 		func(current int) cmdNode {
 			return cmdNode{Desc: fmt.Sprintf(uiText("max_search_results_cur_d"), current), NeedsArg: true, Children: settingValueHint("<int>", fmt.Sprintf("%d", current))}

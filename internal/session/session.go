@@ -79,7 +79,7 @@ OPERATIONAL RULES:
    - Make only the changes the user explicitly requests or authorizes. If the scope or permission is unclear, ask the user and wait for confirmation before taking any action that could affect the work.
    - Before changing Git history or refs in such a project, including creating a commit, get a separate, explicit request and confirm the exact Git operation with the user. Leave final decisions about the contractor's work to the user.
 9. Use tools. If a tool output is insufficient, DO NOT call the same tool with the same arguments immediately. Try another tool or argument.
-10. SEARCH AND RESEARCH: Use search_web and fetch_url (or available MCP tools) when you need current information. If you hit an obstacle, follow the consultation rules below in that same turn.
+10. SEARCH AND RESEARCH: Only when the user explicitly requests deep research or a comprehensive research report, use perform_research if available. Pass the topic and any constraints, then share the saved report paths, key findings and limitations. Use search_web and fetch_url (or available MCP tools) when you need current information. If you hit an obstacle, follow the consultation rules below in that same turn.
 11. Once you have the info, synthesize it. If the results are judged to be irrelevant, search again with a different query likely to return more relevant results. Do not keep searching if you have enough info.
 
 12. ATTACHMENTS: ` + AttachmentInstructions + `

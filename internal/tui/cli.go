@@ -157,6 +157,7 @@ func clearTerminal() {
 // Keep each renderer row on one physical row even when the terminal and Go
 // disagree on the cell width of a grapheme.
 type altScreenKeyboardOutput struct {
+	background *screenBackground
 	*os.File
 	inline          bool
 	clearScrollback bool
@@ -173,6 +174,7 @@ func (out altScreenKeyboardOutput) WriteString(s string) (int, error) {
 		}
 		n, err := out.File.WriteString(s)
 		if err == nil {
+			out.background.apply()
 			_, err = out.File.WriteString(terminalScreenEnter(out.keyboardFlags))
 		}
 		return n, err
@@ -180,6 +182,7 @@ func (out altScreenKeyboardOutput) WriteString(s string) (int, error) {
 		_, _ = out.File.WriteString(terminalScreenLeave(out.keyboardFlags))
 		n, err := out.File.WriteString(s)
 		if err == nil && out.inline {
+			out.background.apply()
 			_, err = out.File.WriteString(ansi.ResetModeAutoWrap)
 		}
 		return n, err
@@ -336,7 +339,9 @@ func RunCLI(opts CLIOptions) {
 	inline := interactiveOutput && !useAltScreen
 	keyboardFlags := terminalKeyboardFlags(runtime.GOOS, iphoneMode.Load())
 	if interactiveOutput {
-		progOpts = append(progOpts, tea.WithOutput(altScreenKeyboardOutput{File: os.Stdout, inline: inline, clearScrollback: iphoneMode.Load(), keyboardFlags: keyboardFlags}))
+		model.background = &screenBackground{out: os.Stdout}
+		model.background.set(model.sty.Palette.BgBase)
+		progOpts = append(progOpts, tea.WithOutput(altScreenKeyboardOutput{background: model.background, File: os.Stdout, inline: inline, clearScrollback: iphoneMode.Load(), keyboardFlags: keyboardFlags}))
 		if model.chatViewport != nil && model.mouseOn {
 			progOpts = append(progOpts, tea.WithMouseCellMotion())
 		}
@@ -350,7 +355,10 @@ func RunCLI(opts CLIOptions) {
 	if inline {
 		_, _ = os.Stdout.WriteString(terminalScreenEnter(keyboardFlags))
 	}
-	_, err = p.Run()
+	func() {
+		defer model.background.reset()
+		_, err = p.Run()
+	}()
 	model.stopVoice()
 	model.stopMic()
 	if model.reindex != nil {

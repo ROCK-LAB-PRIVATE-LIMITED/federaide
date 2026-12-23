@@ -527,6 +527,7 @@ func (b *ideBuffer) render(sty Styles, width, rows int, match *ideRange) []strin
 			span.highlight = highlightCodeLine(sty, ideDisplayText(line.text[span.start:span.end]), false)
 		}
 		text := strings.Repeat(" ", padding) + span.highlight
+		text = b.withIndentGuides(sty, pos, span, width, text)
 		if match != nil && pos.line >= match.start.row && pos.line <= match.end.row {
 			start, end := span.start, span.end
 			if pos.line == match.start.row {
@@ -555,7 +556,7 @@ func (b *ideBuffer) render(sty Styles, width, rows int, match *ideRange) []strin
 					text = ansi.Cut(text, 0, width-1) + cursorStyle.Render(" ")
 				}
 			} else {
-				text += cursorStyle.Render(" ")
+				text = ansi.Cut(text, 0, x) + cursorStyle.Render(" ") + ansi.Cut(text, x+1, width)
 			}
 		}
 		number := strings.Repeat(" ", gutterWidth-3)

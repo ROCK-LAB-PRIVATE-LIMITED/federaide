@@ -77,9 +77,10 @@ type ThemePalette struct {
 }
 
 type Styles struct {
-	ThemeName  string
-	Palette    ThemePalette
-	gitChanged lipgloss.Style
+	indentGuide lipgloss.Style
+	ThemeName   string
+	Palette     ThemePalette
+	gitChanged  lipgloss.Style
 
 	HeaderTitle    lipgloss.Style
 	HeaderMeta     lipgloss.Style
@@ -412,9 +413,10 @@ func buildStyles(p ThemePalette) Styles {
 	h1Ink := ContrastInk(p.Primary, p.OnPrimary, p.FgBase)
 
 	return Styles{
-		ThemeName:  p.Name,
-		Palette:    p,
-		gitChanged: lipgloss.NewStyle().Foreground(lipgloss.Color(ContrastInk(p.BgBase, "#62D697", "#26753A"))),
+		ThemeName:   p.Name,
+		Palette:     p,
+		indentGuide: lipgloss.NewStyle().Foreground(lipgloss.Color(BlendHex(p.BgBase, p.Primary, 0.6))),
+		gitChanged:  lipgloss.NewStyle().Foreground(lipgloss.Color(ContrastInk(p.BgBase, "#62D697", "#26753A"))),
 
 		HeaderTitle:    lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(p.FgBase)),
 		HeaderMeta:     lipgloss.NewStyle().Foreground(lipgloss.Color(p.FgSubtle)),

@@ -58,13 +58,14 @@ type settingsFormState struct {
 	userMessageHighlightColor  string
 	agentMessageHighlightColor string
 
-	searchProvider    string
-	searxngURL        string
-	searchPacingStr   string
-	maxSearchStr      string
-	scraperMaxBytes   string
-	scraperTimeoutStr string
-	scraperMaxTokStr  string
+	researchAgents, researchContext, researchLength string
+	searchProvider                                  string
+	searxngURL                                      string
+	searchPacingStr                                 string
+	maxSearchStr                                    string
+	scraperMaxBytes                                 string
+	scraperTimeoutStr                               string
+	scraperMaxTokStr                                string
 
 	maxRetriesStr   string
 	retryDelayStr   string
@@ -101,6 +102,16 @@ func floatValidator(minVal *float64, maxVal *float64) func(string) error {
 		}
 		if maxVal != nil && f > *maxVal {
 			return fmt.Errorf(uiText("must_be_3g"), *maxVal)
+		}
+		return nil
+	}
+}
+
+func researchValidator(low, high int) func(string) error {
+	return func(s string) error {
+		n, err := strconv.Atoi(strings.TrimSpace(s))
+		if err != nil || n < low || n > high {
+			return fmt.Errorf(uiText("research_setting_range"), low, high)
 		}
 		return nil
 	}
@@ -163,9 +174,10 @@ func (m *Model) startSettingsForm() tea.Cmd {
 		userMessageHighlightColor:  gs.UserMessageHighlightColor,
 		agentMessageHighlightColor: gs.AgentMessageHighlightColor,
 
-		searchProvider:    gs.SearchProvider,
-		searxngURL:        gs.SearXNGURL,
-		searchPacingStr:   fmt.Sprintf("%.1f", gs.SearchPacingDelay),
+		searchProvider:  gs.SearchProvider,
+		searxngURL:      gs.SearXNGURL,
+		searchPacingStr: fmt.Sprintf("%.1f", gs.SearchPacingDelay),
+		researchAgents:  strconv.Itoa(gs.MaxResearchAgents), researchContext: strconv.Itoa(gs.ResearchContextTokens), researchLength: strconv.Itoa(gs.ResearchMinLength),
 		maxSearchStr:      strconv.Itoa(gs.MaxSearchResults),
 		scraperMaxBytes:   strconv.FormatInt(gs.ScraperMaxBytes, 10),
 		scraperTimeoutStr: fmt.Sprintf("%.1f", gs.ScraperTimeout),
@@ -311,6 +323,9 @@ func (m *Model) startSettingsForm() tea.Cmd {
 				Title(uiText("max_web_search_results")).
 				Value(&sf.maxSearchStr).
 				Validate(intValidator(1)),
+			huh.NewInput().Title(uiText("research_agents")).Value(&sf.researchAgents).Validate(researchValidator(1, 10)),
+			huh.NewInput().Title(uiText("research_context")).Value(&sf.researchContext).Validate(researchValidator(2048, 128000)),
+			huh.NewInput().Title(uiText("research_length")).Value(&sf.researchLength).Validate(researchValidator(256, 32000)),
 			huh.NewInput().
 				Title(uiText("scraper_max_size_bytes")).
 				Value(&sf.scraperMaxBytes).
@@ -435,6 +450,9 @@ func (m *Model) finishSettingsForm() tea.Cmd {
 	}
 	gs.UseOSKeychain = sf.useOSKeychain
 
+	gs.MaxResearchAgents, _ = strconv.Atoi(strings.TrimSpace(sf.researchAgents))
+	gs.ResearchContextTokens, _ = strconv.Atoi(strings.TrimSpace(sf.researchContext))
+	gs.ResearchMinLength, _ = strconv.Atoi(strings.TrimSpace(sf.researchLength))
 	gs.SearchProvider = sf.searchProvider
 	if su := strings.TrimSpace(sf.searxngURL); su != "" {
 		gs.SearXNGURL = su

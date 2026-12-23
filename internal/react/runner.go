@@ -614,9 +614,35 @@ func BuildToolRegistry(
 		exec     func(ctx context.Context, args map[string]any) string
 	}
 
+	// Research has a single confirmation covering public reads and new report
+	// files. Never let it re-enable capabilities explicitly disabled by the user.
+	researchAllowed := func() bool {
+		current := agent
+		if am != nil {
+			if a, ok := am.GetAgent(agent.Name); ok {
+				current = a
+			}
+		}
+		for _, name := range []string{researchTool, "search_web", "fetch_url", "save_file", "renderpdf"} {
+			if agent.ToolPermission(name) == config.ToolDisabled || current.ToolPermission(name) == config.ToolDisabled {
+				return false
+			}
+		}
+		ok, _ := checkToolPermission(researchTool)
+		return ok
+	}
 	var workers subagentGroup
 	peerNames := mesh.PeerTeamNames(paths, "")
 	builtins := []builtinSpec{
+		{def: researchDefinition(), highPriv: true, exec: func(ctx context.Context, args map[string]any) string {
+			provider := agent
+			if am != nil {
+				if current, ok := am.GetAgent(agent.Name); ok {
+					provider.UseBackup = current.UseBackup
+				}
+			}
+			return performResearch(ctx, args, paths.WorkspaceDir(), provider, client, reg, hooks, logForAgent, researchAllowed)
+		}},
 		{
 			def: subagentDefinition(),
 			exec: func(ctx context.Context, args map[string]any) string {
@@ -919,6 +945,9 @@ func BuildToolRegistry(
 		registerCandidate(commonSkillsTool, commonSkillsDefinition(), false, searchCommonSkills)
 	}
 	for _, b := range builtins {
+		if b.def.Function.Name == researchTool && !researchAllowed() {
+			continue
+		}
 		if b.def.Function.Name == "send_team_dispatch" && len(peerNames) == 0 {
 			continue
 		}
