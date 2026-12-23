@@ -62,3 +62,39 @@ func TestRegressionSelectionLimits(t *testing.T) {
 		t.Fatalf("%.300s", s)
 	}
 }
+
+func TestSelectionClipboardBeyondForwardingBudget(t *testing.T) {
+	dir := t.TempDir()
+	selected := func(string) bool { return true }
+	for _, n := range []int{1, 3} {
+		var paths []string
+		var want strings.Builder
+		for i := 0; i < n; i++ {
+			name := string(rune('a'+i)) + ".txt"
+			path := filepath.Join(dir, name)
+			text := strings.Repeat("x", (2<<20)/n+1) + "終\n"
+			if err := os.WriteFile(path, []byte(text), 0600); err != nil {
+				t.Fatal(err)
+			}
+			paths = append(paths, path)
+			if i > 0 {
+				want.WriteString("\n\n")
+			}
+			want.WriteString("--- " + name + " ---\n" + text)
+		}
+		for _, low := range []bool{false, true} {
+			for _, forward := range []bool{false, true} {
+				got, err := CollectTextSelection(t.Context(), dir, paths, selected, low, forward)
+				if err != nil || got.Limited != (low || forward) {
+					t.Fatal(n, low, forward, err, got.Limited)
+				}
+				if !got.Limited && (got.Files != n || got.Text != want.String()) {
+					t.Fatal("incomplete clipboard copy", n, len(got.Text))
+				}
+				if (low && len(got.Text) > 256<<10) || (forward && len(got.Text) > 2<<20) {
+					t.Fatal("selection exceeded budget", len(got.Text))
+				}
+			}
+		}
+	}
+}

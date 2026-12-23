@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -33,9 +34,12 @@ func CollectTextSelection(ctx context.Context, base string, roots []string, sele
 	var out strings.Builder
 	var chunks []selectionChunk
 	seen := make(map[string]bool)
-	budget := 2 << 20
+	// Only forwarding and iSH need a selection budget.
+	budget := math.MaxInt
 	if lowMem {
 		budget = 256 << 10
+	} else if forward {
+		budget = 2 << 20
 	}
 	remaining, inspected := budget, 0
 	walk := filepath.WalkDir
@@ -117,7 +121,12 @@ func CollectTextSelection(ctx context.Context, base string, roots []string, sele
 					remaining -= int(info.Size())
 				}
 				var clipped bool
-				data, clipped, err = readTextPrefix(path, limit)
+				if !lowMem && !forward && info.Size() > 2<<20 {
+					// Validate large files incrementally so a binary can be rejected early.
+					data, _, _, clipped, err = readTextRange(ctx, path, 1, math.MaxInt, limit, false)
+				} else {
+					data, clipped, err = readTextPrefix(path, limit)
+				}
 				if err != nil || clipped {
 					result.Limited = result.Limited || clipped
 					if forward {

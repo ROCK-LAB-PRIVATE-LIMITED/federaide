@@ -308,8 +308,11 @@ the browser returns to chat.
 
 **Ctrl+C** copies marked files with `--- relative/path ---` headers based on
 the selection's common directory. PDFs, images, and other binary files contribute
-only their headers. **Ctrl+F** forwards text and supported media to the active
-agent. PDFs, images, and GIF frames use the same PNG attachment pipeline as
+only their headers. Outside iOS, copying has no app-defined size limit. Available
+memory and the system clipboard can still limit large copies.
+**Ctrl+F** forwards text and supported media to the active agent, with a 2 MiB
+text budget including headers. On iOS, both operations have a 256 KiB budget
+and inspect up to 4,096 entries. PDFs, images, and GIF frames use the same PNG attachment pipeline as
 `&file`. With no marks, **Ctrl+F** forwards the highlighted item.
 
 The editor shows line numbers and syntax highlighting. **Ctrl+O** opens a new
