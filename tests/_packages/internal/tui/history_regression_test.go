@@ -117,3 +117,14 @@ func TestRegressionPeerPolicy(t *testing.T) {
 		t.Fatal("new peer inherited policy")
 	}
 }
+
+func TestCredentialSettingsSkipHistory(t *testing.T) {
+	m := regModel(t)
+	for _, cmd := range []string{"/edit_agent Rita api_key fixture", "/edit_agents Rita backup_api_key fixture", "/edit Rita api_key fixture", "/edit Rita backup_api_key fixture", "/settings embedding_api_key fixture"} {
+		before := len(m.history)
+		m.handleChatSubmit(cmd, nil)
+		if len(m.history) != before {
+			t.Fatal("credential added to history")
+		}
+	}
+}

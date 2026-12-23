@@ -42,8 +42,8 @@ func (v *textStreamValidator) accept(data []byte, eof bool) error {
 
 // Stream the whole text file to find its actual tail without retaining the
 // middle. Long lines need a byte limit because line counts alone do not help.
-func defaultTextPreview(ctx context.Context, path, display string, maxBytes, maxLines int, lowMem bool) (string, error) {
-	f, err := os.Open(path)
+func defaultTextPreview(ctx context.Context, workspace, path, display string, maxBytes, maxLines int, lowMem bool) (string, error) {
+	f, err := os.OpenInRoot(workspace, path)
 	if err != nil {
 		return "", err
 	}

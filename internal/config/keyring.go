@@ -416,6 +416,9 @@ func (k *Keystore) updateFallback(userKey string, value []byte, remove bool) err
 	if !k.unlocked {
 		return ErrKeystoreLocked
 	}
+	// Another team or bridge instance may have saved grants since our
+	// last read. Merge this change into the current file, not the cache.
+	k.fallbackLoaded = false
 	m, err := k.readFallbackMapLocked()
 	if err != nil {
 		return err

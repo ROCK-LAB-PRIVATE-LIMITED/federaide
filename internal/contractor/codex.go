@@ -89,7 +89,7 @@ func (j *Job) codexServer(ctx context.Context, stdin io.Writer, stdout io.Reader
 	}
 	defer j.setInterjection(nil)
 	for {
-		line, readErr := reader.ReadBytes('\n')
+		line, readErr := readProtocolLine(reader)
 		if len(line) == 0 && readErr != nil {
 			if errors.Is(readErr, io.EOF) {
 				break

@@ -174,7 +174,7 @@ func (k *Keystore) ManagedSecretNames(team string) ([]string, error) {
 
 func (k *Keystore) UpdateManagedSecret(team, name string, value []byte) error {
 	name = strings.ToLower(strings.TrimSpace(name))
-	if team == "" || !mnemonicPattern.MatchString(name) || len(value) > 64<<10 || bytes.IndexByte(value, 0) >= 0 || !utf8.Valid(value) {
+	if team == "" || !mnemonicPattern.MatchString(name) || (len(value) > 0 && len(value) < 3) || len(value) > 64<<10 || bytes.IndexByte(value, 0) >= 0 || !utf8.Valid(value) {
 		return ErrInvalidMnemonic
 	}
 	k.managedSecretsMu.Lock()

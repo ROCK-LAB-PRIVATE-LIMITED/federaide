@@ -18,6 +18,7 @@ import (
 
 	"github.com/go-images/heif"
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/selfupdate"
 	_ "golang.org/x/image/bmp"
 	_ "golang.org/x/image/webp"
 )
@@ -71,7 +72,7 @@ func renderImageToPNGs(ctx context.Context, path string, request pdfPageRange) (
 	if !lowMem {
 		return renderImageFrames(ctx, path, cacheDir, request, false)
 	}
-	exe, err := os.Executable()
+	exe, err := selfupdate.Executable()
 	if err != nil {
 		return renderedPDF{}, err
 	}

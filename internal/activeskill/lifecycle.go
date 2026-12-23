@@ -182,11 +182,24 @@ func (l Library) Revise(ctx context.Context, name string, rev Revision) (string,
 			}
 			content = strings.Join(lines[:rev.StartLine-1], "") + content + strings.Join(lines[rev.EndLine:], "")
 		}
+		if file != "manual.md" && m.Passed {
+			m.Passed = false
+			if err := saveManifest(path, m); err != nil {
+				return "", err
+			}
+		}
 		if err := writeSkillFile(root, file, filter.Redact(content)); err != nil {
 			return "", err
 		}
 	case "test":
-		return l.run(ctx, path, m, m.TestInput, false, filter)
+		out, err := l.run(ctx, path, m, m.TestInput, false, filter)
+		if m.Passed != (err == nil) {
+			m.Passed = err == nil
+			if saveErr := saveManifest(path, m); saveErr != nil {
+				return out, saveErr
+			}
+		}
+		return out, err
 	case "commit", "documentation":
 	default:
 		return "", invalid()

@@ -1,6 +1,7 @@
 package contractor
 
 import (
+	"bufio"
 	"strings"
 	"testing"
 	"time"
@@ -44,5 +45,15 @@ func TestCodexDisplayTextIsSanitizedBeforeItLeavesTheJob(t *testing.T) {
 	finished := job.Wait(t.Context(), 5*time.Second)
 	if finished.State != "completed" || finished.Output != "Report ready\nবাংলা 📄" || finished.Diagnostic != "diagnostic\n" {
 		t.Fatalf("unexpected result: %+v", finished)
+	}
+}
+
+func TestProtocolLineLimit(t *testing.T) {
+	line := strings.Repeat("x", 8192) + "\n"
+	if got, err := readProtocolLine(bufio.NewReader(strings.NewReader(line))); err != nil || string(got) != line {
+		t.Fatal("fragmented line", err)
+	}
+	if got, err := readProtocolLine(bufio.NewReader(strings.NewReader(strings.Repeat("x", 16<<20) + "\n"))); err != bufio.ErrTooLong || got != nil {
+		t.Fatal("oversize line", err)
 	}
 }

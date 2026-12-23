@@ -101,3 +101,15 @@ func TestAgentSchemaControlsRelationAndResolution(t *testing.T) {
 		t.Fatal("deleting the override did not hide the resolution state")
 	}
 }
+
+func TestCachedSchemaIsIndependent(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	initial := LoadAffectSchema(true)
+	copy := LoadAffectSchema(false)
+	copy.Axes[0].ID = "modified"
+	if LoadAffectSchema(false).Axes[0].ID != initial.Axes[0].ID {
+		t.Fatal("cached axis mutated")
+	}
+}

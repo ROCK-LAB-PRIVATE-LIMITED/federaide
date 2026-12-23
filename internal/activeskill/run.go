@@ -159,7 +159,7 @@ func cleanEnvironment() []string {
 	for _, item := range os.Environ() {
 		key, _, _ := strings.Cut(item, "=")
 		key = strings.ToUpper(key)
-		if !strings.HasPrefix(key, "GIT_") && !strings.HasPrefix(key, "FEDLITE_SECRET_") && key != "VIRTUAL_ENV" {
+		if !strings.HasSuffix(key, "_API_KEY") && !strings.HasSuffix(key, "_API_TOKEN") && !strings.HasPrefix(key, "GIT_") && !strings.HasPrefix(key, "FEDLITE_SECRET_") && key != "VIRTUAL_ENV" {
 			clean = append(clean, item)
 		}
 	}

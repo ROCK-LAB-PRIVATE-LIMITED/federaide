@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRegressionCodexMultimodal(t *testing.T) {
@@ -50,7 +51,11 @@ func TestRegressionInterleavedCodexCalls(t *testing.T) {
 	} {
 		b.WriteString("data: " + line + "\n\n")
 	}
-	code, _, raw := translateCodexResponseToChatCompletions([]byte(b.String()), false)
+	var buf strings.Builder
+	if err := translateCodexResponseToChatCompletions(strings.NewReader(b.String()), &buf, "fixture", false); err != nil {
+		t.Fatal(err)
+	}
+	raw := []byte(buf.String())
 	var resp struct {
 		Choices []struct {
 			Message struct {
@@ -58,8 +63,8 @@ func TestRegressionInterleavedCodexCalls(t *testing.T) {
 			}
 		}
 	}
-	if e := json.Unmarshal(raw, &resp); e != nil || code != 200 || len(resp.Choices) != 1 {
-		t.Fatal(code, string(raw), e)
+	if e := json.Unmarshal(raw, &resp); e != nil || len(resp.Choices) != 1 {
+		t.Fatal(string(raw), e)
 	}
 	calls := resp.Choices[0].Message.Calls
 	if len(calls) != 3 {
@@ -110,5 +115,23 @@ func TestRegressionDeviceAuthCancellation(t *testing.T) {
 		if e := store.RunAuth(t.Context(), "device", nil); e == nil {
 			t.Fatal("invalid device response accepted")
 		}
+	}
+}
+
+func TestCodexLiveChunkBeforeCompletion(t *testing.T) {
+	upstream, send := io.Pipe()
+	defer send.Close()
+	stream := codexStream(upstream, "fixture")
+	defer stream.Close()
+	go io.WriteString(send, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"hello\"}\n\n")
+	received := make(chan string, 1)
+	go func() { b := make([]byte, 4096); n, _ := stream.Read(b); received <- string(b[:n]) }()
+	select {
+	case chunk := <-received:
+		if !strings.Contains(chunk, "\"model\":\"fixture\"") || !strings.Contains(chunk, "hello") {
+			t.Fatal(chunk)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("response was buffered")
 	}
 }

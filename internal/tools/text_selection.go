@@ -123,9 +123,9 @@ func CollectTextSelection(ctx context.Context, base string, roots []string, sele
 				var clipped bool
 				if !lowMem && !forward && info.Size() > 2<<20 {
 					// Validate large files incrementally so a binary can be rejected early.
-					data, _, _, clipped, err = readTextRange(ctx, path, 1, math.MaxInt, limit, false)
+					data, _, _, clipped, err = readTextRange(ctx, filepath.Dir(path), filepath.Base(path), 1, math.MaxInt, limit, false)
 				} else {
-					data, clipped, err = readTextPrefix(path, limit)
+					data, clipped, err = readTextPrefix(filepath.Dir(path), filepath.Base(path), limit)
 				}
 				if err != nil || clipped {
 					result.Limited = result.Limited || clipped

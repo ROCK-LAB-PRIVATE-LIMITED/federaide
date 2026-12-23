@@ -298,7 +298,7 @@ func (am *AgentManager) CheckNewAgentName(name string) error {
 }
 
 func validateAgentFileName(name string) error {
-	if name == "" || strings.TrimSpace(name) != name || strings.ContainsAny(name, "/\\:\r\n\x00") {
+	if name == "." || name == ".." || name == "" || strings.TrimSpace(name) != name || strings.ContainsAny(name, "/\\:\r\n\x00") {
 		return fmt.Errorf("enter a name without path separators")
 	}
 	switch strings.ToLower(name) {
@@ -326,6 +326,9 @@ func (am *AgentManager) checkNewAgentNameLocked(name string) error {
 func (am *AgentManager) AddAgent(agent config.AgentConfig, saveCredentials func() error) error {
 	am.mu.Lock()
 	defer am.mu.Unlock()
+	return am.addAgentLocked(agent, saveCredentials)
+}
+func (am *AgentManager) addAgentLocked(agent config.AgentConfig, saveCredentials func() error) error {
 	if err := am.checkNewAgentNameLocked(agent.Name); err != nil {
 		return err
 	}
@@ -394,9 +397,101 @@ func (am *AgentManager) SetBackupProvider(ctx context.Context, name string, useB
 	return nil
 }
 
+// RenameAgent holds the profile lock through the move. Never merge a
+// destination with another profile's credentials or persistent state.
+func (am *AgentManager) RenameAgent(old, name string) (err error) {
+	am.mu.Lock()
+	defer am.mu.Unlock()
+	agent, ok := am.agents[old]
+	if !ok || !filepath.IsLocal(old) || filepath.Base(old) != old || old == "." {
+		return os.ErrInvalid
+	}
+	if err := am.checkNewAgentNameLocked(name); err != nil {
+		return err
+	}
+	var undo []func() error
+	defer func() {
+		if err != nil {
+			for i := len(undo) - 1; i >= 0; i-- {
+				err = errors.Join(err, undo[i]())
+			}
+		}
+	}()
+	agent.Name = name
+	if err := am.addAgentLocked(agent, func() error {
+		for _, backup := range []bool{false, true} {
+			src, dst := am.keys.AgentKeyringUser(old, backup), am.keys.AgentKeyringUser(name, backup)
+			if _, e := am.keys.Get(dst); !errors.Is(e, config.ErrSecretNotFound) {
+				if e == nil {
+					return os.ErrExist
+				}
+				return e
+			}
+			value, e := am.keys.Get(src)
+			if errors.Is(e, config.ErrSecretNotFound) {
+				continue
+			}
+			if e != nil {
+				return e
+			}
+			if e := am.keys.Set(dst, value); e != nil {
+				return e
+			}
+			undo = append(undo, func() error { return am.keys.Delete(dst) })
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	undo = append(undo, func() error { return am.deleteAgentLocked(name) })
+	for _, kind := range []string{"memory", "skills"} {
+		base := filepath.Join(am.paths.AgentsDir(), kind)
+		src, dst := filepath.Join(base, config.SafeAgentName(old)), filepath.Join(base, config.SafeAgentName(name))
+		if _, e := os.Lstat(dst); !os.IsNotExist(e) {
+			if e == nil {
+				return os.ErrExist
+			}
+			return e
+		}
+		if _, e := os.Lstat(src); os.IsNotExist(e) {
+			continue
+		} else if e != nil {
+			return e
+		}
+		if e := os.Rename(src, dst); e != nil {
+			return e
+		}
+		undo = append(undo, func() error { return os.Rename(dst, src) })
+	}
+	if am.GetDefaultAgentName() == old {
+		if e := am.SetDefaultAgentName(name); e != nil {
+			return e
+		}
+		undo = append(undo, func() error { return am.SetDefaultAgentName(old) })
+	}
+	for _, backup := range []bool{false, true} {
+		src := am.keys.AgentKeyringUser(old, backup)
+		value, e := am.keys.Get(src)
+		if errors.Is(e, config.ErrSecretNotFound) {
+			continue
+		}
+		if e != nil {
+			return e
+		}
+		if e := am.keys.Delete(src); e != nil {
+			return e
+		}
+		undo = append(undo, func() error { return am.keys.Set(src, value) })
+	}
+	return am.deleteAgentLocked(old)
+}
+
 func (am *AgentManager) DeleteAgent(name string) error {
 	am.mu.Lock()
 	defer am.mu.Unlock()
+	return am.deleteAgentLocked(name)
+}
+func (am *AgentManager) deleteAgentLocked(name string) error {
 	team := am.paths.TeamDir()
 	policies, err := am.readToolPoliciesLocked(team)
 	if err != nil {

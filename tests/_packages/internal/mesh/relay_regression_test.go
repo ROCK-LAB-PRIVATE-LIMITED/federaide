@@ -1,6 +1,8 @@
 package mesh
 
 import (
+	"archive/zip"
+	"bytes"
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/tests/_fixtures"
 	"os"
@@ -65,10 +67,63 @@ func TestRegressionLocalRelay(t *testing.T) {
 	if _, err := PollInbox(a, ak, "", nil); err != nil {
 		t.Fatal(err)
 	}
+	// A newly published identity must not inherit the old peer's grant.
+	if err := ak.SaveIncomingDispatchPolicy(a.TeamDir(), pin, "fixture password", config.IncomingDispatchPolicy{Tools: []string{"read"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetSeed(b, bk, "rotated channel fixture", ""); err != nil {
+		t.Fatal(err)
+	}
+	if !PublishTeamManifest(b, bk, "Review", "About Review", "", "", nil) || !SyncRelayRepo(a, ak, "", nil) {
+		t.Fatal("identity refresh")
+	}
+	rotated, err := ScheduledDispatchFingerprint(a, "Review")
+	if err != nil || rotated == pin {
+		t.Fatal("rotation did not change peer", err)
+	}
+	if policy, err := ak.IncomingDispatchPolicy(a.TeamDir(), rotated); err != nil || len(policy.Tools) != 0 {
+		t.Fatal("new key inherited prior grant", err)
+	}
+	if old, err := ak.IncomingDispatchPolicy(a.TeamDir(), pin); err != nil || len(old.Tools) != 1 {
+		t.Fatal("original policy changed", err)
+	}
 	if !UnpublishTeam(b, bk, "Review", "", nil) || !SyncRelayRepo(a, ak, "", nil) {
 		t.Fatal("unpublish")
 	}
 	if _, err := ScheduledDispatchFingerprint(a, "Review"); err == nil {
 		t.Fatal("removed peer selectable")
+	}
+}
+
+func TestDispatchBoundaries(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	for _, s := range []string{"..", ".", "../x", "x/y", "x\\y", ""} {
+		if dispatchSegment(s) {
+			t.Fatal(s)
+		}
+	}
+	var b bytes.Buffer
+	z := zip.NewWriter(&b)
+	if _, err := z.Create("../outside"); err != nil {
+		t.Fatal(err)
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := extractDispatch(t.TempDir(), "msg", b.Bytes()); err == nil {
+		t.Fatal("accepted unsafe entry")
+	}
+	m := BundleManifest{FromTeam: "A", TargetTeam: "B", MsgID: "msg_1"}
+	if err := recordDispatch(home, m); err != nil {
+		t.Fatal(err)
+	}
+	if err := recordDispatch(home, m); !os.IsExist(err) {
+		t.Fatal("repeated dispatch", err)
+	}
+	m.FromTeam = "C"
+	if err := recordDispatch(home, m); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -117,10 +117,10 @@ func TestRegressionDocumentFontsAndStyle(t *testing.T) {
 			t.Error("accepted truncated font")
 		}
 	}
-	old := http.DefaultTransport
-	t.Cleanup(func() { http.DefaultTransport = old })
+	old := fontHTTPTransport
+	t.Cleanup(func() { fontHTTPTransport = old })
 	downloads := 0
-	http.DefaultTransport = fontTransport(func(r *http.Request) (*http.Response, error) {
+	fontHTTPTransport = fontTransport(func(r *http.Request) (*http.Response, error) {
 		var body []byte
 		switch r.URL.Host {
 		case "fonts.googleapis.com":

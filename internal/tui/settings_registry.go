@@ -310,7 +310,7 @@ var globalSettingSpecs = []globalSettingSpec{
 			}
 			gs.ChatAlignment = norm
 			SetChatAlignment(norm)
-			return v, true
+			return norm, true
 		},
 	},
 	{key: "embedding_provider",
@@ -1051,23 +1051,10 @@ func applyAgentName(edit agentSettingEdit) agentSettingResult {
 		if _, exists := m.orch.Agents.GetAgent(val); exists {
 			return agentSettingResult{cmd: m.showToast(toastError, uiText("agent_already_exists")+val), done: true}
 		}
-		pKey := m.orch.Keystore.GetAgentAPIKey(origName, false)
-		bKey := m.orch.Keystore.GetAgentAPIKey(origName, true)
-		target.Name = val
-		if err := m.orch.Agents.SaveAgent(*target); err != nil {
+		if err := m.orch.Agents.RenameAgent(origName, val); err != nil {
 			return agentSettingResult{cmd: m.showToast(toastError, uiText("save_failed")+err.Error()), done: true}
 		}
-		if pKey != "" {
-			_ = m.orch.Keystore.SetAgentAPIKey(val, false, pKey)
-		}
-		if bKey != "" {
-			_ = m.orch.Keystore.SetAgentAPIKey(val, true, bKey)
-		}
-		if err := m.orch.Agents.DeleteAgent(origName); err != nil {
-			return agentSettingResult{cmd: m.showToast(toastError, err.Error()), done: true}
-		}
-		_ = m.orch.Keystore.SetAgentAPIKey(origName, false, "")
-		_ = m.orch.Keystore.SetAgentAPIKey(origName, true, "")
+		target.Name = val
 		if wasActive {
 			m.orch.SelectAgent(val)
 		}

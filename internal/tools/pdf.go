@@ -39,6 +39,7 @@ import (
 	"github.com/go-pdfkit/reader"
 	"github.com/go-pdfkit/render"
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/selfupdate"
 )
 
 var lowMemoryPDF atomic.Bool
@@ -234,7 +235,7 @@ func runPDFSubprocess(ctx context.Context, pdfPath, outDir string, dpi float64, 
 	}
 	defer os.RemoveAll(tempDir)
 
-	exePath, err := os.Executable()
+	exePath, err := selfupdate.Executable()
 	if err != nil {
 		exePath = os.Args[0]
 	}

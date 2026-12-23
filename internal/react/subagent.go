@@ -204,26 +204,30 @@ func ToolConfirmationPolicy(ctx context.Context) func() (allowed, required bool)
 }
 
 func (entry ToolEntry) confirm(ctx context.Context, hooks Hooks, label string, args map[string]any, workspace string) string {
+	reason, _ := entry.confirmResult(ctx, hooks, label, args, workspace)
+	return reason
+}
+func (entry ToolEntry) confirmResult(ctx context.Context, hooks Hooks, label string, args map[string]any, workspace string) (string, bool) {
 	name := entry.Def.Function.Name
 	if name == "edit_file" {
 		fp, _ := args["filepath"].(string)
 		search, _ := args["search"].(string)
 		if _, _, _, reason := tools.ValidateEditFile(workspace, fp, search); reason != "" {
-			return reason
+			return reason, false
 		}
 	}
 	if entry.livePermission != nil {
 		allowed, required := entry.livePermission()
 		if !allowed || ctx.Err() != nil {
-			return i18n.T("tool_permission_changed", "Error: Tool permission changed or the action was cancelled.")
+			return i18n.T("tool_permission_changed", "Error: Tool permission changed or the action was cancelled."), false
 		}
 		if !required {
-			return ""
+			return "", false
 		}
 		ctx = context.WithValue(ctx, confirmationPolicyKey{}, entry.livePermission)
 	}
 	if hooks == nil {
-		return "Error: Tool execution requires user confirmation."
+		return "Error: Tool execution requires user confirmation.", false
 	}
 	if profile, ok := config.Contractor(name); ok {
 		args = maps.Clone(args)
@@ -236,19 +240,19 @@ func (entry ToolEntry) confirm(ctx context.Context, hooks Hooks, label string, a
 			}
 			folder, err := contractor.ResolveFolder(scope, contractorArg(args, "folder"))
 			if err != nil {
-				return i18n.Tf("contractor_failed", "Contractor failed: %s", err)
+				return i18n.Tf("contractor_failed", "Contractor failed: %s", err), false
 			}
 			args["folder"] = folder
 		}
 	}
 	ok, comment := hooks.ConfirmToolExecution(ctx, label, name, args)
 	if ctx.Err() != nil {
-		return "Error: Tool execution aborted by user."
+		return "Error: Tool execution aborted by user.", false
 	}
 	if entry.livePermission != nil {
 		allowed, _ := entry.livePermission()
 		if !allowed {
-			return i18n.T("tool_permission_changed", "Error: Tool permission changed or the action was cancelled.")
+			return i18n.T("tool_permission_changed", "Error: Tool permission changed or the action was cancelled."), false
 		}
 	}
 	if !ok {
@@ -256,9 +260,9 @@ func (entry ToolEntry) confirm(ctx context.Context, hooks Hooks, label string, a
 		if strings.TrimSpace(comment) != "" {
 			msg += " User comment: " + strings.TrimSpace(comment)
 		}
-		return msg
+		return msg, false
 	}
-	return ""
+	return "", true
 }
 
 // Use the same filtered registry both to advertise tools and to execute calls.

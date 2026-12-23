@@ -1354,16 +1354,18 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 		}
 
 		// Diff sync missing messages from session JSON into checkpointer
-		existingSet := make(map[string]bool, len(existing))
+		existingCounts := make(map[string]int, len(existing))
 		for _, m := range existing {
-			existingSet[messageKey(m)] = true
+			existingCounts[messageKey(m)]++
 		}
 		var missing []llm.Message
 		for _, m := range langchainMessages {
 			if m.Role == llm.RoleSystem {
 				continue
 			}
-			if !existingSet[messageKey(m)] {
+			if key := messageKey(m); existingCounts[key] > 0 {
+				existingCounts[key]--
+			} else {
 				missing = append(missing, m)
 			}
 		}
@@ -1618,11 +1620,12 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 							return
 						}
 						if entry.RequiresConfirmation || entry.livePermission != nil {
-							if reason := entry.confirm(ctx, r.hooks, agent.Name, parsedArgs, r.paths.WorkspaceDir()); reason != "" {
+							reason, approved := entry.confirmResult(ctx, r.hooks, agent.Name, parsedArgs, r.paths.WorkspaceDir())
+							if reason != "" {
 								rawOut = reason
 								return
 							}
-							if emotionsActive && entry.RequiresConfirmation {
+							if emotionsActive && approved {
 								affect.ApplyTelemetryEvent(r.paths, agent, "user_confirm_approved", 1.0, true, noAffect, r.sm.CurrentSessionID(), nil, "User", allAgents)
 							}
 						}
@@ -2014,6 +2017,7 @@ func (r *Runner) healAndSaveAborted(agent config.AgentConfig, partialAI string, 
 	}
 }
 
+var inlineAttachmentRE = regexp.MustCompile(`data:(?:image|application/pdf);base64,[A-Za-z0-9+/=]+`)
 var attachedImageTagRe = regexp.MustCompile(`\[Attached Image:\s*(.*?)\]`)
 
 func hydrateMessages(history []session.HistoryMessage, isVisionCapable bool, hooks Hooks, agentName string) []llm.Message {
@@ -2021,7 +2025,7 @@ func hydrateMessages(history []session.HistoryMessage, isVisionCapable bool, hoo
 	for _, hm := range history {
 		content := hm.Content
 		if !isVisionCapable {
-			content = regexp.MustCompile(`data:(?:image|application/pdf);base64,[A-Za-z0-9+/=]+`).ReplaceAllString(content, "[Attachment stripped: Agent not vision capable]")
+			content = inlineAttachmentRE.ReplaceAllString(content, "[Attachment stripped: Agent not vision capable]")
 		}
 		switch hm.Role {
 		case "system":

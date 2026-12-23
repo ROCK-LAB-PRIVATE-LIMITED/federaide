@@ -3,6 +3,8 @@ package tui
 import (
 	"context"
 	"github.com/rock-lab/fedlite/internal/config"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -24,7 +26,28 @@ func TestRegressionAgentRenameAndTools(t *testing.T) {
 	if m.toastType != toastError || o.ActiveAgent().Name != "Rita" {
 		t.Fatal("duplicate rename", m.toastText)
 	}
+	for _, kind := range []string{"memory", "skills"} {
+		dir := filepath.Join(o.Paths.AgentsDir(), kind, "Rita")
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "marker"), []byte(kind), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := o.Agents.SaveAgent(config.DefaultAgentConfig("Alice Bob")); err != nil {
+		t.Fatal(err)
+	}
+	m.handleSlashCommand("/edit Rita name Alice_Bob")
+	if m.toastType != toastError {
+		t.Fatal("credential collision accepted")
+	}
 	m.handleSlashCommand("/edit Rita name Nora")
+	for _, kind := range []string{"memory", "skills"} {
+		if b, err := os.ReadFile(filepath.Join(o.Paths.AgentsDir(), kind, "Nora", "marker")); err != nil || string(b) != kind {
+			t.Fatal(kind, err)
+		}
+	}
 	if _, ok := o.Agents.GetAgent("Rita"); ok || o.ActiveAgent().Name != "Nora" {
 		t.Fatal("rename", m.toastText)
 	}

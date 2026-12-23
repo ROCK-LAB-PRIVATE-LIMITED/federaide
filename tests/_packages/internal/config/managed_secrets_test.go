@@ -14,6 +14,9 @@ func TestManagedSecretsRedactNestedJSONAcrossTeamsAndPurge(t *testing.T) {
 	if err := k.Unlock("test-passphrase"); err != nil {
 		t.Fatal(err)
 	}
+	if err := k.UpdateManagedSecret("team", "sample", []byte("ab")); err == nil {
+		t.Fatal("short secret accepted")
+	}
 	first, second := "prefix-X\t\"secret\"", "another-secret-value"
 	for _, record := range [][3]string{{"alpha", "service", first}, {"beta", "worker", second}} {
 		if err := k.UpdateManagedSecret(record[0], record[1], []byte(record[2])); err != nil {

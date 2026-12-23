@@ -689,7 +689,7 @@ func LoadAffectSchema(forceReload bool) AffectSchema {
 	}
 
 	if !forceReload && cachedSchemaData != nil && cachedSchemaPath == p && mtime.Equal(cachedSchemaMtime) {
-		return *cachedSchemaData
+		return copySchema(*cachedSchemaData)
 	}
 
 	data := DefaultAffectSchema()

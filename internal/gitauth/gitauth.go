@@ -41,9 +41,9 @@ import (
 	"unicode"
 
 	"github.com/rock-lab/fedlite/internal/i18n"
-	"golang.org/x/crypto/chacha20poly1305"
-
+	"github.com/rock-lab/fedlite/internal/selfupdate"
 	"github.com/rock-lab/fedlite/internal/worker"
+	"golang.org/x/crypto/chacha20poly1305"
 )
 
 // ValidateRemoteURL accepts an HTTPS repository URL with credentials supplied separately.
@@ -387,7 +387,7 @@ func withAskpass(ctx context.Context, pat []byte, target string, onCompromised f
 		}
 	}()
 
-	exePath, err := os.Executable()
+	exePath, err := selfupdate.Executable()
 	if err != nil {
 		exePath = os.Args[0]
 	}

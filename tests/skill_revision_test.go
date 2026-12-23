@@ -59,6 +59,9 @@ func TestSkillRevisionsInvalidateScheduledApproval(t *testing.T) {
 		t.Fatalf("failed edit changed script: %q", out)
 	}
 	revise(activeskill.Revision{Action: "edit", File: script, StartLine: 2, EndLine: 2, Content: "echo second", Description: "Updated report", Documentation: "Updated instructions"})
+	if _, err := lib.Execute(ctx, name, nil); err == nil {
+		t.Fatal("untested edit was runnable")
+	}
 	if text := revise(activeskill.Revision{Action: "read", File: "manual"}); !strings.Contains(text, "Updated instructions") {
 		t.Fatal(text)
 	}

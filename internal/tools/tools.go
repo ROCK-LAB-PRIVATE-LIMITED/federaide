@@ -20,6 +20,7 @@ package tools
 
 import (
 	"context"
+	cryptorand "crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -67,6 +68,25 @@ func GetSafePath(workspaceDir, targetPath string) (absPath string, relPath strin
 	rel, err := filepath.Rel(baseAbs, resolved)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return "", "", errors.New("Security Violation: Path is outside the allowed directory. Access Denied.")
+	}
+	// Some media decoders need a pathname. Reject escaping links, including
+	// dangling links in paths that a caller intends to create.
+	root, err := os.OpenRoot(baseAbs)
+	if err != nil {
+		return "", "", err
+	}
+	defer root.Close()
+	for name := rel; name != "."; name = filepath.Dir(name) {
+		_, err = root.Stat(name)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return "", "", err
+		}
+		if st, e := root.Lstat(name); e == nil && st.Mode()&os.ModeSymlink != 0 {
+			return "", "", os.ErrPermission
+		}
 	}
 	return resolved, rel, nil
 }
@@ -245,7 +265,7 @@ func expandPromptReferences(ctx context.Context, workspaceDir, prompt string, lo
 				out.WriteString(leadingWS + fmt.Sprintf("[Attachment limit reached: %s]", slashDisp) + suffix)
 				continue
 			}
-			data, clipped, rErr := readTextPrefix(safePath, textBudget)
+			data, clipped, rErr := readTextPrefix(workspaceDir, dispPath, textBudget)
 			if rErr != nil {
 				if logFn != nil {
 					logFn(fmt.Sprintf("Failed to read %s: %v", slashDisp, rErr))
@@ -312,17 +332,15 @@ func expandPromptReferences(ctx context.Context, workspaceDir, prompt string, lo
 // --- save_file & edit_file ---
 
 func SaveFile(workspaceDir, targetPath, content string, logFn func(string)) string {
-	safePath, dispPath, err := GetSafePath(workspaceDir, targetPath)
+	_, dispPath, err := GetSafePath(workspaceDir, targetPath)
 	if err != nil {
 		return fmt.Sprintf("Error saving file: %v", err)
 	}
-	if err := os.MkdirAll(filepath.Dir(safePath), 0o755); err != nil {
-		return fmt.Sprintf("Error saving file: %v", err)
-	}
+
 	if logFn != nil {
 		logFn(i18n.Tf("log_saving_file", "Saving file: %s", dispPath))
 	}
-	if err := os.WriteFile(safePath, []byte(content), 0o644); err != nil {
+	if err := writeWorkspaceFile(workspaceDir, dispPath, content); err != nil {
 		return fmt.Sprintf("Error saving file: %v", err)
 	}
 	return "Successfully saved " + dispPath
@@ -336,7 +354,12 @@ func ValidateEditFile(workspaceDir, targetPath, search string) (safePath, dispPa
 	if err != nil {
 		return "", "", "", fmt.Sprintf("Error editing file: %v", err)
 	}
-	raw, err := os.ReadFile(sp)
+	root, err := os.OpenRoot(workspaceDir)
+	if err != nil {
+		return "", "", "", fmt.Sprintf("Error editing file: %v", err)
+	}
+	defer root.Close()
+	raw, err := root.ReadFile(dp)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "", "", "", fmt.Sprintf("Error editing file: File '%s' does not exist.", dp)
@@ -360,7 +383,7 @@ func ValidateEditFile(workspaceDir, targetPath, search string) (safePath, dispPa
 }
 
 func EditFile(workspaceDir, targetPath, search, replace string, logFn func(string)) string {
-	safePath, dispPath, orig, errMsg := ValidateEditFile(workspaceDir, targetPath, search)
+	_, dispPath, orig, errMsg := ValidateEditFile(workspaceDir, targetPath, search)
 	if errMsg != "" {
 		if strings.Contains(errMsg, "No match found") {
 			return "Error: No match found"
@@ -387,7 +410,7 @@ func EditFile(workspaceDir, targetPath, search, replace string, logFn func(strin
 		newContent = strings.Replace(normOrig, normSearch, normReplace, 1)
 	}
 
-	if err := os.WriteFile(safePath, []byte(newContent), 0o644); err != nil {
+	if err := writeWorkspaceFile(workspaceDir, dispPath, newContent); err != nil {
 		return fmt.Sprintf("Error editing file: %v", err)
 	}
 
@@ -940,4 +963,50 @@ func renderHTMLNode(sb *strings.Builder, n *html.Node, inPre bool) {
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
 		renderHTMLNode(sb, c, inPre)
 	}
+}
+
+// Keep creation and replacement inside the same root, even when an
+// intermediate directory changes after validation.
+func writeWorkspaceFile(workspace, name, content string) error {
+	root, err := os.OpenRoot(workspace)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	dir := filepath.Dir(name)
+	if err := root.MkdirAll(dir, 0755); err != nil {
+		return err
+	}
+	mode := os.FileMode(0644)
+	info, err := root.Lstat(name)
+	if err == nil {
+		if !info.Mode().IsRegular() {
+			return os.ErrPermission
+		}
+		// Preserve the original access check even in a writable directory.
+		check, err := root.OpenFile(name, os.O_WRONLY, 0)
+		if err != nil {
+			return err
+		}
+		if err := check.Close(); err != nil {
+			return err
+		}
+		mode = info.Mode().Perm()
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	tmp := filepath.Join(dir, ".federaide-"+cryptorand.Text())
+	file, err := root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
+	if err != nil {
+		return err
+	}
+	defer root.Remove(tmp)
+	_, err = file.WriteString(content)
+	if err == nil && info != nil {
+		err = file.Chmod(mode)
+	}
+	if err = errors.Join(err, file.Close()); err != nil {
+		return err
+	}
+	return root.Rename(tmp, name)
 }

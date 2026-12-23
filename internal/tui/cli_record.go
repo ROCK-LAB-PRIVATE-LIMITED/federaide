@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/selfupdate"
 )
 
 func recordCLI(workspace string, args []string) (bool, error) {
@@ -15,7 +16,7 @@ func recordCLI(workspace string, args []string) (bool, error) {
 	if err != nil {
 		return false, nil
 	}
-	executable, err := os.Executable()
+	executable, err := selfupdate.Executable()
 	if err != nil {
 		return false, err
 	}

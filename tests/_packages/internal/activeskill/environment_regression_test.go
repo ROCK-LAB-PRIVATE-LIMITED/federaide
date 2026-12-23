@@ -93,3 +93,14 @@ chmod +x "$3/bin/python"
 		t.Fatal(out, err)
 	}
 }
+
+func TestProviderEnvironmentExcluded(t *testing.T) {
+	for _, key := range []string{"OPENAI_API_KEY", "GOOGLE_API_KEY", "GEMINI_API_KEY", "ANTHROPIC_API_KEY", "provider_api_token"} {
+		t.Setenv(key, "must-not-be-inherited")
+	}
+	for _, entry := range cleanEnvironment() {
+		if strings.HasSuffix(entry, "=must-not-be-inherited") {
+			t.Fatal("provider environment inherited")
+		}
+	}
+}

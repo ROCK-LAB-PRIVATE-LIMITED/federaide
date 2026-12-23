@@ -3061,6 +3061,9 @@ func (m *Model) handleChatSubmit(displayRaw string, pasted []pasteBlock) (tea.Cm
 		}
 		return m.handleVoiceCommand(fields[1:]), false
 	}
+	if isCredentialSetting(actualPrompt) && !strings.Contains(actualPrompt, "\n") {
+		return m.handleSlashCommand(actualPrompt)
+	}
 	if isGitCredentialCommand(actualPrompt) {
 		if strings.Contains(actualPrompt, "\n") {
 			return m.showToast(toastError, uiText("git_pat_use_form")), false
@@ -3926,4 +3929,25 @@ func (m *Model) updateActiveHuhForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(cmd, finishCmd)
 	}
 	return m, cmd
+}
+
+func isCredentialSetting(prompt string) bool {
+	if !strings.HasPrefix(prompt, "/") {
+		return false
+	}
+	fields := strings.Fields(prompt)
+	if len(fields) < 2 {
+		return false
+	}
+	switch strings.ToLower(fields[0]) {
+	case "/settings":
+		return strings.EqualFold(fields[1], "embedding_api_key")
+	case "/edit", "/edit_agent", "/edit_agents":
+		for _, field := range fields[1:] {
+			if strings.EqualFold(field, "api_key") || strings.EqualFold(field, "backup_api_key") {
+				return true
+			}
+		}
+	}
+	return false
 }

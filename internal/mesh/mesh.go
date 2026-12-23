@@ -32,6 +32,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -507,6 +508,7 @@ func PackageAndEncrypt(paths *config.Paths, ks *config.Keystore, instruction str
 	zw := zip.NewWriter(&zipBuf)
 	usedNames := map[string]bool{}
 	hasFiles := false
+	remaining := int64(dispatchBytes)
 	for _, f := range attachments {
 		if strings.TrimSpace(f) == "" {
 			continue
@@ -515,8 +517,26 @@ func PackageAndEncrypt(paths *config.Paths, ks *config.Keystore, instruction str
 		if !filepath.IsAbs(target) {
 			target = filepath.Join(paths.WorkspaceDir(), f)
 		}
-		info, statErr := os.Stat(target)
-		if statErr != nil || info.IsDir() {
+		relative, e := filepath.Rel(paths.WorkspaceDir(), target)
+		if e != nil || !filepath.IsLocal(relative) {
+			return nil, "", os.ErrPermission
+		}
+		input, e := os.OpenInRoot(paths.WorkspaceDir(), relative)
+		if e != nil {
+			continue
+		}
+		info, statErr := input.Stat()
+		if statErr != nil || !info.Mode().IsRegular() {
+			input.Close()
+			continue
+		}
+		if info.Size() > remaining || len(usedNames) >= dispatchEntries {
+			input.Close()
+			return nil, "", errors.New(i18n.T("mesh_attachment_limit", "dispatch attachment limit exceeded"))
+		}
+		rawFile, rErr := io.ReadAll(io.LimitReader(input, remaining+1))
+		input.Close()
+		if rErr != nil {
 			continue
 		}
 		arc := filepath.Base(target)
@@ -541,19 +561,23 @@ func PackageAndEncrypt(paths *config.Paths, ks *config.Keystore, instruction str
 		if wErr != nil {
 			continue
 		}
-		rawFile, rErr := os.ReadFile(target)
-		if rErr != nil {
-			continue
-		}
+
 		rawFile, rErr = secrets.RedactFile(rawFile, filepath.Ext(target) == ".json")
 		if rErr != nil {
 			return nil, "", rErr
 		}
-		if _, wErr := w.Write(rawFile); wErr == nil {
-			hasFiles = true
+		remaining -= int64(len(rawFile))
+		if remaining < 0 {
+			return nil, "", errors.New(i18n.T("mesh_attachment_limit", "dispatch attachment limit exceeded"))
 		}
+		if _, wErr := w.Write(rawFile); wErr != nil {
+			return nil, "", wErr
+		}
+		hasFiles = true
 	}
-	_ = zw.Close()
+	if err := zw.Close(); err != nil {
+		return nil, "", err
+	}
 	rawZip := zipBuf.Bytes()
 	if !hasFiles {
 		rawZip = nil
@@ -641,6 +665,9 @@ func UnpackAndDecrypt(paths *config.Paths, ks *config.Keystore, rawBundle []byte
 	if err := json.Unmarshal(hdrBytes, &hdr); err != nil {
 		return BundleManifest{}, nil, err
 	}
+	if !dispatchSegment(hdr.FromTeam) || !dispatchSegment(hdr.MsgID) || !dispatchSegment(hdr.TargetTeam) || hdr.TargetTeam != paths.TeamName() {
+		return BundleManifest{}, nil, errors.New(i18n.T("mesh_address_invalid", "invalid dispatch address or recipient"))
+	}
 	pub, err := getPeerTeamPubkey(paths, hdr.FromTeam, teamDir)
 	if err != nil {
 		return BundleManifest{}, nil, err
@@ -672,6 +699,9 @@ func UnpackAndDecrypt(paths *config.Paths, ks *config.Keystore, rawBundle []byte
 	if err != nil {
 		return BundleManifest{}, nil, err
 	}
+	if len(nonce) != aead.NonceSize() || len(tag) != aead.Overhead() {
+		return BundleManifest{}, nil, errors.New(i18n.T("mesh_invalid_envelope", "invalid dispatch envelope"))
+	}
 	combined := append(append([]byte(nil), ciphertext...), tag...)
 	decrypted, err := aead.Open(nil, nonce, combined, nil)
 	if err != nil {
@@ -686,44 +716,92 @@ func UnpackAndDecrypt(paths *config.Paths, ks *config.Keystore, rawBundle []byte
 	if err := json.Unmarshal(decParts[0], &manifest); err != nil {
 		return BundleManifest{}, nil, err
 	}
-	if manifest.FromTeam != hdr.FromTeam {
-		return BundleManifest{}, nil, errors.New("dispatch sender does not match the signed header")
+	if manifest.FromTeam != hdr.FromTeam || manifest.TargetTeam != hdr.TargetTeam || manifest.MsgID != hdr.MsgID {
+		return BundleManifest{}, nil, errors.New(i18n.T("mesh_manifest_mismatch", "dispatch manifest does not match the signed header"))
 	}
 	manifest.senderKey = pub
 
-	var extracted []string
-	rawZip := decParts[1]
-	if len(rawZip) > 0 {
-		outDir, _ := filepath.Abs(filepath.Join(stageDir, manifest.MsgID))
-		_ = os.MkdirAll(outDir, 0o755)
-		zr, zErr := zip.NewReader(bytes.NewReader(rawZip), int64(len(rawZip)))
-		if zErr == nil {
-			for _, f := range zr.File {
-				target, _ := filepath.Abs(filepath.Join(outDir, f.Name))
-				rel, rErr := filepath.Rel(outDir, target)
-				if rErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-					continue // skip path traversal
-				}
-				if f.FileInfo().IsDir() {
-					_ = os.MkdirAll(target, 0o755)
-					continue
-				}
-				_ = os.MkdirAll(filepath.Dir(target), 0o755)
-				rc, oErr := f.Open()
-				if oErr != nil {
-					continue
-				}
-				wf, cErr := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
-				if cErr == nil {
-					_, _ = io.Copy(wf, rc)
-					_ = wf.Close()
-					extracted = append(extracted, target)
-				}
-				_ = rc.Close()
-			}
-		}
+	if len(decParts[1]) == 0 {
+		return manifest, nil, nil
 	}
-	return manifest, extracted, nil
+	files, err := extractDispatch(stageDir, manifest.MsgID, decParts[1])
+	if err != nil {
+		return BundleManifest{}, nil, err
+	}
+	return manifest, files, nil
+}
+
+func dispatchSegment(s string) bool {
+	return filepath.IsLocal(s) && s != "." && !strings.ContainsAny(s, "/\\:\x00")
+}
+
+const dispatchBytes = 256 << 20
+const dispatchEntries = 4096
+
+func extractDispatch(stage, id string, data []byte) ([]string, error) {
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return nil, err
+	}
+	if len(zr.File) > dispatchEntries {
+		return nil, errors.New(i18n.T("mesh_entry_limit", "too many dispatch entries"))
+	}
+	var remaining uint64 = dispatchBytes
+	for _, f := range zr.File {
+		name := strings.TrimSuffix(f.Name, "/")
+		if !fs.ValidPath(name) || name == "." || strings.ContainsAny(name, "\\:") || !filepath.IsLocal(filepath.FromSlash(name)) || f.UncompressedSize64 > remaining {
+			return nil, errors.New(i18n.T("mesh_invalid_attachment", "invalid or oversized dispatch attachment"))
+		}
+		remaining -= f.UncompressedSize64
+	}
+	if err := os.MkdirAll(stage, 0700); err != nil {
+		return nil, err
+	}
+	tmp, err := os.MkdirTemp(stage, ".dispatch-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmp)
+	root, err := os.OpenRoot(tmp)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	dest, err := filepath.Abs(filepath.Join(stage, id))
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for _, f := range zr.File {
+		name := filepath.FromSlash(f.Name)
+		if f.FileInfo().IsDir() {
+			continue
+		}
+		if err := root.MkdirAll(filepath.Dir(name), 0755); err != nil {
+			return nil, err
+		}
+		input, err := f.Open()
+		if err != nil {
+			return nil, err
+		}
+		output, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if err != nil {
+			input.Close()
+			return nil, err
+		}
+		n, err := io.Copy(output, io.LimitReader(input, int64(f.UncompressedSize64)+1))
+		if err = errors.Join(err, output.Close(), input.Close()); err != nil {
+			return nil, err
+		}
+		if uint64(n) != f.UncompressedSize64 {
+			return nil, zip.ErrFormat
+		}
+		files = append(files, filepath.Join(dest, name))
+	}
+	if err := os.Rename(tmp, dest); err != nil {
+		return nil, err
+	}
+	return files, nil
 }
 
 func SendDispatch(paths *config.Paths, ks *config.Keystore, targetTeam, instruction string, attachments []string, teamDir string, onAlert func(string)) string {
@@ -870,7 +948,7 @@ func processACKsAndPurgeLocked(paths *config.Paths, ks *config.Keystore, teamDir
 			MsgID  string `json:"msg_id"`
 			Status string `json:"status"`
 		}
-		if json.Unmarshal(raw, &ack) != nil || ack.Status != "triple_tick" {
+		if json.Unmarshal(raw, &ack) != nil || !dispatchSegment(ack.MsgID) || ack.Status != "triple_tick" {
 			continue
 		}
 		msgsRoot := filepath.Join(relayDir, "messages")
@@ -928,14 +1006,29 @@ func PollInbox(paths *config.Paths, ks *config.Keystore, teamDir string, onAlert
 	}
 	myTeam := paths.TeamName()
 	relayDir := RelayLocalDir(paths, teamDir)
-	myInbox := filepath.Join(relayDir, "messages", myTeam)
-	entries, err := os.ReadDir(myInbox)
+	if !dispatchSegment(myTeam) {
+		return nil, errors.New(i18n.T("mesh_invalid_inbox", "invalid inbox name"))
+	}
+	relay, err := os.OpenRoot(relayDir)
+	if err != nil {
+		return nil, err
+	}
+	defer relay.Close()
+	inbox, err := relay.OpenRoot(filepath.Join("messages", myTeam))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer inbox.Close()
+	entries, err := fs.ReadDir(inbox.FS(), ".")
 	if err != nil {
 		return nil, nil
 	}
 	var fedmsgs []string
 	for _, ent := range entries {
-		if !ent.IsDir() && strings.HasSuffix(ent.Name(), ".fedmsg") {
+		if ent.Type().IsRegular() && strings.HasSuffix(ent.Name(), ".fedmsg") {
 			fedmsgs = append(fedmsgs, ent.Name())
 		}
 	}
@@ -943,12 +1036,12 @@ func PollInbox(paths *config.Paths, ks *config.Keystore, teamDir string, onAlert
 		return nil, nil
 	}
 
-	fpath := filepath.Join(myInbox, fedmsgs[0])
+	fpath := fedmsgs[0]
 	procPath := fpath + ".processed"
-	if err := os.Rename(fpath, procPath); err != nil {
+	if err := inbox.Rename(fpath, procPath); err != nil {
 		return nil, err
 	}
-	raw, err := os.ReadFile(procPath)
+	raw, err := inbox.ReadFile(procPath)
 	if err != nil {
 		return nil, err
 	}
@@ -958,6 +1051,14 @@ func PollInbox(paths *config.Paths, ks *config.Keystore, teamDir string, onAlert
 		return nil, err
 	}
 
+	// Keep receipts outside the relay so a relay reset cannot replay a
+	// verified dispatch under a new filename. Only the first claimant runs it.
+	if err := recordDispatch(teamDir, manifest); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
 	EmitACK(paths, ks, manifest.MsgID, manifest.FromTeam, "triple_tick", teamDir, onAlert)
 
 	return &IncomingDispatch{
@@ -968,4 +1069,17 @@ func PollInbox(paths *config.Paths, ks *config.Keystore, teamDir string, onAlert
 		Attachments:       extracted,
 		Remaining:         len(fedmsgs) - 1,
 	}, nil
+}
+
+func recordDispatch(teamDir string, manifest BundleManifest) error {
+	dir := filepath.Join(config.SysDir(), "mesh_receipts", config.TeamTagForDir(teamDir))
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	id, _ := json.Marshal([]any{manifest.FromTeam, manifest.TargetTeam, manifest.MsgID})
+	file, err := os.OpenFile(filepath.Join(dir, fmt.Sprintf("%x", sha256.Sum256(id))), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	return file.Close()
 }

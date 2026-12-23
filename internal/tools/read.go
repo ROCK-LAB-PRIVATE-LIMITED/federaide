@@ -116,7 +116,7 @@ func ReadPath(ctx context.Context, workspaceDir, targetPath string, startLine, e
 			maxBytes, maxLines = 512*1024, 1500
 		}
 		if startLine <= 0 && endLine <= 0 {
-			preview, err := defaultTextPreview(ctx, safePath, slashDisp, maxBytes, maxLines, lowMem)
+			preview, err := defaultTextPreview(ctx, workspaceDir, dispPath, slashDisp, maxBytes, maxLines, lowMem)
 			if err != nil {
 				return fmt.Sprintf("Error reading '%s': %v", slashDisp, err)
 			}
@@ -128,7 +128,7 @@ func ReadPath(ctx context.Context, workspaceDir, targetPath string, startLine, e
 			last = first + min(maxLines-1, math.MaxInt-first)
 		}
 		last = max(first, last)
-		data, selectedLast, total, lineClipped, err := readTextRange(ctx, safePath, first, last, maxBytes, lowMem)
+		data, selectedLast, total, lineClipped, err := readTextRange(ctx, workspaceDir, dispPath, first, last, maxBytes, lowMem)
 		if err != nil {
 			return fmt.Sprintf("Error reading '%s': %v", slashDisp, err)
 		}
@@ -195,8 +195,8 @@ func validateText(data []byte, clipped bool) ([]byte, error) {
 	return data, nil
 }
 
-func readTextPrefix(path string, limit int) (data []byte, clipped bool, err error) {
-	f, err := os.Open(path)
+func readTextPrefix(dir, path string, limit int) (data []byte, clipped bool, err error) {
+	f, err := os.OpenInRoot(dir, path)
 	if err != nil {
 		return nil, false, err
 	}
@@ -212,8 +212,8 @@ func readTextPrefix(path string, limit int) (data []byte, clipped bool, err erro
 
 // readTextRange counts lines with a fixed-size buffer, retaining only the
 // requested range up to limit bytes. ReadSlice also handles very long lines.
-func readTextRange(ctx context.Context, path string, first, last, limit int, lowMem bool) (data []byte, selectedLast, total int, clipped bool, err error) {
-	f, err := os.Open(path)
+func readTextRange(ctx context.Context, dir, path string, first, last, limit int, lowMem bool) (data []byte, selectedLast, total int, clipped bool, err error) {
+	f, err := os.OpenInRoot(dir, path)
 	if err != nil {
 		return nil, 0, 0, false, err
 	}
@@ -343,8 +343,7 @@ func readTextFolder(ctx context.Context, dir string, listMedia, lowMem bool, bud
 			folder.skipped++
 			return nil
 		}
-		// Stat follows symlinks, so size and type describe what Open reads.
-		info, err := os.Stat(path)
+		info, err := entry.Info()
 		if err != nil || !info.Mode().IsRegular() {
 			return nil
 		}
@@ -365,7 +364,7 @@ func readTextFolder(ctx context.Context, dir string, listMedia, lowMem bool, bud
 			inspectBudget -= readLimit
 			remaining = min(remaining, readLimit)
 		}
-		data, clipped, err := readTextPrefix(path, remaining)
+		data, clipped, err := readTextPrefix(dir, rel, remaining)
 		if clipped {
 			folder.skipped++
 			return nil

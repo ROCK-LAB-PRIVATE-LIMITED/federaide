@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/nlpodyssey/cybertron/pkg/converter"
+	"github.com/rock-lab/fedlite/internal/selfupdate"
 )
 
 const convertedEmbeddingFile = "spago_model.bin"
@@ -40,7 +41,7 @@ func prepareEmbeddingConversion(ctx context.Context, modelDir string) error {
 			return err
 		}
 	}
-	executable, err := os.Executable()
+	executable, err := selfupdate.Executable()
 	if err != nil {
 		return err
 	}

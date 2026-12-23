@@ -3,8 +3,11 @@ package tools
 import (
 	"bytes"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -43,7 +46,7 @@ func TestTextPreviewKeepsActualHeadAndTail(t *testing.T) {
 	if err := os.WriteFile(path, []byte(report.String()), 0600); err != nil {
 		t.Fatal(err)
 	}
-	result, err := defaultTextPreview(t.Context(), path, "report.txt", 512*1024, 1500, false)
+	result, err := defaultTextPreview(t.Context(), dir, filepath.Base(path), "report.txt", 512*1024, 1500, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,5 +92,56 @@ func TestTerminalCaptureBoundsBinaryAndRetainsTextEnds(t *testing.T) {
 	}
 	if recent, _ := capture.recent(capture.length-10, 10); string(recent) != "last line\n" {
 		t.Fatalf("absolute read offset did not survive rotation: %q", recent)
+	}
+}
+
+func TestWorkspaceLinksAndReplacement(t *testing.T) {
+	dir, external := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(external, "marker.txt"), []byte("private"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(external, filepath.Join(dir, "outside")); err != nil {
+		t.Skip(err)
+	}
+	if err := os.Symlink(filepath.Join(external, "marker.txt"), filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"outside/marker.txt", "link"} {
+		if out := ReadPath(t.Context(), dir, name, 0, 0, 0, 0, nil); !strings.HasPrefix(out, "Error") {
+			t.Fatal(out)
+		}
+		if out := SaveFile(dir, name, "changed", nil); !strings.HasPrefix(out, "Error") {
+			t.Fatal(out)
+		}
+		if out := EditFile(dir, name, "private", "changed", nil); !strings.HasPrefix(out, "Error") {
+			t.Fatal(out)
+		}
+	}
+	if out := ReadPath(t.Context(), dir, ".", 0, 0, 0, 0, nil); strings.Contains(out, "private") {
+		t.Fatal(out)
+	}
+	if out := SaveFile(dir, "outside/new/file", "data", nil); !strings.HasPrefix(out, "Error") {
+		t.Fatal(out)
+	}
+	if _, err := os.Stat(filepath.Join(external, "new")); !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "script"), []byte("one"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if out := EditFile(dir, "script", "one", "two", nil); !strings.HasPrefix(out, "Successfully") {
+		t.Fatal(out)
+	}
+	if st, err := os.Stat(filepath.Join(dir, "script")); err != nil || (runtime.GOOS != "windows" && st.Mode().Perm() != 0700) {
+		t.Fatal(st, err)
+	}
+}
+
+func TestPDFStylesRejectLoopback(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("private request") }))
+	defer server.Close()
+	fetchCSSStylesheetFaces(t.Context(), server.URL+"/style.css")
+	if _, err := downloadFontToCache(t.Context(), server.URL+"/sample.ttf", "blocked-fixture"); err == nil {
+		t.Fatal("accepted local font")
 	}
 }

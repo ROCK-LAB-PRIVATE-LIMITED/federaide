@@ -19,6 +19,7 @@
 package llm
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -31,7 +32,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-
 	"runtime"
 	"strconv"
 	"strings"
@@ -40,6 +40,8 @@ import (
 	"time"
 
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/i18n"
+	"github.com/rock-lab/fedlite/internal/worker"
 )
 
 const (
@@ -626,8 +628,8 @@ func buildCodexResponsesBody(chatBody map[string]any) ([]byte, error) {
 	return json.Marshal(respBody)
 }
 
-func translateCodexResponseToChatCompletions(rawBody []byte, isStream bool) (int, string, []byte) {
-	textOut := ""
+func translateCodexResponseToChatCompletions(input io.Reader, output io.Writer, modelName string, isStream bool) error {
+	var textOut strings.Builder
 	toolCalls := map[string]map[string]string{}
 	toolOrder := []string{}
 	toolIndices := map[string]int{}
@@ -635,13 +637,12 @@ func translateCodexResponseToChatCompletions(rawBody []byte, isStream bool) (int
 	outIdxToCall := map[int]string{}
 	nextIdx := 0
 
-	var sseOut strings.Builder
 	baseChunk := func(delta map[string]any, finish *string) string {
 		c := map[string]any{
 			"id":      fmt.Sprintf("chatcmpl-%d", time.Now().Unix()),
 			"object":  "chat.completion.chunk",
 			"created": time.Now().Unix(),
-			"model":   "gpt-6-luna",
+			"model":   modelName,
 			"choices": []map[string]any{
 				{
 					"index":         0,
@@ -704,123 +705,142 @@ func translateCodexResponseToChatCompletions(rawBody []byte, isStream bool) (int
 		return iid
 	}
 
-	contentStr := string(rawBody)
-	if strings.Contains(contentStr, "data: ") {
-		for _, line := range strings.Split(contentStr, "\n") {
-			line = strings.TrimSpace(line)
-			if !strings.HasPrefix(line, "data: ") || line == "data: [DONE]" {
-				continue
+	scanner := bufio.NewScanner(input)
+	scanner.Buffer(make([]byte, 64<<10), 16<<20)
+	completed := false
+	for scanner.Scan() {
+		line, ok := strings.CutPrefix(strings.TrimSpace(scanner.Text()), "data:")
+		if !ok {
+			continue
+		}
+		line = strings.TrimSpace(line)
+		if line == "[DONE]" {
+			completed = true
+			break
+		}
+		var chunk map[string]any
+		if err := json.Unmarshal([]byte(line), &chunk); err != nil {
+			continue
+		}
+		cType, _ := chunk["type"].(string)
+		var outDeltas []map[string]any
+		switch cType {
+		case "response.completed":
+			completed = true
+		case "error", "response.failed", "response.incomplete":
+			return errors.New(i18n.Tf("codex_stream_ended", "Codex stream ended with %s", cType))
+		case "response.output_text.delta":
+			delta, _ := chunk["delta"].(string)
+			if !isStream {
+				textOut.WriteString(delta)
 			}
-			var chunk map[string]any
-			if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &chunk); err != nil {
-				continue
+			outDeltas = append(outDeltas, map[string]any{"content": delta})
+		case "response.output_item.added":
+			item, _ := chunk["item"].(map[string]any)
+			if item != nil && item["type"] == "function_call" {
+				var oiPtr *int
+				if oi, ok := chunk["output_index"].(float64); ok {
+					v := int(oi)
+					oiPtr = &v
+				}
+				cid, idx, _ := registerTC(item, oiPtr)
+				initArgs, _ := item["arguments"].(string)
+				if initArgs != "" && toolCalls[cid]["arguments"] == "" {
+					toolCalls[cid]["arguments"] = initArgs
+				}
+				outDeltas = append(outDeltas, map[string]any{
+					"tool_calls": []map[string]any{{
+						"index":    idx,
+						"id":       cid,
+						"type":     "function",
+						"function": map[string]any{"name": item["name"], "arguments": initArgs},
+					}},
+				})
 			}
-			cType, _ := chunk["type"].(string)
-			var outDeltas []map[string]any
-			switch cType {
-			case "response.output_text.delta":
-				delta, _ := chunk["delta"].(string)
-				textOut += delta
-				outDeltas = append(outDeltas, map[string]any{"content": delta})
-			case "response.output_item.added":
-				item, _ := chunk["item"].(map[string]any)
-				if item != nil && item["type"] == "function_call" {
-					var oiPtr *int
-					if oi, ok := chunk["output_index"].(float64); ok {
-						v := int(oi)
-						oiPtr = &v
-					}
-					cid, idx, _ := registerTC(item, oiPtr)
-					initArgs, _ := item["arguments"].(string)
-					if initArgs != "" && toolCalls[cid]["arguments"] == "" {
-						toolCalls[cid]["arguments"] = initArgs
-					}
+		case "response.function_call_arguments.delta":
+			cid := resolveCallID(chunk)
+			delta, _ := chunk["delta"].(string)
+			if tc, ok := toolCalls[cid]; ok {
+				tc["arguments"] += delta
+			}
+			if idx, ok := toolIndices[cid]; ok {
+				outDeltas = append(outDeltas, map[string]any{
+					"tool_calls": []map[string]any{{
+						"index":    idx,
+						"function": map[string]any{"arguments": delta},
+					}},
+				})
+			}
+		case "response.function_call_arguments.done":
+			cid := resolveCallID(chunk)
+			fullArgs, _ := chunk["arguments"].(string)
+			if tc, ok := toolCalls[cid]; ok && fullArgs != "" && tc["arguments"] == "" {
+				tc["arguments"] = fullArgs
+				if idx, ok := toolIndices[cid]; ok {
+					outDeltas = append(outDeltas, map[string]any{
+						"tool_calls": []map[string]any{{
+							"index":    idx,
+							"function": map[string]any{"arguments": fullArgs},
+						}},
+					})
+				}
+			}
+		case "response.output_item.done":
+			item, _ := chunk["item"].(map[string]any)
+			if item != nil && item["type"] == "function_call" {
+				var oiPtr *int
+				if oi, ok := chunk["output_index"].(float64); ok {
+					v := int(oi)
+					oiPtr = &v
+				}
+				cid, idx, isNew := registerTC(item, oiPtr)
+				fullArgs, _ := item["arguments"].(string)
+				if isNew {
+					toolCalls[cid]["arguments"] = fullArgs
 					outDeltas = append(outDeltas, map[string]any{
 						"tool_calls": []map[string]any{{
 							"index":    idx,
 							"id":       cid,
 							"type":     "function",
-							"function": map[string]any{"name": item["name"], "arguments": initArgs},
+							"function": map[string]any{"name": item["name"], "arguments": fullArgs},
 						}},
 					})
-				}
-			case "response.function_call_arguments.delta":
-				cid := resolveCallID(chunk)
-				delta, _ := chunk["delta"].(string)
-				if tc, ok := toolCalls[cid]; ok {
-					tc["arguments"] += delta
-				}
-				if idx, ok := toolIndices[cid]; ok {
+				} else if fullArgs != "" && toolCalls[cid]["arguments"] == "" {
+					toolCalls[cid]["arguments"] = fullArgs
 					outDeltas = append(outDeltas, map[string]any{
 						"tool_calls": []map[string]any{{
 							"index":    idx,
-							"function": map[string]any{"arguments": delta},
+							"function": map[string]any{"arguments": fullArgs},
 						}},
 					})
 				}
-			case "response.function_call_arguments.done":
-				cid := resolveCallID(chunk)
-				fullArgs, _ := chunk["arguments"].(string)
-				if tc, ok := toolCalls[cid]; ok && fullArgs != "" && tc["arguments"] == "" {
-					tc["arguments"] = fullArgs
-					if idx, ok := toolIndices[cid]; ok {
-						outDeltas = append(outDeltas, map[string]any{
-							"tool_calls": []map[string]any{{
-								"index":    idx,
-								"function": map[string]any{"arguments": fullArgs},
-							}},
-						})
-					}
-				}
-			case "response.output_item.done":
-				item, _ := chunk["item"].(map[string]any)
-				if item != nil && item["type"] == "function_call" {
-					var oiPtr *int
-					if oi, ok := chunk["output_index"].(float64); ok {
-						v := int(oi)
-						oiPtr = &v
-					}
-					cid, idx, isNew := registerTC(item, oiPtr)
-					fullArgs, _ := item["arguments"].(string)
-					if isNew {
-						toolCalls[cid]["arguments"] = fullArgs
-						outDeltas = append(outDeltas, map[string]any{
-							"tool_calls": []map[string]any{{
-								"index":    idx,
-								"id":       cid,
-								"type":     "function",
-								"function": map[string]any{"name": item["name"], "arguments": fullArgs},
-							}},
-						})
-					} else if fullArgs != "" && toolCalls[cid]["arguments"] == "" {
-						toolCalls[cid]["arguments"] = fullArgs
-						outDeltas = append(outDeltas, map[string]any{
-							"tool_calls": []map[string]any{{
-								"index":    idx,
-								"function": map[string]any{"arguments": fullArgs},
-							}},
-						})
-					}
-				}
 			}
-			if isStream {
-				for _, d := range outDeltas {
-					sseOut.WriteString(baseChunk(d, nil))
+		}
+		if isStream {
+			for _, d := range outDeltas {
+				if _, err := io.WriteString(output, baseChunk(d, nil)); err != nil {
+					return err
 				}
 			}
 		}
+		if completed {
+			break
+		}
 	}
-
+	if err := scanner.Err(); err != nil {
+		return err
+	}
+	if !completed {
+		return io.ErrUnexpectedEOF
+	}
 	if isStream {
 		fin := "stop"
 		if len(toolCalls) > 0 {
 			fin = "tool_calls"
 		}
-		sseOut.WriteString(baseChunk(map[string]any{}, &fin))
-		sseOut.WriteString("data: [DONE]\n\n")
-		return http.StatusOK, "text/event-stream", []byte(sseOut.String())
+		_, err := io.WriteString(output, baseChunk(map[string]any{}, &fin)+"data: [DONE]\n\n")
+		return err
 	}
-
 	var formattedCalls []map[string]any
 	for _, cid := range toolOrder {
 		tc := toolCalls[cid]
@@ -838,7 +858,7 @@ func translateCodexResponseToChatCompletions(rawBody []byte, isStream bool) (int
 		})
 	}
 	fin := "stop"
-	msg := map[string]any{"role": "assistant", "content": textOut}
+	msg := map[string]any{"role": "assistant", "content": textOut.String()}
 	if len(formattedCalls) > 0 {
 		fin = "tool_calls"
 		msg["tool_calls"] = formattedCalls
@@ -847,15 +867,14 @@ func translateCodexResponseToChatCompletions(rawBody []byte, isStream bool) (int
 		"id":      fmt.Sprintf("chatcmpl-%d", time.Now().Unix()),
 		"object":  "chat.completion",
 		"created": time.Now().Unix(),
-		"model":   "gpt-6-luna",
+		"model":   modelName,
 		"choices": []map[string]any{{
 			"index":         0,
 			"message":       msg,
 			"finish_reason": fin,
 		}},
 	}
-	b, _ := json.Marshal(resp)
-	return http.StatusOK, "application/json", b
+	return json.NewEncoder(output).Encode(resp)
 }
 
 func executeCodexRoundTrip(ctx context.Context, oauthStore *OAuthTokenStore, chatPayload []byte, isStream bool, redact func([]byte) ([]byte, error)) (*http.Response, error) {
@@ -893,24 +912,42 @@ func executeCodexRoundTrip(ctx context.Context, oauthStore *OAuthTokenStore, cha
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
-	rawResp, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
-	}
 	if resp.StatusCode >= 400 {
-		return &http.Response{
-			StatusCode: resp.StatusCode,
-			Header:     resp.Header.Clone(),
-			Body:       io.NopCloser(bytes.NewReader(rawResp)),
-		}, nil
+		return resp, nil
 	}
-	status, ct, translated := translateCodexResponseToChatCompletions(rawResp, isStream)
+	model, _ := chatBody["model"].(string)
+	if model == "" {
+		model = "gpt-6-luna"
+	}
 	h := make(http.Header)
-	h.Set("Content-Type", ct)
-	return &http.Response{
-		StatusCode: status,
-		Header:     h,
-		Body:       io.NopCloser(bytes.NewReader(translated)),
-	}, nil
+	if !isStream {
+		defer resp.Body.Close()
+		var body bytes.Buffer
+		if err := translateCodexResponseToChatCompletions(resp.Body, &body, model, false); err != nil {
+			return nil, err
+		}
+		h.Set("Content-Type", "application/json")
+		return &http.Response{StatusCode: http.StatusOK, Header: h, Body: io.NopCloser(&body)}, nil
+	}
+	h.Set("Content-Type", "text/event-stream")
+	return &http.Response{StatusCode: http.StatusOK, Header: h, Body: codexStream(resp.Body, model)}, nil
+}
+
+// Closing the consumer must interrupt both a blocked pipe write and a
+// pending network read, even if no more provider events arrive.
+type codexBodyReader struct {
+	*io.PipeReader
+	closeInput func() error
+}
+
+func (b codexBodyReader) Close() error { return errors.Join(b.PipeReader.Close(), b.closeInput()) }
+func codexStream(input io.ReadCloser, model string) io.ReadCloser {
+	r, w := io.Pipe()
+	closeInput := sync.OnceValue(input.Close)
+	go func() {
+		defer worker.Recover(func() { w.CloseWithError(io.ErrUnexpectedEOF) })
+		defer closeInput()
+		w.CloseWithError(translateCodexResponseToChatCompletions(input, w, model, true))
+	}()
+	return codexBodyReader{r, closeInput}
 }

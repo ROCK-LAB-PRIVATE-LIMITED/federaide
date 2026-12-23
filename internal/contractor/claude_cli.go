@@ -23,7 +23,7 @@ func (j *Job) claudeCLI(ctx context.Context, stdin io.Writer, stdout io.Reader, 
 	reader := bufio.NewReader(stdout)
 	var limit *UsageLimit
 	for {
-		line, err := reader.ReadBytes('\n')
+		line, err := readProtocolLine(reader)
 		if len(line) == 0 {
 			if errors.Is(err, io.EOF) {
 				if limit != nil {

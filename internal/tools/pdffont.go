@@ -27,6 +27,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -38,6 +39,7 @@ import (
 	"unicode"
 
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/publichttp"
 )
 
 type fontFaceSpec struct {
@@ -663,7 +665,7 @@ func downloadFontToCache(ctx context.Context, rawURL, cacheName string) (string,
 		return "", err
 	}
 	req.Header.Set("User-Agent", "Go-http-client/1.1")
-	resp, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
+	resp, err := (&http.Client{Transport: fontHTTPTransport, Timeout: 15 * time.Second}).Do(req)
 	if err != nil {
 		return "", err
 	}
@@ -701,7 +703,7 @@ func fetchCSSStylesheetFaces(ctx context.Context, cssURL string) []fontFaceSpec 
 	}
 	// Go-http-client UA gets raw .ttf URLs from Google Fonts instead of WOFF2
 	req.Header.Set("User-Agent", "Go-http-client/1.1")
-	resp, err := (&http.Client{Timeout: 12 * time.Second}).Do(req)
+	resp, err := (&http.Client{Transport: fontHTTPTransport, Timeout: 12 * time.Second}).Do(req)
 	if err != nil {
 		return nil
 	}
@@ -1002,4 +1004,11 @@ func (w *streamingPDFWriter) writeEmbeddedFonts() (map[string]int, error) {
 		}
 	}
 	return out, nil
+}
+
+var fontHTTPTransport http.RoundTripper = &http.Transport{
+	DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+		return publichttp.Dial(ctx, &net.Dialer{Timeout: 10 * time.Second}, network, address)
+	},
+	ForceAttemptHTTP2: true, IdleConnTimeout: 30 * time.Second,
 }

@@ -54,3 +54,13 @@ func TestMandatoryConfirmationHasNoModeOverride(t *testing.T) {
 		t.Fatal("mandatory confirmation proceeded after denial")
 	}
 }
+
+func TestLiveConfirmationDistinguishesAutomaticPermission(t *testing.T) {
+	for _, ask := range []bool{false, true} {
+		entry := ToolEntry{livePermission: func() (bool, bool) { return true, ask }}
+		hooks := confirmationPolicyHooks{confirm: func(context.Context) bool { return true }}
+		if reason, approved := entry.confirmResult(t.Context(), hooks, "Rita", nil, t.TempDir()); reason != "" || approved != ask {
+			t.Fatal(reason, approved, ask)
+		}
+	}
+}

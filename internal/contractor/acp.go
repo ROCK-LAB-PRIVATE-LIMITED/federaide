@@ -30,7 +30,7 @@ func (j *Job) acp(ctx context.Context, stdin io.Writer, stdout io.Reader, prompt
 	loadSession, prompting := false, false
 	reader := bufio.NewReader(stdout)
 	for {
-		line, err := reader.ReadBytes('\n')
+		line, err := readProtocolLine(reader)
 		if len(line) == 0 {
 			if errors.Is(err, io.EOF) {
 				return errors.New(i18n.T("contractor_acp_stream_closed", "The ACP contractor closed the stream before returning a result."))
@@ -156,6 +156,21 @@ func (j *Job) acp(ctx context.Context, stdin io.Writer, stdout io.Reader, prompt
 			if len(event.ID) != 0 {
 				return fmt.Errorf("%w: %s", errPermissionUnavailable, event.Method)
 			}
+		}
+	}
+}
+
+func readProtocolLine(reader *bufio.Reader) ([]byte, error) {
+	const maxLine = 16 << 20
+	var line []byte
+	for {
+		part, err := reader.ReadSlice('\n')
+		if len(line)+len(part) > maxLine {
+			return nil, bufio.ErrTooLong
+		}
+		line = append(line, part...)
+		if err != bufio.ErrBufferFull {
+			return line, err
 		}
 	}
 }

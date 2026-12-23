@@ -84,6 +84,8 @@ type Orchestrator struct {
 	videoDictation    func(team, agent string) video.Transcriber
 	backstoryLock     sync.Mutex
 	stopPollerCh      chan struct{}
+	pollers           sync.WaitGroup
+	closeLock         sync.Mutex
 	teamGitContext    context.Context
 	cancelTeamGit     context.CancelFunc
 	teamGitWorkers    sync.WaitGroup
@@ -150,9 +152,10 @@ func New(workspaceDir string, hooks react.Hooks) (*Orchestrator, error) {
 			o.log("SECURITY", alert)
 		})
 	}()
-	go o.meshPollLoop(o.stopPollerCh)
+	stop := o.stopPollerCh
+	o.pollers.Go(func() { o.meshPollLoop(stop) })
 	if _, ok := hooks.(backgroundChatObserver); ok {
-		go o.scheduleLoop(o.stopPollerCh)
+		o.pollers.Go(func() { o.scheduleLoop(stop) })
 	}
 	return o, nil
 }
@@ -163,14 +166,24 @@ func (o *Orchestrator) InitMCP(ctx context.Context, force bool) error {
 }
 
 func (o *Orchestrator) Close() error {
+	o.closeLock.Lock()
+	defer o.closeLock.Unlock()
 	o.chatLock.Lock()
-	defer o.chatLock.Unlock()
+	if o.closed {
+		o.chatLock.Unlock()
+		return nil
+	}
 	o.closed = true
-	o.stopBackgroundChats()
+	o.chatLock.Unlock()
 	if o.stopPollerCh != nil {
 		close(o.stopPollerCh)
 		o.stopPollerCh = nil
 	}
+	// Pollers may need chatLock to finish dispatching a pending job.
+	o.pollers.Wait()
+	o.chatLock.Lock()
+	defer o.chatLock.Unlock()
+	o.stopBackgroundChats()
 	o.abort(true, true)
 	o.stopTeamGit()
 	o.MCP.CloseAll()

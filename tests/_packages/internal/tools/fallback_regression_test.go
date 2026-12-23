@@ -13,11 +13,11 @@ func TestRegressionFontSubsetsAndWrap(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	old := http.DefaultTransport
-	defer func() { http.DefaultTransport = old }()
+	old := fontHTTPTransport
+	defer func() { fontHTTPTransport = old }()
 	raw := fixtureWOFF(t)
 	downloads, css := 0, 0
-	http.DefaultTransport = fontTransport(func(r *http.Request) (*http.Response, error) {
+	fontHTTPTransport = fontTransport(func(r *http.Request) (*http.Response, error) {
 		status := 200
 		var body []byte
 		switch {

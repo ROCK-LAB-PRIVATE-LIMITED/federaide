@@ -50,6 +50,14 @@ func TestDispatchRoundTripRedactsManagedSecrets(t *testing.T) {
 		t.Fatal(err)
 	}
 	stage := t.TempDir()
+	if _, _, err := mesh.UnpackAndDecrypt(p, ks, data, stage, team); err == nil {
+		t.Fatal("accepted a dispatch for another team")
+	}
+	settings := p.LoadTeamSettings()
+	settings.TeamName = "Review"
+	if err := p.SaveTeamSettings(settings); err != nil {
+		t.Fatal(err)
+	}
 	manifest, files, err := mesh.UnpackAndDecrypt(p, ks, data, stage, team)
 	if err != nil || manifest.MsgID != id || manifest.FromTeam != "Source" || manifest.TargetTeam != "Review" || manifest.Instruction != "review %dispatch_token%" || !manifest.HasAttachments || len(files) != 2 || files[0] == files[1] {
 		t.Fatalf("unexpected dispatch: %+v %v %v", manifest, files, err)

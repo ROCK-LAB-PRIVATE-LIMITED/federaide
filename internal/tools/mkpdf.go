@@ -39,6 +39,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/rock-lab/fedlite/internal/selfupdate"
 )
 
 type makePDFJob struct {
@@ -111,7 +113,7 @@ func RenderMarkdownToPDF(ctx context.Context, workspaceDir, markdown, markdownPa
 	if logFn != nil {
 		logFn("Rendering Markdown to PDF (worker)...")
 	}
-	exePath, err := os.Executable()
+	exePath, err := selfupdate.Executable()
 	if err != nil {
 		exePath = os.Args[0]
 	}

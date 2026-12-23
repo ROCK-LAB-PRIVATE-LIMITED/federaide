@@ -286,6 +286,24 @@ Use `/team git` or `/team relay` to open the masked credential form for team and
 relay remotes. All three Git modes use HTTPS and pass credentials through the
 same single-use askpass broker.
 
+Teams that share a relay pre-shared key (PSK) form one trust domain.
+Use `/dispatch_permissions` to limit the tools, memory and affect available
+to incoming tasks from each team. These settings help prevent mistakes and
+limit what a peer agent can do. Anyone who holds the PSK can act as another
+team in that group. Keep mutually untrusted teams on separate keys and relays.
+
+A relay access token (PAT) controls repository access. It does not grant the
+PSK. If a device or relay credential is compromised, revoke the affected
+PAT and rotate any exposed PSK. After peers publish their new identities,
+review and approve incoming permissions again. A new public key gets a new
+permission record. Restoring an old key can restore its previous grants.
+
+Each device records received message IDs locally for each sender and recipient.
+A repeated ID cannot start a second task while its receipt remains on that
+device. A fresh installation has no receipt history. Dispatch attachments
+must be inside the workspace. A bundle can contain up to 4,096 archive entries
+and 256 MiB of uncompressed data.
+
 The Git view uses the \`git\` executable on \`PATH\`. If Git is unavailable,
 including in an iSH installation without Git, the view reports that and leaves
 the IDE available.

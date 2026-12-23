@@ -92,6 +92,14 @@ func TestRegressionSkillTools(t *testing.T) {
 	}
 	reg = registry(ModeFullAuto)
 	call(fixActiveSkillTool, fix)
+	if out := call(name, nil); out == "updated" {
+		t.Fatal("untested replacement ran")
+	}
+	fix["action"] = "test"
+	delete(fix, "source_path")
+	if out := call(fixActiveSkillTool, fix); out != "updated" {
+		t.Fatal(out)
+	}
 	if out := call(name, nil); out != "updated" {
 		t.Fatal(out)
 	}
