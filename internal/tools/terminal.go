@@ -590,9 +590,7 @@ func RunTerminalCommandWithTimeout(ctx context.Context, workspaceDir, teamDir, c
 	if timeout <= 0 {
 		timeout = DefaultTerminalTimeoutSeconds * time.Second
 	}
-	if logFn != nil {
-		logFn("Running command: " + command)
-	}
+	// The tool call carries the command. Keep scripts out of the output log.
 	var before *terminalGitState
 	if len(report) > 0 && report[0] != nil {
 		before = terminalGitBefore(ctx, workspaceDir)

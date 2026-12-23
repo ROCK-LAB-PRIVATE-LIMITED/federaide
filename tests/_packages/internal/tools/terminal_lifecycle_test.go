@@ -367,3 +367,21 @@ func TestAgentTerminalContinuousBinaryReturnsControl(t *testing.T) {
 		t.Fatalf("could not stop the paused terminal: %q", stopped)
 	}
 }
+
+func TestTerminalDoesNotLogCommand(t *testing.T) {
+	dir := t.TempDir()
+	for _, command := range []string{
+		"printf 'ok\\n'",
+		"# Error: failed CONFLICT\nprintf 'ok\\n'",
+		"# Error: failed CONFLICT\nprintf 'ok\\n'\nexit 1",
+	} {
+		result := RunTerminalCommand(t.Context(), dir, dir, command, func(line string) {
+			if strings.Contains(line, "printf") || strings.Contains(line, "CONFLICT") {
+				t.Errorf("command leaked into terminal log: %q", line)
+			}
+		})
+		if !strings.Contains(result, "ok") {
+			t.Errorf("missing terminal output: %q", result)
+		}
+	}
+}

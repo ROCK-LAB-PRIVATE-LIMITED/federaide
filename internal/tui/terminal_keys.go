@@ -75,6 +75,23 @@ func normalizeTerminalKey(msg tea.Msg, extendedNavigation bool) tea.Msg {
 		modifierField, keyField = params[1], params[2]
 	case desktopKeys && final == '~' && len(params) == 2 && params[0] == "24":
 		keyField, modifierField = "57375", params[1]
+	case desktopKeys && len(params) <= 2 && (final == '~' || (final >= 'P' && final <= 'S')):
+		// Kitty can retain the legacy function-key suffix when reporting events.
+		if len(params) == 2 {
+			modifierField = params[1]
+		}
+		if final == '~' {
+			keyField = map[string]string{
+				"11": "57364", "12": "57365", "13": "57366", "14": "57367", "15": "57368",
+				"17": "57369", "18": "57370", "19": "57371", "20": "57372", "21": "57373",
+			}[params[0]]
+		} else {
+			// CSI row;column R without an event is a cursor position report.
+			if (params[0] != "1" && params[0] != "") || (final == 'R' && !strings.Contains(modifierField, ":")) {
+				return msg
+			}
+			keyField = [...]string{"57364", "57365", "57366", "57367"}[final-'P']
+		}
 	default:
 		return msg
 	}
@@ -141,6 +158,9 @@ func normalizeTerminalKey(msg tea.Msg, extendedNavigation bool) tea.Msg {
 	case 57364, 57365, 57366, 57367, 57368, 57369, 57370, 57371, 57372, 57373, 57374, 57375:
 		if !desktopKeys || bits != 0 {
 			return msg
+		}
+		if functionKey != tea.KeyF12 && functionKey != tea.KeyF11 && event == "2" {
+			return nil
 		}
 		km.Type = functionKey
 	case 8, 127, 57347:

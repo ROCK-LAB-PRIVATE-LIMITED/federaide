@@ -146,3 +146,31 @@ func TestRegressionCredentialEditor(t *testing.T) {
 		}
 	}
 }
+
+func TestFunctionKeyEventReports(t *testing.T) {
+	previous := iphoneMode.Swap(false)
+	t.Cleanup(func() { iphoneMode.Store(previous) })
+	for i, prefix := range []string{"11", "12", "13", "14", "15", "17", "18", "19", "20", "21"} {
+		forms := []string{prefix + ";1:%d~", fmt.Sprintf("%d;1:%%du", 57364+i)}
+		if i < 4 {
+			forms = append(forms, "1;1:%d"+string(rune('P'+i)))
+		}
+		for _, form := range forms {
+			raw := regCSI(fmt.Sprintf(form, 1))
+			key, ok := normalizeTerminalKey(raw, false).(tea.KeyMsg)
+			if !ok || key.String() != fmt.Sprintf("f%d", i+1) {
+				t.Errorf("%q decoded as %v", string(raw), key)
+			}
+			for _, event := range []int{2, 3} {
+				if got := normalizeTerminalKey(regCSI(fmt.Sprintf(form, event)), false); got != nil {
+					t.Errorf("%s event %d retriggered %v", form, event, got)
+				}
+			}
+		}
+	}
+	for _, raw := range []regCSI{"1;1R", "1;5:1P", "15;5:1~", "23;1:1~", "3;1:1~"} {
+		if normalizeTerminalKey(raw, false) != raw {
+			t.Errorf("unrelated sequence consumed: %q", string(raw))
+		}
+	}
+}

@@ -91,11 +91,6 @@ func (t *ToolCallItem) addTerminalLog(text string) bool {
 		}
 		return true
 	}
-	for _, prefix := range []string{"Running command: ", "Resuming ", "Waiting on ", "Sending EOF "} {
-		if strings.HasPrefix(text, prefix) {
-			return false
-		}
-	}
 	combined := text
 	if t.Summary != "" {
 		combined = t.Summary + "\n" + text
