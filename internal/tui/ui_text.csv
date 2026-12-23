@@ -2045,3 +2045,4 @@ Remaining output:
 "research_workers_progress","%d research workers · %d complete","%d গবেষণা কর্মী · %d সম্পূর্ণ","%d शोध एजेंट · %d पूर्ण"
 "research_retrying","Retry wait","অপেক্ষা","प्रतीक्षा"
 "ide_shortcut_failed","Could not install the ide shortcut (%v). Use federaide ide.","ide শর্টকাট ইনস্টল করা যায়নি (%v)। federaide ide ব্যবহার করুন।","ide शॉर्टकट इंस्टॉल नहीं हुआ (%v)। federaide ide इस्तेमाल करें।"
+"research_screening","Screening","যাচাই","जाँच"

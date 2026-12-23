@@ -3,6 +3,7 @@ package react
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +14,14 @@ import (
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/tools"
 )
+
+func acceptCandidates(body string) string {
+	var ids []string
+	for i := 1; strings.Contains(body, fmt.Sprintf("\n%d. ", i)); i++ {
+		ids = append(ids, fmt.Sprint(i))
+	}
+	return `{"keep":[` + strings.Join(ids, ",") + `]}`
+}
 
 func fixtureResearch(t *testing.T) *researchRun {
 	t.Helper()
@@ -37,6 +46,8 @@ func fixtureResearch(t *testing.T) *researchRun {
 			t.Error("budget overflow")
 		}
 		switch {
+		case strings.HasPrefix(system, "Screen"):
+			return acceptCandidates(body), nil
 		case strings.HasPrefix(system, "Plan"):
 			return `{"title":"../../My Report","tasks":[{"task_name":"First","search_prompt":"one"},{"task_name":"Second","search_prompt":"two"},{"task_name":"Missing","search_prompt":"offline"}]}`, nil
 		case strings.HasPrefix(system, "Write"):
@@ -175,6 +186,8 @@ func TestResearchFollowUp(t *testing.T) {
 	searches, folds := 0, 0
 	r.ask = func(ctx context.Context, system, body string, n int) (string, error) {
 		switch {
+		case strings.HasPrefix(system, "Screen"):
+			return acceptCandidates(body), nil
 		case strings.HasPrefix(system, "Generate"):
 			searches++
 			return "three\nfour\nfive", nil
@@ -182,7 +195,7 @@ func TestResearchFollowUp(t *testing.T) {
 			folds++
 			return "notes [A1]", nil
 		case strings.HasPrefix(system, "Write"):
-			return strings.Repeat("finding [A1]", 70), nil
+			return strings.Repeat("finding [A1] [A2] [A3] [A4]", 35), nil
 		}
 		return "", errors.New("unexpected request")
 	}
@@ -231,6 +244,9 @@ func TestResearchRetriesInPlace(t *testing.T) {
 		return fetch(ctx, url)
 	}
 	r.ask = func(ctx context.Context, system, body string, n int) (string, error) {
+		if strings.HasPrefix(system, "Screen") {
+			return acceptCandidates(body), nil
+		}
 		writes++
 		switch writes {
 		case 1:
@@ -253,5 +269,77 @@ func TestResearchRetriesInPlace(t *testing.T) {
 	err := r.retryWeb(ctx, func() string { cancel(); return "HTTP 429" }, nil)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
+	}
+}
+
+func TestResearchRejectsUnrelatedLeadsAndPivots(t *testing.T) {
+	r := fixtureResearch(t)
+	queries := 0
+	r.search = func(ctx context.Context, q string, log func(string)) ([]tools.WebResult, string) {
+		queries++
+		if q == "specific" {
+			return []tools.WebResult{{Title: "Relevant study", Link: "https://example.org/study"}}, ""
+		}
+		return []tools.WebResult{{Title: "Robotics", Snippet: "knowledge distillation", Link: "https://example.org/robot"}, {Title: "Relevant title", Link: "https://example.org/misleading"}}, ""
+	}
+	r.fetch = func(ctx context.Context, link string) string {
+		switch link {
+		case "https://example.org/robot":
+			t.Fatal("fetched rejected lead")
+		case "https://example.org/misleading":
+			return strings.Repeat("wrong domain ", 600)
+		}
+		return strings.Repeat("relevant evidence ", 400)
+	}
+	r.ask = func(ctx context.Context, system, body string, n int) (string, error) {
+		switch {
+		case strings.HasPrefix(system, "Screen search"):
+			if strings.Contains(body, "Robotics") {
+				return `{"keep":[2],"reason":"wrong sense"}`, nil
+			}
+			return `{"keep":[1]}`, nil
+		case strings.HasPrefix(system, "Screen source"):
+			if strings.Contains(body, "wrong domain") {
+				return `{"keep":[],"reason":"unrelated page"}`, nil
+			}
+			return acceptCandidates(body), nil
+		case strings.HasPrefix(system, "Generate"):
+			if !strings.Contains(body, "unrelated page") {
+				t.Fatal("missing rejection feedback")
+			}
+			return "specific", nil
+		case strings.HasPrefix(system, "Write"):
+			if strings.Contains(body, "wrong domain") || !strings.Contains(body, "relevant evidence") {
+				t.Fatal("contaminated notes")
+			}
+			return strings.Repeat("Supported conclusion [A1]. ", 40), nil
+		}
+		return "", errors.New("unexpected step")
+	}
+	m := r.investigate(t.Context(), "Chemical separation", researchTask{Prompt: "distillation"}, 0)
+	if m.err != nil || queries != 2 || m.tokens != 2048 || len(m.sources) != 1 || m.sources[0] != "[A1] https://example.org/study" {
+		t.Fatal(m.err, queries, m.tokens, m.sources)
+	}
+}
+
+func TestResearchScreenFailsClosed(t *testing.T) {
+	r := fixtureResearch(t)
+	r.ask = func(context.Context, string, string, int) (string, error) { return `{"keep":[1,99]}`, nil }
+	if _, _, err := r.screen(t.Context(), "scope", "search results", []string{"one"}); err == nil {
+		t.Fatal("accepted invalid indices")
+	}
+	r.ask = func(context.Context, string, string, int) (string, error) { return `{"keep":[2]}`, nil }
+	got, _, err := r.selectEvidence(t.Context(), "scope", strings.Repeat("x", 768)+"accepted", 2048)
+	if err != nil || got != "accepted" {
+		t.Fatal(err, got)
+	}
+	if sources := citedSources("only [A2]", []string{"[A1] rejected", "[A2] used"}); len(sources) != 1 || sources[0] != "[A2] used" {
+		t.Fatal(sources)
+	}
+	r.ask = func(context.Context, string, string, int) (string, error) {
+		return strings.Repeat("short [A1]. ", 12), nil
+	}
+	if _, err := r.write(t.Context(), "", "", []string{"[A1] link"}, 256); err == nil {
+		t.Fatal("accepted undersized answer")
 	}
 }

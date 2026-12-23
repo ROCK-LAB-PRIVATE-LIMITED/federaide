@@ -540,6 +540,8 @@ func formatDownloadBytes(n int64) string {
 func subagentPhaseLabel(event react.SubagentProgress) string {
 	phase := uiText("subagent_activity_thinking")
 	switch event.Phase {
+	case react.SubagentScreening:
+		phase = uiText("research_screening")
 	case react.SubagentRetrying:
 		phase = uiText("research_retrying")
 	case react.SubagentComplete:

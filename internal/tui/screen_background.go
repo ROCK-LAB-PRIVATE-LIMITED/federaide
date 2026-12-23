@@ -14,6 +14,7 @@ import (
 // erased cells and unused rows in inline mode. Paint frames for terminals
 // that implement SGR backgrounds but ignore OSC 11.
 type screenBackground struct {
+	primary  *primarySurface
 	out      io.StringWriter
 	sequence atomic.Value
 	fill     string

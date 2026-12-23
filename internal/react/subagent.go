@@ -151,7 +151,7 @@ func (g *subagentGroup) dispatch(ctx context.Context, args map[string]any, works
 		owner := tools.TerminalOwnerFrom(ctx)
 		owner.Worker = fmt.Sprintf("terminal-worker-%d", workerTerminalSequence.Add(1))
 		w := &subagentWorker{owner: owner, busy: true, messages: []llm.Message{
-			{Role: llm.RoleSystem, Content: subagentInstructions + " " + instructions + " Workspace: " + workspace},
+			{Role: llm.RoleSystem, Content: subagentInstructions + "\n" + session.PlatformGuidance() + "\n" + instructions + " Workspace: " + workspace},
 			{Role: llm.RoleUser, Content: prompt},
 		}}
 		g.workers[id], ids[i], workers[i] = w, id, w

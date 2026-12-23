@@ -144,6 +144,7 @@ var iphoneMode atomic.Bool
 
 func SetIPhoneMode(v bool) {
 	iphoneMode.Store(v)
+	session.SetISHShell(v)
 	react.SetLowMemorySubagents(v)
 	animPlainMode.Store(v)
 	if v {
@@ -815,7 +816,7 @@ func (m *Model) flushFinalizedCmd() tea.Cmd {
 			state.flushedCount = end
 		}
 		if len(chunks) > 0 {
-			cmds = append(cmds, tea.Println(m.background.paint(strings.Join(chunks, "\n\n"), m.width)+"\n"))
+			cmds = append(cmds, tea.Println(m.background.paint(strings.Join(chunks, "\n\n")+"\n", m.width)))
 		}
 	}
 	if len(cmds) == 0 {
@@ -1458,6 +1459,15 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.ide.path.Width = max(1, m.width-8)
 			if m.ide.terminal != nil {
 				cmds = append(cmds, resizeIDETerminal(m.ide.terminal, m.width, m.ideBodyRows(m.ideViewHeight())))
+			}
+		}
+		if resized && m.background != nil && m.background.primary != nil && !m.inAltScreen {
+			// iSH may reflow archived lines when its keyboard appears or disappears.
+			if m.overlay == overlayNone {
+				_, _, state := m.nativeChat()
+				*state = nativeChatScrollback{pendingClearBeforeFlush: true}
+			} else {
+				cmds = append(cmds, tea.ClearScreen)
 			}
 		}
 		if m.chatViewport != nil && resized {
@@ -2701,6 +2711,12 @@ func (m *Model) applyTheme(name string) {
 func (m *Model) applyThemePalette(palette ThemePalette) {
 	m.brand = brandLine{}
 	userHighlight, agentHighlight := m.sty.userMessageHighlight, m.sty.agentMessageHighlight
+	if m.background != nil && m.background.primary != nil && !m.inAltScreen && m.sty.Palette.BgBase != palette.BgBase {
+		_, _, state := m.nativeChat()
+		if state.flushedCount > 0 {
+			*state = nativeChatScrollback{pendingClearBeforeFlush: true}
+		}
+	}
 	m.sty = buildStyles(palette)
 	m.background.set(palette.BgBase)
 	m.sty.setMessageHighlights(userHighlight, agentHighlight)
@@ -3612,6 +3628,9 @@ func (m *Model) renderActiveOverlay(w, h int) string {
 }
 
 func (m *Model) View() string {
+	if m.background != nil && m.background.primary != nil {
+		m.background.primary.resize(m.width, m.height, m.background.fill)
+	}
 	return m.background.paint(m.screenView(), m.width)
 }
 

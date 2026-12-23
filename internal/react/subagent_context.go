@@ -22,6 +22,7 @@ const (
 	SubagentComplete
 	SubagentFailed
 	SubagentRetrying
+	SubagentScreening
 )
 
 type SubagentProgress struct {

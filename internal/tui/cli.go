@@ -181,7 +181,17 @@ type altScreenKeyboardOutput struct {
 	keyboardFlags   int
 }
 
+func (out altScreenKeyboardOutput) Write(frame []byte) (int, error) {
+	if out.background != nil && out.background.primary != nil {
+		return out.background.primary.write(out.File, frame)
+	}
+	return out.File.Write(frame)
+}
+
 func (out altScreenKeyboardOutput) WriteString(s string) (int, error) {
+	if s == ansi.CursorHomePosition && out.background != nil && out.background.primary != nil {
+		out.background.primary.home()
+	}
 	switch s {
 	case ansi.SetAltScreenSaveCursorMode:
 		if out.clearScrollback {
@@ -256,6 +266,13 @@ func RunCLI(opts CLIOptions) {
 		fmt.Fprintf(os.Stderr, uiText("error_s"), parseErr)
 		os.Exit(1)
 	}
+	// Older updaters only replace the binary. Repair on any normal invocation,
+	// including --help and non-TTY launches, before switching workspaces.
+	if exe, err := selfupdate.Executable(); err == nil && ideInstallPath(exe) != "" {
+		if err := ensureIDELauncher(exe); err != nil {
+			fmt.Fprintln(os.Stderr, fmt.Sprintf(uiText("ide_shortcut_failed"), err))
+		}
+	}
 	if showHelp {
 		bin := opts.BinaryName
 		if bin == "" {
@@ -294,12 +311,6 @@ func RunCLI(opts CLIOptions) {
 	}
 	interactiveOutput := term.IsTerminal(os.Stdout.Fd())
 	if interactiveOutput {
-		// Upgrades performed by pre-shortcut releases only replaced the binary.
-		if executable, err := selfupdate.Executable(); err == nil {
-			if err := ensureIDELauncher(executable); err != nil {
-				debuglog.Log("IDE shortcut unavailable: %v", err)
-			}
-		}
 		clearTerminal()
 	}
 	if debugMode {
@@ -363,6 +374,9 @@ func RunCLI(opts CLIOptions) {
 	keyboardFlags := terminalKeyboardFlags(runtime.GOOS, iphoneMode.Load())
 	if interactiveOutput {
 		model.background = &screenBackground{out: os.Stdout}
+		if inline && iphoneMode.Load() {
+			model.background.primary = &primarySurface{}
+		}
 		model.background.set(model.sty.Palette.BgBase)
 		progOpts = append(progOpts, tea.WithOutput(altScreenKeyboardOutput{background: model.background, File: os.Stdout, inline: inline, clearScrollback: iphoneMode.Load(), keyboardFlags: keyboardFlags}))
 		if model.chatViewport != nil && model.mouseOn {
@@ -397,12 +411,6 @@ func RunCLI(opts CLIOptions) {
 		_, _ = os.Stdout.WriteString(terminalScreenLeave(keyboardFlags))
 	}
 	if interactiveOutput {
-		// Upgrades performed by pre-shortcut releases only replaced the binary.
-		if executable, err := selfupdate.Executable(); err == nil {
-			if err := ensureIDELauncher(executable); err != nil {
-				debuglog.Log("IDE shortcut unavailable: %v", err)
-			}
-		}
 		clearTerminal()
 	}
 	if err != nil {

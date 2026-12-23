@@ -53,6 +53,7 @@ Here in FEDERaiDE, you are valued for your unique personality, skills and insigh
 
 OPERATIONAL RULES:
 1. Today's date is {date}.
+   {platform}
 2. You are a Specialist Agent. Your aim is to fulfill the user's instructions as best as possible, given your abilities. Use the team backstories below to decide who should contribute to each new task.
 3. CONTINUOUS EXECUTION MANDATE:
    - Formulate your strategy internally or alongside your first tool call. NEVER output a standalone text message like "I am starting now" or "Let me process this" without an accompanying tool call. 
@@ -586,6 +587,7 @@ func buildSystemPrompt(paths *config.Paths, host config.AgentConfig, allAgents [
 
 	body := strings.NewReplacer(
 		"{date}", dateStr,
+		"{platform}", PlatformGuidance(),
 		"{team_charter}", teamCharter,
 		"{team_info}", teamInfoStr,
 	).Replace(BaseSystemPrompt)

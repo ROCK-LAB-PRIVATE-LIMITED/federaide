@@ -114,3 +114,40 @@ func TestIDELaunchUpgrade(t *testing.T) {
 		t.Fatal("shadowed existing command")
 	}
 }
+
+func TestIDELaunchUpgradeLaterOnPath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix shortcut")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	first, installed, personal := t.TempDir(), t.TempDir(), filepath.Join(home, "bin")
+	if err := os.Mkdir(personal, 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", first+string(os.PathListSeparator)+installed+string(os.PathListSeparator)+personal)
+	for _, dir := range []string{first, installed} {
+		if err := os.WriteFile(filepath.Join(dir, "federaide"), []byte("fake"), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exe := filepath.Join(installed, "federaide")
+	if err := ensureIDELauncher(exe); err != nil {
+		t.Fatal(err)
+	}
+	if installedIDEShortcut(exe) == "" || installedIDEShortcut(filepath.Join(first, "federaide")) != "" {
+		t.Fatal("wrong installation")
+	}
+	if err := os.Remove(installedIDEShortcut(exe)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(installed, "ide"), []byte("preserve"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureIDELauncher(exe); err != nil {
+		t.Fatal(err)
+	}
+	if installedIDEShortcut(exe) != filepath.Join(personal, "ide") {
+		t.Fatal("no fallback")
+	}
+}
