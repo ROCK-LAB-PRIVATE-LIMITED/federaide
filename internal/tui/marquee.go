@@ -403,8 +403,8 @@ func (m *Model) renderAgentStatus(width int) []string {
 		style := agentStyle(name)
 		spinner := style.Render(brailleFrames[(m.statusFrame+i)%len(brailleFrames)])
 		nameLabel := style.Render(oneLine(safeChatText(name)))
-		prefix := spinner + " "
-		label := nameLabel
+		prefix := spinner + " " + nameLabel + " "
+		var label string
 		if retry := m.nextProviderRetry(name); retry != nil {
 			prefix = m.countdownBadge(retry.Deadline) + " " + prefix
 			label += " · " + fmt.Sprintf(uiText("agent_retry_details"), retry.Reason, retry.Attempt, retry.Total)
@@ -422,7 +422,7 @@ func (m *Model) renderAgentStatus(width int) []string {
 		if i == 0 {
 			label += "  " + m.sty.DialogHint.Render(uiText("abort_keys"))
 		}
-		lines = append(lines, ansi.Truncate(prefix, width, "")+m.rollLine("active-status."+name, label, width-ansi.StringWidth(prefix), false))
+		lines = append(lines, ansi.Truncate(prefix, width, "")+m.rollLine("active-status."+name, strings.TrimPrefix(label, " "), width-ansi.StringWidth(prefix), false))
 	}
 	if len(queued) > 0 {
 		names := make([]string, 0, len(queued))
