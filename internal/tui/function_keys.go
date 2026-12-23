@@ -202,6 +202,10 @@ func (m *Model) submitIDEPathAction() tea.Cmd {
 		s.finishFolderPicker()
 		m.orch.Paths.SetWorkspaceDir(path)
 		m.gitBranch = readGitBranch(path)
+		if iphoneMode.Load() {
+			m.closeIDE()
+			return m.showToast(toastSuccess, shortenHomePath(path))
+		}
 		return m.loadIDEFile(path)
 	}
 	s.pending = true

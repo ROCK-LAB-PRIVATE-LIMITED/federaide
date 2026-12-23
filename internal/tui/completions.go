@@ -182,6 +182,12 @@ func buildSlashCommandTree(ctx CompletionContext) []cmdNode {
 		return out
 	}
 
+	ideActions := []cmdNode{
+		{Name: "/runsettings", Desc: uiText("configure_ide_executables_and_flags"), AutoGo: true},
+		{Name: "/mkdir", Desc: uiText("ide_create_folder"), AutoGo: true},
+		{Name: "/cd", Desc: uiText("ide_change_folder"), AutoGo: true},
+		{Name: "/venv", Desc: uiText("ide_venv_manager"), AutoGo: true},
+	}
 	nodes := []cmdNode{
 		{Name: "/help", Desc: uiText("show_all_commands_shortcuts"), AutoGo: true},
 		{Name: "/theme", Desc: uiText("interactive_theme_picker_or_theme"), AutoGo: true, Dynamic: func(c CompletionContext, _ []string, _ string) []cmdNode {
@@ -217,10 +223,9 @@ func buildSlashCommandTree(ctx CompletionContext) []cmdNode {
 		{Name: "/background", Desc: uiText("background_manager_title"), AutoGo: true},
 		{Name: "/dispatch_permissions", Desc: uiText("dispatch_policy_title"), AutoGo: true},
 		{Name: "/onboarding", Desc: uiText("add_an_agent_with_guided"), AutoGo: true},
-		{Name: "/ide", Desc: uiText("browse_files_or_open_the"), NeedsArg: true, Children: []cmdNode{
-			{Name: "/runsettings", Desc: uiText("configure_ide_executables_and_flags")},
-			{Name: "<path>", Desc: uiText("file_or_directory_to_open"), HintOnly: true, NeedsArg: true},
-		}},
+		{Name: "/ide", Desc: uiText("browse_files_or_open_the"), NeedsArg: true, Children: append(ideActions,
+			cmdNode{Name: "<path>", Desc: uiText("file_or_directory_to_open"), HintOnly: true, NeedsArg: true})},
+		{Name: "/teams", Desc: uiText("team_picker"), AutoGo: true},
 		{Name: "/edit", Desc: uiText("configure_an_existing_agent_or"), NeedsArg: true, Dynamic: func(c CompletionContext, _ []string, _ string) []cmdNode {
 			var out []cmdNode
 			for _, a := range c.Agents {
@@ -435,7 +440,7 @@ func buildSlashCommandTree(ctx CompletionContext) []cmdNode {
 				{Name: "default", Desc: uiText("video_frames_default")},
 			}})
 	}
-	return nodes
+	return append(nodes, ideActions...)
 }
 
 func splitSlashTokens(raw string) (tokens []string, curStart int, trailingSpace bool) {

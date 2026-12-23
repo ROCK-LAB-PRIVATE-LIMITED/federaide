@@ -124,25 +124,25 @@ func TestIPhoneBackgroundUsesMainScreenAndIndependentScrollback(t *testing.T) {
 		nativeChatScrollback: nativeChatScrollback{flushedCount: 1}}
 	m.input.SetValue("foreground draft")
 
-	previous := m.iphoneBackgroundView()
+	previous := m.iphonePrimaryView()
 	m.backgroundKey(tea.KeyMsg{Type: tea.KeyCtrlN})
-	if m.syncAltScreenCmd() != nil || m.iphoneBackgroundClearCmd(previous) == nil || m.View() != "" || m.flushFinalizedCmd() != nil {
+	if m.syncAltScreenCmd() != nil || m.iphonePrimaryClearCmd(previous) == nil || m.View() != "" || m.flushFinalizedCmd() != nil {
 		t.Fatal("a background switch entered the alternate screen or wrote before clearing the primary screen")
 	}
-	m.updateInner(backgroundScreenClearedMsg{})
+	m.updateInner(primaryScreenClearedMsg{})
 	if cmd := m.flushFinalizedCmd(); cmd == nil || first.flushedCount != 1 || second.flushedCount != 0 || m.flushedCount != 1 {
 		t.Fatal("the primary scrollback did not archive the selected background transcript independently")
 	}
 	if view := m.View(); !strings.Contains(view, "Ctrl+N/P Switch") || strings.Contains(view, "First archived prompt") {
 		t.Fatalf("the live view lost the cycle shortcut or duplicated an archived prompt: %s", view)
 	}
-	previous = m.iphoneBackgroundView()
+	previous = m.iphonePrimaryView()
 	m.backgroundKey(tea.KeyMsg{Type: tea.KeyCtrlN})
-	if cmd := m.iphoneBackgroundClearCmd(previous); cmd == nil || !m.backgroundClearPending || m.View() != "" {
+	if cmd := m.iphonePrimaryClearCmd(previous); cmd == nil || !m.primaryClearPending || m.View() != "" {
 		t.Fatal("switching between background chats did not wait for a clear")
 	}
 	m.backgroundKey(tea.KeyMsg{Type: tea.KeyEsc})
-	m.updateInner(backgroundScreenClearedMsg{})
+	m.updateInner(primaryScreenClearedMsg{})
 	if m.syncAltScreenCmd() != nil || m.flushedCount != 0 || m.flushFinalizedCmd() == nil || m.flushedCount != 1 ||
 		m.input.Value() != "foreground draft" || second.flushedCount != 0 {
 		t.Fatal("returning to the main chat did not replay its transcript while keeping its draft")

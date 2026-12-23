@@ -259,38 +259,6 @@ func (m *Model) backgroundNavigationAllowed() bool {
 	return m.mode != modeUnlock && m.mode != modeOnboarding
 }
 
-type iphoneBackgroundView struct {
-	chat    *backgroundChat
-	manager bool
-}
-
-func (m *Model) iphoneBackgroundView() iphoneBackgroundView {
-	if !iphoneMode.Load() {
-		return iphoneBackgroundView{}
-	}
-	if m.overlay == overlayBackground {
-		return iphoneBackgroundView{manager: true}
-	}
-	if m.overlay == overlayNone && m.backgroundNavigationAllowed() {
-		return iphoneBackgroundView{chat: m.activeBackgroundChat()}
-	}
-	return iphoneBackgroundView{}
-}
-
-func (v iphoneBackgroundView) visible() bool {
-	return v.manager || v.chat != nil
-}
-
-func (m *Model) iphoneBackgroundClearCmd(previous iphoneBackgroundView) tea.Cmd {
-	next := m.iphoneBackgroundView()
-	if m.inAltScreen || m.altScreenPending || m.altScreenExiting || m.backgroundClearPending ||
-		previous == next || (!previous.visible() && !next.visible()) {
-		return nil
-	}
-	m.backgroundClearPending = true
-	return tea.Sequence(clearNativeScrollback, tea.ClearScreen, func() tea.Msg { return backgroundScreenClearedMsg{} })
-}
-
 func (m *Model) flushBackgroundUpdate(chat *backgroundChat) tea.Cmd {
 	flush := m.flushFinalizedCmd()
 	return tea.Batch(flush, m.ensureRollTick(chat.scrollbackHold != nil))

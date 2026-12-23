@@ -473,3 +473,69 @@ func TestIDEFunctionKeyWorkflows(t *testing.T) {
 	press(tea.KeyEnter)
 	capture.waitFor(t, "Provider")
 }
+
+func TestIPhoneShortcutDialogsUsePrimaryScreen(t *testing.T) {
+	tui.SetIPhoneMode(true)
+	t.Cleanup(func() { tui.SetIPhoneMode(false) })
+	m, orch, hooks := newChatTestModel(t)
+	root := orch.Paths.WorkspaceDir()
+	p, capture := startChatRenderer(t, &m, hooks, true, 54)
+	press := func(key tea.KeyType) { p.Send(tea.KeyMsg{Type: key}) }
+	press(tea.KeyEsc)
+	agent := orch.ActiveAgent()
+	hooks.OnToolCall(agent.Name, agent.Color, "read", nil)
+	hooks.OnToolResult(agent.Name, agent.Color, "read", "Chat survives dialogs")
+	last := capture.waitFor(t, "Chat survives dialogs")
+	transition := func(marker string) {
+		t.Helper()
+		next := capture.waitForAfter(t, marker, len(last))
+		raw := next[len(last):]
+		if strings.Contains(raw, ansi.SetAltScreenSaveCursorMode) || strings.Contains(raw, ansi.ResetAltScreenSaveCursorMode) {
+			t.Fatalf("alternate buffer used for %q", marker)
+		}
+		at := strings.Index(raw, ansi.EraseEntireScreen)
+		if at < 0 || !strings.Contains(ansi.Strip(raw[at:]), marker) {
+			t.Fatalf("no clear before %q: %q", marker, raw)
+		}
+		last = next
+	}
+	sendChatCommand(p, "/ide /runsettings")
+	transition("1/3")
+	press(tea.KeyEnter)
+	transition("2/3")
+	press(tea.KeyEnter)
+	transition("3/3")
+	press(tea.KeyEsc)
+	transition("Chat survives dialogs")
+	sendChatCommand(p, "/team")
+	transition("N Add")
+	sendIDEWorkspaceText(p, "n")
+	transition("first agent")
+	press(tea.KeyEsc)
+	transition("N Add")
+	press(tea.KeyEsc)
+	transition("Chat survives dialogs")
+	sendChatCommand(p, "/ide /venv")
+	transition("Use an existing")
+	press(tea.KeyEnter)
+	transition(".venv")
+	press(tea.KeyEsc)
+	transition("Chat survives dialogs")
+	sendChatCommand(p, "/mkdir")
+	transition("Choose folder")
+	press(tea.KeyEnter)
+	transition("Back to folders")
+	sendChatCommand(p, "notes")
+	transition("Chat survives dialogs")
+	if info, err := os.Stat(filepath.Join(root, "notes")); err != nil || !info.IsDir() {
+		t.Fatal("missing created folder", err)
+	}
+	sendChatCommand(p, "/ide /cd")
+	transition("notes/")
+	press(tea.KeyDown)
+	press(tea.KeyEnter)
+	transition("Chat survives dialogs")
+	if orch.Paths.WorkspaceDir() != filepath.Join(root, "notes") {
+		t.Fatal("wrong workspace", orch.Paths.WorkspaceDir())
+	}
+}

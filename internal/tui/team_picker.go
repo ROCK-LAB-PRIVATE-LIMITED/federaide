@@ -81,7 +81,6 @@ func (m *Model) teamPickerKey(key tea.KeyMsg) tea.Cmd {
 	case "n", "a", "+":
 		p.adding = true
 		p.name = textinput.New()
-		p.name.Width = max(1, m.width-12)
 		p.name.CharLimit = 80
 		return p.name.Focus()
 	case "up", "k":
@@ -121,9 +120,8 @@ func (m *Model) renderTeamPicker(w, h int) string {
 	cursor := m.overlayCursor
 	switch {
 	case p.adding:
-		p.name.Width = max(1, w-12)
 		title, subtitle, footer = uiText("display_name_for_new_team"), uiText("team_setup_hint"), uiText("enter_next_esc_cancel")
-		rows, cursor = []string{p.name.View()}, -1
+		rows, cursor = []string{m.modalInputView(&p.name, w)}, -1
 	case p.deleting:
 		team := p.teams[cursor]
 		title, subtitle, footer = fmt.Sprintf(uiText("team_remove_title"), oneLine(team.Name)), uiText("team_keep_files"), uiText("team_remove_keys")

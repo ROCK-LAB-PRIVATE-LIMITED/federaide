@@ -26,6 +26,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/charmbracelet/bubbles/textinput"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/rock-lab/fedlite/internal/config"
@@ -155,6 +156,26 @@ func fullWidthDialog(style lipgloss.Style, width int) (lipgloss.Style, int) {
 	return style.Width(max(1, width-border)).MaxWidth(width), max(1, width-frame)
 }
 
+// Modal rows reserve two cells for the selection marker, in addition to
+// the row style's own padding. Bubbles draws the prompt and cursor outside Width.
+func modalRowWidth(style lipgloss.Style, inner int) int {
+	return max(0, inner-style.GetHorizontalFrameSize()-2)
+}
+
+func (m *Model) modalInputView(field *textinput.Model, width int) string {
+	_, inner := fullWidthDialog(m.sty.DialogBox, width)
+	available := modalRowWidth(m.sty.PopupNormal, inner)
+	cells := max(1, available-ansi.StringWidth(field.Prompt)-1)
+	if field.Width != cells {
+		// Recompute the horizontal scroll window after a terminal resize.
+		pos := field.Position()
+		field.Width = cells
+		field.CursorEnd()
+		field.SetCursor(pos)
+	}
+	return ansi.Truncate(field.View(), available, "")
+}
+
 func (m *Model) renderOverlayModal(title, subtitle string, rows []string, cursor int, footer string, maxW, maxH int) string {
 	sty := m.sty
 	box, innerW := fullWidthDialog(sty.DialogBox, maxW)
@@ -183,10 +204,10 @@ func (m *Model) renderOverlayModal(title, subtitle string, rows []string, cursor
 	end := minInt(len(rows), start+maxRows)
 	for i := start; i < end; i++ {
 		if i == cursor {
-			line := m.rollLine("modal.selected", rows[i], innerW-2, false)
+			line := m.rollLine("modal.selected", rows[i], modalRowWidth(sty.PopupSelected, innerW), false)
 			parts = append(parts, sty.PopupSelected.Width(innerW).Render("› "+line))
 		} else {
-			line := TruncateANSI(rows[i], innerW-2, "…")
+			line := TruncateANSI(rows[i], modalRowWidth(sty.PopupNormal, innerW), "…")
 			parts = append(parts, sty.PopupNormal.Width(innerW).Render("  "+line))
 		}
 	}

@@ -303,6 +303,10 @@ Usage: /settings ","
   /sessions              Browse & restore saved chat sessions
   /onboarding [name]     Add an agent with guided provider, sign-in, and profile setup
   /ide [path]            Open a file or browse a directory (Ctrl+B opens the workspace)
+  /teams                 Switch, add or remove teams
+  /mkdir                 Choose a parent and create a folder
+  /cd                    Choose the workspace folder
+  /venv                  Manage Python virtual environments
   /runsettings [lang]    Configure IDE executables and flags
   /edit [name]     Configure an existing agent (or /edit [agent] <key> <val>)
   /delete_agent <name>   Delete an agent
@@ -343,6 +347,10 @@ Usage: /settings ","
   /sessions              সংরক্ষিত চ্যাট সেশন দেখুন ও পুনরুদ্ধার করুন
   /onboarding [name]     ধাপে ধাপে প্রদানকারী, সাইন-ইন ও প্রোফাইল সেটআপসহ এজেন্ট যোগ করুন
   /ide [path]            ফাইল খুলুন বা ডিরেক্টরি ব্রাউজ করুন (Ctrl+B কর্মক্ষেত্র খোলে)
+  /teams                 দল বদলান, যোগ করুন বা সরান
+  /mkdir                 মূল ফোল্ডার বেছে নতুন ফোল্ডার তৈরি করুন
+  /cd                    কর্মক্ষেত্রের ফোল্ডার বাছুন
+  /venv                  Python ভার্চুয়াল পরিবেশ পরিচালনা করুন
   /runsettings [lang]    IDE এক্সিকিউটেবল ও ফ্ল্যাগ কনফিগার করুন
   /edit [name]     বিদ্যমান এজেন্ট কনফিগার করুন (অথবা /edit [agent] <key> <val>)
   /delete_agent <name>   একটি এজেন্ট মুছুন
@@ -382,6 +390,10 @@ Usage: /settings ","
   /sessions              सहेजे गए चैट सत्र ब्राउज़ करें और बहाल करें
   /onboarding [name]     प्रदाता, साइन-इन और प्रोफ़ाइल सेटअप के साथ एजेंट जोड़ें
   /ide [path]            फ़ाइल खोलें या निर्देशिका ब्राउज़ करें (Ctrl+B कार्यक्षेत्र खोलता है)
+  /teams                 टीम बदलें, जोड़ें या हटाएँ
+  /mkdir                 मूल फ़ोल्डर चुनकर नया फ़ोल्डर बनाएँ
+  /cd                    कार्यक्षेत्र का फ़ोल्डर चुनें
+  /venv                  Python वर्चुअल परिवेश प्रबंधित करें
   /runsettings [lang]    IDE एक्ज़ीक्यूटेबल और फ़्लैग कॉन्फ़िगर करें
   /edit [name]     मौजूदा एजेंट कॉन्फ़िगर करें (या /edit [agent] <key> <val>)
   /delete_agent <name>   एक एजेंट हटाएँ

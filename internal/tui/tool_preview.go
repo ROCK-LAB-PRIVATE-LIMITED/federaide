@@ -69,7 +69,7 @@ func (m *Model) searchGroupPending(items []ChatItem, current ChatItem, end int) 
 		return false
 	}
 	if end == len(items) {
-		if chat := m.iphoneBackgroundView().chat; chat != nil {
+		if chat := m.iphonePrimaryView().chat; chat != nil {
 			return !chat.done
 		}
 		return m.agentTurns[tool.AgentName] != nil

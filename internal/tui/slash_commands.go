@@ -38,6 +38,7 @@ import (
 	"github.com/rock-lab/fedlite/internal/memory"
 	"github.com/rock-lab/fedlite/internal/mesh"
 	"github.com/rock-lab/fedlite/internal/react"
+	"github.com/rock-lab/fedlite/internal/shortcuts"
 	"github.com/rock-lab/fedlite/internal/teamgit"
 )
 
@@ -57,6 +58,14 @@ func (m *Model) handleSlashCommand(cmdLine string) (tea.Cmd, bool) {
 	cmd := strings.ToLower(parts[0])
 	args := parts[1:]
 
+	// Only the advertised, unquoted IDE actions are commands. Quoted paths
+	// (including "/runsettings") and longer absolute paths remain filenames.
+	if cmd == "/ide" && len(args) > 0 {
+		action := strings.ToLower(args[0])
+		if action == "/runsettings" || (len(args) == 1 && (action == "/mkdir" || action == "/cd" || action == "/venv")) {
+			cmd, args = action, args[1:]
+		}
+	}
 	switch cmd {
 	case "/dispatch_permissions":
 		return m.openDispatchPolicy(), false
@@ -143,6 +152,12 @@ func (m *Model) handleSlashCommand(cmdLine string) (tea.Cmd, bool) {
 	case "/onboarding":
 		return m.startGuidedOnboarding(strings.Join(args, " "), true), false
 
+	case "/mkdir":
+		return m.openFolderPicker(shortcuts.CreateFolder), false
+	case "/cd":
+		return m.openFolderPicker(shortcuts.ChangeFolder), false
+	case "/venv":
+		return m.startVirtualenvSetup(), false
 	case "/runsettings":
 		return m.startIDERunSetup(args), false
 
@@ -386,6 +401,10 @@ func (m *Model) handleSlashCommand(cmdLine string) (tea.Cmd, bool) {
 		return m.showToast(toastSuccess, uiText("session_loaded")), false
 
 	case "/team", "/teams":
+		if len(args) == 0 {
+			m.openTeamPicker()
+			return nil, false
+		}
 		return m.handleTeamCmd(args), false
 
 	case "/rollback":

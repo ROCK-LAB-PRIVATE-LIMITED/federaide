@@ -12,6 +12,7 @@ import (
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/rock-lab/fedlite/internal/config"
 )
 
@@ -33,9 +34,13 @@ type ideRunSetupMsg struct {
 	err   error
 }
 
+func (s *ideRunSetup) prefill(value string) {
+	s.input.SetValue(value)
+	s.input.CursorEnd()
+}
+
 func (m *Model) newRunWizard() *ideRunSetup {
 	s := &ideRunSetup{input: textinput.New(), previous: m.overlay}
-	s.input.Width = max(1, m.width-12)
 	s.input.CharLimit = 4096
 	s.input.Focus()
 	m.ideRunSetup, m.overlay = s, overlayRunSetup
@@ -54,9 +59,9 @@ func (m *Model) startIDERunSetup(args []string) tea.Cmd {
 		return m.showToast(toastWarn, uiText("usage_runsettings_language"))
 	}
 	s := m.newRunWizard()
-	s.input.SetValue("python")
+	s.prefill("python")
 	if len(args) == 1 {
-		s.input.SetValue(args[0])
+		s.prefill(args[0])
 		return m.advanceIDERunSetup(args[0])
 	}
 	return nil
@@ -83,11 +88,11 @@ func (m *Model) handleIDERunSetupKey(key tea.KeyMsg) tea.Cmd {
 	case tea.KeyCtrlP:
 		if s.step == 2 {
 			s.draft.Flags = s.input.Value()
-			s.input.SetValue(s.draft.Executable)
+			s.prefill(s.draft.Executable)
 			s.step = 1
 		} else if s.step == 1 {
 			s.step = 0
-			s.input.SetValue(s.language)
+			s.prefill(s.language)
 		}
 		return nil
 	case tea.KeyUp, tea.KeyDown:
@@ -101,7 +106,7 @@ func (m *Model) handleIDERunSetupKey(key tea.KeyMsg) tea.Cmd {
 			} else {
 				languages := ideRunLanguages()
 				i := slices.Index(languages, strings.ToLower(s.input.Value()))
-				s.input.SetValue(languages[(i+delta+len(languages))%len(languages)])
+				s.prefill(languages[(i+delta+len(languages))%len(languages)])
 			}
 			return nil
 		}
@@ -124,7 +129,7 @@ func (m *Model) advanceVirtualenvSetup() tea.Cmd {
 	op := venvActions[s.choice]
 	if s.step == 0 {
 		s.step = 1
-		s.input.SetValue(".venv")
+		s.prefill(".venv")
 		return nil
 	}
 	value := strings.TrimSpace(s.input.Value())
@@ -143,25 +148,26 @@ func (m *Model) advanceVirtualenvSetup() tea.Cmd {
 func (m *Model) renderRunWizard(w, h int) string {
 	s := m.ideRunSetup
 	title, subtitle, footer := uiText("run_settings"), "", uiText("ctrl_p_back_enter_next")
-	s.input.Width = max(1, w-12)
-	rows := []string{s.input.View()}
+	var rows []string
 	cursor := -1
 	if s.base != "" {
 		title = uiText("ide_venv_manager")
-		subtitle = oneLine(s.base)
+		_, inner := fullWidthDialog(m.sty.DialogBox, w)
+		subtitle = oneLine(cleanMCPText(shortenHomePath(s.base)))
+		if n := ansi.StringWidth(subtitle); n > inner {
+			subtitle = ansi.TruncateLeft(subtitle, n-inner+1, "…")
+		}
 		if s.step == 0 {
-			rows = nil
 			for _, label := range venvLabels {
 				rows = append(rows, uiText(label))
 			}
 			cursor, footer = s.choice, uiText("wizard_choose")
 		} else {
-			title += " · " + uiText(venvLabels[s.choice])
+			title = uiText(venvLabels[s.choice])
 			footer = uiText("wizard_save")
 			if venvActions[s.choice] == "default" {
-				rows = []string{uiText("venv_reset_hint")}
-			} else {
-				subtitle = uiText("venv_path") + " · " + oneLine(s.base)
+				subtitle = uiText("venv_reset_hint")
+				rows = []string{oneLine(shortenHomePath(s.base))}
 			}
 		}
 	} else {
@@ -170,15 +176,19 @@ func (m *Model) renderRunWizard(w, h int) string {
 			title += " · " + uiText("1_3_language")
 			rows = ideRunLanguages()
 			cursor = slices.Index(rows, strings.ToLower(strings.TrimSpace(s.input.Value())))
-			subtitle = s.input.View()
+			subtitle = m.modalInputView(&s.input, w)
 			footer = uiText("wizard_choose")
 		case 1:
 			title += " · " + uiText("2_3_executable_for") + s.language
+			subtitle = uiText("enter_an_executable_name_or")
 		case 2:
 			title += " · " + uiText("3_3_flags_for") + s.language
 			subtitle = uiText("wizard_flags")
 			footer = uiText("wizard_save")
 		}
+	}
+	if rows == nil {
+		rows = []string{m.modalInputView(&s.input, w)}
 	}
 	if s.pending {
 		footer = uiText("working") + "…"
@@ -223,7 +233,7 @@ func (m *Model) advanceIDERunSetup(input string) tea.Cmd {
 			return nil
 		}
 		setup.draft.Executable, setup.step = value, 2
-		setup.input.SetValue(setup.draft.Flags)
+		setup.prefill(setup.draft.Flags)
 	case 2:
 		setup.pending = true
 		language, draft := setup.language, setup.draft
@@ -271,7 +281,7 @@ func (m *Model) finishIDERunSetup(msg ideRunSetupMsg) {
 	default:
 		setup.draft = msg.draft
 		setup.step = 1
-		setup.input.SetValue(setup.draft.Executable)
+		setup.prefill(setup.draft.Executable)
 	}
 	m.syncLayout()
 }
