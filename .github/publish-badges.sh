@@ -10,10 +10,10 @@ for metric in "${metrics[@]}"; do
   key=${BASH_REMATCH[1]}
   value=${BASH_REMATCH[2]}
   case "$key" in
-    go-statements|tui-statements|tools-statements) ;;
+    go-statements) label=test%20coverage ;;
+    tui-statements|tools-statements) label=${key//-/%20} ;;
     *) exit 1 ;;
   esac
-  label=${key//-/%20}
   image="$dir/ci-$key.png"
   curl -fsSL --retry 3 --max-time 30 \
     "https://img.shields.io/badge/$label-${value//%/%25}-087c76.png" -o "$image"
