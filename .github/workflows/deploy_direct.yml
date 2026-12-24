@@ -25,11 +25,13 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up Python
+        if: hashFiles('landing/index.html') != ''
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
 
       - name: Inject VERSION into Landing Page & Sitemap
+        if: hashFiles('landing/index.html') != ''
         run: |
           python - << 'EOF'
           import re, datetime
@@ -76,13 +78,16 @@ jobs:
           EOF
 
       - name: Setup Pages
+        if: hashFiles('landing/index.html') != ''
         uses: actions/configure-pages@v5
 
       - name: Upload artifact
+        if: hashFiles('landing/index.html') != ''
         uses: actions/upload-pages-artifact@v3
         with:
           path: 'landing'
 
       - name: Deploy to GitHub Pages
+        if: hashFiles('landing/index.html') != ''
         id: deployment
         uses: actions/deploy-pages@v4

@@ -1,12 +1,11 @@
 name: Release & Publish
 
 on:
+  pull_request:
   workflow_dispatch:
   push:
     branches:
       - main
-    paths:
-      - VERSION
 
 permissions:
   contents: write
@@ -16,7 +15,66 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  tests:
+    name: Tests and coverage
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      metrics: ${{ steps.results.outputs.metrics }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.mod
+      - name: Vet
+        run: go vet -mod=mod ./...
+      - name: Run full Go suite and CLI workers
+        shell: bash
+        run: bash tests/coverage.sh --report-only coverage.out | tee coverage.log
+      - name: Summarize coverage
+        id: results
+        run: |
+          awk '/ LOW / {print "::warning::" $NF " coverage " $1 " is below 85%"}' coverage.log
+          coverage() {
+            awk -v key="$1" '$NF == key && $1 ~ /^[0-9]+[.][0-9]+%$/ {print $1; found=1}
+              END {if (!found) exit 1}' coverage.log
+          }
+          overall=$(coverage TOTAL)
+          tui=$(coverage github.com/rock-lab/fedlite/internal/tui)
+          tools=$(coverage github.com/rock-lab/fedlite/internal/tools)
+          metrics="go-statements=$overall tui-statements=$tui tools-statements=$tools"
+          echo "metrics=$metrics" >> "$GITHUB_OUTPUT"
+          echo "### Test results" >> "$GITHUB_STEP_SUMMARY"
+          for metric in $metrics; do echo "- $metric" >> "$GITHUB_STEP_SUMMARY"; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-coverage
+          path: coverage.out
+          retention-days: 14
+
+  badges:
+    name: Update README metrics
+    needs: tests
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: write
+    concurrency: coverage-badges
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish SVGs on ci-badges
+        env:
+          METRICS: ${{ needs.tests.outputs.metrics }}
+        run: bash .github/publish-badges.sh
+
   build-and-release:
+    needs: tests
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -30,7 +88,14 @@ jobs:
 
       - name: Read release version
         id: version
+        env:
+          BEFORE: ${{ github.event.before }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == push && "$BEFORE" != 0000000000000000000000000000000000000000 ]] &&
+             git diff --quiet "$BEFORE" "$GITHUB_SHA" -- VERSION; then
+            echo "VERSION unchanged. Skipping release."
+            exit 0
+          fi
           tag=$(<VERSION)
           number='(0|[1-9][0-9]*)'
           if [[ ! "$tag" =~ ^v$number\.$number\.$number$ ]]; then
