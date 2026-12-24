@@ -58,8 +58,11 @@ jobs:
 
   badges:
     name: Update README metrics
-    needs: tests
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [tests, build-and-release]
+    if: >-
+      !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
+      needs.tests.result == 'success' &&
+      needs.build-and-release.result == 'success'
     runs-on: ubuntu-latest
     continue-on-error: true
     permissions:
@@ -67,8 +70,11 @@ jobs:
     concurrency: coverage-badges
     steps:
       - uses: actions/checkout@v4
-      - name: Publish SVGs on ci-badges
+        with:
+          persist-credentials: false
+      - name: Refresh coverage images on the latest release
         env:
+          GH_TOKEN: ${{ github.token }}
           METRICS: ${{ needs.tests.outputs.metrics }}
         run: bash .github/publish-badges.sh
 
