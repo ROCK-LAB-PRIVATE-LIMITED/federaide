@@ -310,6 +310,7 @@ func NewModel(orch *orchestrator.Orchestrator, hooks *Hooks) Model {
 		orch.SetVideoDictation(videoDictation(orch.Keystore))
 	}
 	initGS := config.LoadGlobalSettings()
+	setIDELimits(initGS.IDELimits)
 	setUILanguage(initGS.UILanguage)
 	SetChatWidthPercent(initGS.ChatWidthPercent)
 	SetChatAlignment(initGS.ChatAlignment)

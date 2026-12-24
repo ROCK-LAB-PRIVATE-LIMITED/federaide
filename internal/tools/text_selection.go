@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"github.com/rock-lab/fedlite/internal/config"
 	"io/fs"
 	"math"
 	"os"
@@ -34,13 +35,12 @@ func CollectTextSelection(ctx context.Context, base string, roots []string, sele
 	var out strings.Builder
 	var chunks []selectionChunk
 	seen := make(map[string]bool)
-	// Only forwarding and iSH need a selection budget.
-	budget := math.MaxInt
-	if lowMem {
-		budget = 256 << 10
-	} else if forward {
-		budget = 2 << 20
+	limits := config.LoadGlobalSettings().IDELimits
+	budget := config.SelectionCopy.Value(limits, lowMem)
+	if forward {
+		budget = config.SelectionForward.Value(limits, lowMem)
 	}
+	entryLimit := config.SelectionEntries.Value(limits, lowMem)
 	remaining, inspected := budget, 0
 	walk := filepath.WalkDir
 	if lowMem {
@@ -62,7 +62,7 @@ func CollectTextSelection(ctx context.Context, base string, roots []string, sele
 			if lowMem && inspected%64 == 0 {
 				runtime.Gosched()
 			}
-			if lowMem && inspected > 4096 {
+			if inspected > entryLimit {
 				result.Limited = true
 				return fs.SkipAll
 			}
@@ -163,7 +163,7 @@ func CollectTextSelection(ctx context.Context, base string, roots []string, sele
 		slices.SortStableFunc(chunks[chunkStart:], func(a, b selectionChunk) int {
 			return slices.Compare(a.order, b.order)
 		})
-		if (lowMem && inspected > 4096) || out.Len() >= budget {
+		if inspected > entryLimit || out.Len() >= budget {
 			break
 		}
 	}

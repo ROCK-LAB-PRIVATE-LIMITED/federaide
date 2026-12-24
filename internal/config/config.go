@@ -77,6 +77,7 @@ type SpeechEndpoint struct {
 }
 
 type GlobalSettings struct {
+	IDELimits               IDELimits            `json:"ide_limits,omitempty"`
 	IPhoneThemeBackground   bool                 `json:"iphone_theme_background,omitempty"`
 	ToolOutputContextLines  int                  `json:"tool_output_context_lines,omitempty"`
 	Contractors             []contractor.Profile `json:"contractors,omitempty"`

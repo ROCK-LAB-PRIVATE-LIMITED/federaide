@@ -13,6 +13,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/rock-lab/fedlite/internal/config"
 )
 
 type ideTable struct {
@@ -35,11 +36,10 @@ func parseIDETable(ctx context.Context, text string) (*ideTable, error) {
 	reader := csv.NewReader(strings.NewReader(strings.TrimPrefix(text, "\uFEFF")))
 	reader.FieldsPerRecord, reader.ReuseRecord = -1, true
 	table := &ideTable{columns: 1}
-	maxCells, maxRows := 250000, 65536
+	maxCells, maxRows := editorLimit(config.EditorCSVCells), editorLimit(config.EditorCSVRows)
 	if iphoneMode.Load() {
-		maxCells, maxRows = 24000, 8192
 		// Limit CSV reader allocations even when the first record alone is huge.
-		if strings.Count(text, ",") > 4*maxCells {
+		if maxCells <= len(text)/4 && strings.Count(text, ",") > 4*maxCells {
 			return nil, errors.New(uiText("csv_exceeds_the_iphone_viewer_s_cell"))
 		}
 	}
@@ -60,7 +60,7 @@ func parseIDETable(ctx context.Context, text string) (*ideTable, error) {
 		}
 		cells += len(record)
 		if cells > maxCells || len(table.rows) >= maxRows {
-			return nil, fmt.Errorf(uiText("csv_exceeds_the_viewer_s_d_row"), maxRows, maxCells)
+			return nil, errors.New(uiText("csv_exceeds_the_viewer_s_d_row"))
 		}
 		table.rows = append(table.rows, append([]string(nil), record...))
 		table.columns = max(table.columns, len(record))
@@ -206,6 +206,7 @@ func (t *ideTable) copyCells(ctx context.Context, top, left, bottom, right int) 
 	if bottom-top+1 > ideFileLimit()/width {
 		return "", errors.New(uiText("selection_is_too_large_to_copy"))
 	}
+	byteLimit := ideCSVByteLimit()
 	record := make([]string, width)
 	for row := top; row <= bottom; row++ {
 		if err := ctx.Err(); err != nil {
@@ -218,7 +219,7 @@ func (t *ideTable) copyCells(ctx context.Context, top, left, bottom, right int) 
 		if err := writer.Write(record); err != nil {
 			return "", err
 		}
-		if out.Len() > 2*ideFileLimit() {
+		if out.Len() > byteLimit {
 			return "", errors.New(uiText("selection_is_too_large_to_copy"))
 		}
 		if row%128 == 0 {
@@ -227,6 +228,9 @@ func (t *ideTable) copyCells(ctx context.Context, top, left, bottom, right int) 
 		}
 	}
 	writer.Flush()
+	if out.Len() > byteLimit {
+		return "", errors.New(uiText("selection_is_too_large_to_copy"))
+	}
 	return out.String(), writer.Error()
 }
 

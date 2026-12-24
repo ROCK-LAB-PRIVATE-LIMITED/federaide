@@ -15,6 +15,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/tools"
 )
 
@@ -69,13 +70,14 @@ func readIDEDirectory(ctx context.Context, path string, lowMem bool) (*ideDirect
 	defer f.Close()
 
 	dir := &ideDirectory{path: path}
+	limit := editorLimitFor(config.EditorEntries, lowMem)
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		entries, err := f.ReadDir(128)
 		for _, entry := range entries {
-			if lowMem && len(dir.entries) >= 4096 {
+			if len(dir.entries) >= limit {
 				dir.limited = true
 				break
 			}
@@ -276,7 +278,7 @@ func (b *ideBrowser) collapse() {
 func (m *Model) expandIDEFolder(path string, index int) tea.Cmd {
 	screen := m.ide
 	lowMem := iphoneMode.Load()
-	if lowMem && len(screen.browser.dir.entries) >= 4096 {
+	if len(screen.browser.dir.entries) >= editorLimit(config.EditorEntries) {
 		screen.message = uiText("collapse_a_folder_to_expand")
 		return nil
 	}
@@ -302,8 +304,8 @@ func (m *Model) finishIDEFolderExpansion(msg ideBrowserExpandMsg) {
 	if len(children) > 0 && children[0].parent {
 		children = children[1:]
 	}
-	if iphoneMode.Load() && len(b.dir.entries)+len(children) > 4096 {
-		children = children[:4096-len(b.dir.entries)]
+	if remaining := max(0, editorLimit(config.EditorEntries)-len(b.dir.entries)); len(children) > remaining {
+		children = children[:remaining]
 		msg.dir.limited = true
 	}
 	if msg.dir.limited {

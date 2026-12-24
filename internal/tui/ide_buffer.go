@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/rock-lab/fedlite/internal/config"
 )
 
 const ideTabWidth = 4
@@ -79,14 +81,16 @@ type ideDiskFile struct {
 	exists     bool
 }
 
-func ideFileLimit() int {
-	if iphoneMode.Load() {
-		return 512 << 10
-	}
-	return 4 << 20
-}
+func ideFileLimit() int { return editorLimit(config.EditorFile) }
 
-const ideIPhoneMaxLines = 8192
+// A CSV selection or history can take twice the on-disk size.
+func ideCSVByteLimit() int {
+	size := ideFileLimit()
+	if size > math.MaxInt/2 {
+		return math.MaxInt
+	}
+	return size * 2
+}
 
 func readIDEDiskFile(path string, limit int) (ideDiskFile, error) {
 	if resolved, err := filepath.EvalSymlinks(path); err == nil {
@@ -121,7 +125,7 @@ func readIDEDiskFile(path string, limit int) (ideDiskFile, error) {
 		return ideDiskFile{}, err
 	}
 	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, int64(limit)+1))
+	data, err := io.ReadAll(io.LimitReader(f, min(int64(limit), math.MaxInt64-1)+1))
 	if err != nil {
 		return ideDiskFile{}, err
 	}
@@ -140,8 +144,8 @@ func readIDEDiskFile(path string, limit int) (ideDiskFile, error) {
 }
 
 func (disk ideDiskFile) openBuffer(limit int) (*ideBuffer, error) {
-	if iphoneMode.Load() && strings.Count(disk.text, "\n") >= ideIPhoneMaxLines {
-		return nil, fmt.Errorf(uiText("file_exceeds_the_iphone_editor_s_d"), ideIPhoneMaxLines)
+	if lines := editorLimit(config.EditorLines); lines != math.MaxInt && strings.Count(disk.text, "\n") >= lines {
+		return nil, fmt.Errorf(uiText("ide_limit_lines_exceeded"), lines)
 	}
 	buffer := &ideBuffer{path: disk.path, perm: disk.perm, newline: disk.lineEnding(), limit: limit}
 	buffer.dirty, buffer.newFile = !disk.exists, !disk.exists
@@ -362,11 +366,11 @@ func cleanIDEInsert(text string) string {
 }
 
 func (b *ideBuffer) replace(start, end idePoint, text string, after *ideCursor) bool {
-	if iphoneMode.Load() && len(b.lines)-(end.row-start.row)+strings.Count(text, "\n") > ideIPhoneMaxLines {
+	if lines := editorLimit(config.EditorLines); lines != math.MaxInt && strings.Count(text, "\n") > lines-(len(b.lines)-(end.row-start.row)) {
 		return false
 	}
 	old := b.textRange(start, end)
-	if b.byteCount+b.serializedLen(text)-b.serializedLen(old) > b.limit {
+	if b.serializedLen(text) > b.limit-(b.byteCount-b.serializedLen(old)) {
 		return false
 	}
 	before := b.cursorState()
@@ -464,7 +468,8 @@ func (b *ideBuffer) record(edit ideEdit) {
 	b.undo = append(b.undo, edit)
 	b.historyBytes += edit.bytes()
 	// Keep the newest transaction and bound older history by the buffer limit.
-	for len(b.undo) > 1 && (len(b.undo) > 256 || b.historyBytes > b.limit) {
+	maxUndo := editorLimit(config.EditorUndo)
+	for len(b.undo) > 1 && (len(b.undo) > maxUndo || b.historyBytes > b.limit) {
 		b.historyBytes -= b.undo[0].bytes()
 		b.undo[0] = ideEdit{}
 		b.undo = b.undo[1:]

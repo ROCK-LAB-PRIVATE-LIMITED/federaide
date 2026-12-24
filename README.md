@@ -1,6 +1,19 @@
 # FEDERaiDE
 
+[![CI and release](https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide/actions/workflows/release.yml/badge.svg?branch=main&event=push)](https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide/actions/workflows/release.yml) [![Go statements](https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/ci-badges/go-statements.svg)](https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide/actions/workflows/release.yml) [![Tui statements](https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/ci-badges/tui-statements.svg)](https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide/actions/workflows/release.yml) [![Tools statements](https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/ci-badges/tools-statements.svg)](https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide/actions/workflows/release.yml)
+
+[![Latest release](https://img.shields.io/github/v/release/ROCK-LAB-PRIVATE-LIMITED/federaide?color=0969da)](https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide/releases/latest) [![Release downloads](https://img.shields.io/github/downloads/ROCK-LAB-PRIVATE-LIMITED/federaide/total?color=087c76)](https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide/releases) [![Last commit](https://img.shields.io/github/last-commit/ROCK-LAB-PRIVATE-LIMITED/federaide)](https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide/commits/main) [![Stars](https://img.shields.io/github/stars/ROCK-LAB-PRIVATE-LIMITED/federaide?style=flat)](https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide/stargazers) [![AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-6d48a8)](LICENSE)
+
+[![Linux · macOS · Windows · Termux · iSH](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows%20%7C%20Termux%20%7C%20iSH-374151)](https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide/releases)
+
 A terminal workspace for AI agents, team chats, code editing and automation. Run it on macOS, Linux, Windows, Android (Termux) or iOS (iSH).
+
+<details>
+<summary>How to read the test badges</summary>
+
+Go coverage includes cross-package tests, CLI startup and worker processes. The numbers come from the latest successful test job on `main`. The workflow badge also reflects release steps. Open a [workflow run](https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide/actions/workflows/release.yml) to download its `test-coverage` artifact for 14 days.
+
+</details>
 
 ## Quick Install
 
@@ -377,8 +390,41 @@ the diff. It compares against the version from when the tab opened. CSV diffs
 highlight added and removed columns and rows and show changed cell values side
 by side. Each external change on a clean tab is a separate **Ctrl+Z** undo step.
 **Ctrl+S** saves the version you restore. If a text tab has unsaved changes, the
-editor keeps them and asks before replacing the changed version on disk. The iPhone/iSH IDE
-keeps up to three tabs open and bounds file sizes, row counts, and PTY scrollback.
+editor keeps them and asks before replacing the changed version on disk.
+
+### Adjust IDE limits
+
+Run `/limits` in chat to see the available settings. `/limits file` shows the
+current file limit and the platform default. For example, `/limits file 16MiB`
+allows files up to 16 MiB. Sizes accept KiB, MiB, or GiB. Bare sizes use KiB.
+Use whole numbers for counts.
+
+- `/limits lines unlimited` removes the line cap. A value of `0` also removes a cap.
+- `/limits file reset` restores just the file size default.
+- `/limits reset` restores all IDE defaults for this installation.
+
+| Setting | Terminal including Termux | iPhone / iSH |
+| --- | ---: | ---: |
+| `file` | 4 MiB | 512 KiB |
+| `lines` | Unlimited | 8,192 |
+| `tabs` | 8 | 3 |
+| `undo` | 256 | 256 |
+| `csv_rows` | 65,536 | 8,192 |
+| `csv_cells` | 250,000 | 24,000 |
+| `csv_undo` | 32 | 32 |
+| `folder_entries`, `selection_entries` | Unlimited | 4,096 |
+| `copy` | Unlimited | 256 KiB |
+| `forward` | 2 MiB | 256 KiB |
+| `terminal_rows` | 512 | 128 |
+| `terminal_columns` | 2,048 | 1,024 |
+| `terminal_paste` | 64 KiB | 64 KiB |
+| `input_chars` | 4,096 | 4,096 |
+
+Settings persist across launches. Reopen an existing buffer or start a new IDE
+terminal to pick up its new size. Text undo history also uses the file size as
+a byte budget. CSV history and multi-cell copies use up to twice that size.
+Copy and forward apply to marked files. Model context limits still apply.
+Large files or long histories can exhaust memory, especially on iSH.
 
 Run `/runsettings [language]` in chat to edit an executable and its flags
 inline. The current values are prefilled. Flags can use `{file}` for the

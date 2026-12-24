@@ -41,7 +41,7 @@ func (s *ideRunSetup) prefill(value string) {
 
 func (m *Model) newRunWizard() *ideRunSetup {
 	s := &ideRunSetup{input: textinput.New(), previous: m.overlay}
-	s.input.CharLimit = 4096
+	s.input.CharLimit = editorLimit(config.EditorInput)
 	s.input.Focus()
 	m.ideRunSetup, m.overlay = s, overlayRunSetup
 	return s

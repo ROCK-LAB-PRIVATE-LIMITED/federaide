@@ -62,7 +62,7 @@ func (m *Model) handleSlashCommand(cmdLine string) (tea.Cmd, bool) {
 	// (including "/runsettings") and longer absolute paths remain filenames.
 	if cmd == "/ide" && len(args) > 0 {
 		action := strings.ToLower(args[0])
-		if action == "/runsettings" || (len(args) == 1 && (action == "/mkdir" || action == "/cd" || action == "/venv")) {
+		if action == "/limits" || action == "/runsettings" || (len(args) == 1 && (action == "/mkdir" || action == "/cd" || action == "/venv")) {
 			cmd, args = action, args[1:]
 		}
 	}
@@ -224,6 +224,8 @@ func (m *Model) handleSlashCommand(cmdLine string) (tea.Cmd, bool) {
 		}
 		return m.showToast(toastSuccess, uiText("deleted")+a.Name), false
 
+	case "/limits":
+		return m.handleLimits(args), false
 	case "/animations":
 		return m.handleAnimationSettings(args), false
 

@@ -98,10 +98,7 @@ func (m *Model) openIDEScreen(path string, creating bool) tea.Cmd {
 }
 
 func (m *Model) openIDEFileScreen(path string, creating bool, gitOwner *ideScreen) tea.Cmd {
-	limit := 8
-	if iphoneMode.Load() {
-		limit = 3
-	}
+	limit := editorLimit(config.EditorTabs)
 	if path != "" && !creating && gitOwner == nil {
 		if !filepath.IsAbs(path) {
 			path = filepath.Join(m.orch.Paths.WorkspaceDir(), path)
@@ -118,7 +115,7 @@ func (m *Model) openIDEFileScreen(path string, creating bool, gitOwner *ideScree
 	screen.path.Placeholder = uiText("path_relative_to_the_workspace")
 	screen.path.Prompt = uiText("ide_new_file_prompt")
 	screen.path.Width = max(1, m.width-8)
-	screen.path.CharLimit = 4096
+	screen.path.CharLimit = editorLimit(config.EditorInput)
 	m.ide = screen
 	m.ideScreens = append(m.ideScreens, screen)
 	m.overlay = overlayIDE
@@ -508,7 +505,7 @@ func (m *Model) handleIDEKey(key tea.KeyMsg) tea.Cmd {
 		}
 		if !finished {
 			if input := t.keyBytes(key); len(input) > 0 {
-				if len(input) > 64<<10 {
+				if len(input) > editorLimit(config.EditorTerminalPaste) {
 					s.message = uiText("paste_is_too_large_for")
 					return nil
 				}

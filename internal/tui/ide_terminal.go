@@ -15,30 +15,26 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/tools"
 )
 
-const (
-	ideOutputRows = 512
-	ideOutputLine = 2048
-)
-
 type ideTerminal struct {
-	process           *tools.InteractivePTY
-	mu                sync.Mutex
-	current           []rune
-	column            int
-	lines             []string
-	lineLimit         int
-	tickScheduled     bool
-	count             int
-	first             int
-	input             chan []byte
-	done              chan struct{}
-	finished          bool
-	applicationCursor bool
-	bracketedPaste    bool
-	err               error
+	process             *tools.InteractivePTY
+	mu                  sync.Mutex
+	current             []rune
+	column              int
+	lines               []string
+	lineLimit, rowLimit int
+	tickScheduled       bool
+	count               int
+	first               int
+	input               chan []byte
+	done                chan struct{}
+	finished            bool
+	applicationCursor   bool
+	bracketedPaste      bool
+	err                 error
 }
 
 func startIDETerminal(ctx context.Context, path, team string, width, height int) (*ideTerminal, error) {
@@ -66,11 +62,8 @@ func startIDETerminal(ctx context.Context, path, team string, width, height int)
 		}
 		return nil, fmt.Errorf(uiText("ide_execution_start_failed"), err)
 	}
-	rows, columns := ideOutputRows, ideOutputLine
-	if iphoneMode.Load() {
-		rows, columns = 128, 1024
-	}
-	t := &ideTerminal{lines: make([]string, rows), lineLimit: columns, process: proc, input: make(chan []byte, 32), done: make(chan struct{})}
+	rows, columns := editorLimit(config.EditorTerminalRows), editorLimit(config.EditorTerminalColumns)
+	t := &ideTerminal{rowLimit: rows, lineLimit: columns, process: proc, input: make(chan []byte, 32), done: make(chan struct{})}
 	readDone := make(chan struct{})
 	go func() {
 		defer close(readDone)
@@ -157,10 +150,12 @@ func (t *ideTerminal) control(ch byte) {
 	case '\r':
 		t.column = 0
 	case '\n':
-		t.lines[(t.first+t.count)%len(t.lines)] = string(t.current)
-		if t.count < len(t.lines) {
+		// Grow on demand: an unlimited scrollback must never preallocate MaxInt rows.
+		if t.count < t.rowLimit {
+			t.lines = append(t.lines, string(t.current))
 			t.count++
-		} else {
+		} else if t.rowLimit > 0 {
+			t.lines[t.first] = string(t.current)
 			t.first = (t.first + 1) % len(t.lines)
 		}
 		t.current = t.current[:0]
@@ -198,7 +193,7 @@ func (t *ideTerminal) csi(cmd ansi.Cmd, params ansi.Params) {
 			t.current = t.current[:0]
 		}
 	case 'C':
-		t.column = min(t.lineLimit-1, t.column+min(value, ideOutputLine))
+		t.column = min(t.lineLimit-1, t.column+min(value, 2048))
 	case 'D':
 		t.column = max(0, t.column-value)
 	case 'G':

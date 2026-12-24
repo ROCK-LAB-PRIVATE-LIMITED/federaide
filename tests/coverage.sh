@@ -2,6 +2,9 @@
 # Run from any directory. Count each Fedlite statement once, including when
 # exercised by another package. An optional argument keeps the raw Go profile.
 set -eu
+# Report shortfalls in CI while keeping the local minimum check by default.
+enforce=true
+if [ "${1:-}" = --report-only ]; then enforce=false; shift; fi
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -f "$tmp/coverage.out" "$tmp/summary" "$tmp/cli.out"; rmdir "$tmp"' EXIT
@@ -34,4 +37,4 @@ END {
 }' "$profile" > "$tmp/summary"
 LC_ALL=C sort -n "$tmp/summary"
 if [ "$status" -ne 0 ]; then echo "Tests failed. Coverage may be incomplete." >&2; exit "$status"; fi
-if grep -q ' LOW ' "$tmp/summary"; then exit 1; fi
+if $enforce && grep -q ' LOW ' "$tmp/summary"; then exit 1; fi

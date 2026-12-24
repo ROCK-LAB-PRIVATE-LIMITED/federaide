@@ -183,6 +183,7 @@ func buildSlashCommandTree(ctx CompletionContext) []cmdNode {
 	}
 
 	ideActions := []cmdNode{
+		{Name: "/limits", Desc: uiText("ide_limits_title"), AutoGo: true, Dynamic: func(CompletionContext, []string, string) []cmdNode { return limitNodes() }},
 		{Name: "/runsettings", Desc: uiText("configure_ide_executables_and_flags"), AutoGo: true},
 		{Name: "/mkdir", Desc: uiText("ide_create_folder"), AutoGo: true},
 		{Name: "/cd", Desc: uiText("ide_change_folder"), AutoGo: true},

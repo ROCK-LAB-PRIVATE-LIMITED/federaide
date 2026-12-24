@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -14,6 +15,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/rock-lab/fedlite/internal/config"
 )
 
 type ideDiffLine struct {
@@ -95,7 +97,7 @@ func ideDiffLines(text string) []string {
 
 func diffIDEFiles(before, after ideDiskFile) *ideExternalChange {
 	change := &ideExternalChange{before: before, after: after}
-	if iphoneMode.Load() && (strings.Count(before.text, "\n") > ideIPhoneMaxLines || strings.Count(after.text, "\n") > ideIPhoneMaxLines) {
+	if limit := editorLimit(config.EditorLines); limit != math.MaxInt && (strings.Count(before.text, "\n") > limit || strings.Count(after.text, "\n") > limit) {
 		change.tooManyLines = true
 		return change
 	}
@@ -512,10 +514,11 @@ func (m *Model) restoreIDETable(redo bool) tea.Cmd {
 func pushIDETableVersion(history []ideDiskFile, version ideDiskFile) []ideDiskFile {
 	history = append(history, version)
 	bytes := 0
+	maxBytes, maxVersions := ideCSVByteLimit(), editorLimit(config.EditorCSVUndo)
 	start := len(history) - 1
 	for ; start >= 0; start-- {
 		bytes += len(history[start].text)
-		if bytes > 2*ideFileLimit() || len(history)-start > 32 {
+		if bytes > maxBytes || len(history)-start > maxVersions {
 			break
 		}
 	}

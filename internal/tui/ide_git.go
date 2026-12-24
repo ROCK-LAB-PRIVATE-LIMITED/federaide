@@ -9,6 +9,7 @@ import (
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/gitauth"
 	"github.com/rock-lab/fedlite/internal/gitrepo"
 )
@@ -301,7 +302,7 @@ func newIDEGitForm(action string, labels, values []string) *ideGitForm {
 	for i, label := range labels {
 		field := textinput.New()
 		field.Prompt = label + "  "
-		field.CharLimit = 4096
+		field.CharLimit = editorLimit(config.EditorInput)
 		field.SetValue(values[i])
 		field.CursorEnd()
 		form.fields = append(form.fields, field)

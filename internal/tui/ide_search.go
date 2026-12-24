@@ -9,6 +9,7 @@ import (
 
 	"github.com/charmbracelet/bubbles/textarea"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/rock-lab/fedlite/internal/config"
 )
 
 type ideSearch struct {
@@ -37,7 +38,7 @@ func (m *Model) openIDESearch() tea.Cmd {
 		input.Prompt = prompt
 		input.Placeholder = placeholder
 		input.ShowLineNumbers = false
-		input.CharLimit = 4096
+		input.CharLimit = editorLimit(config.EditorInput)
 		input.SetHeight(2)
 		input.SetWidth(max(1, m.width-1))
 		return input
