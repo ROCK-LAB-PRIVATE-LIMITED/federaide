@@ -1,19 +1,12 @@
 # FEDERaiDE
 
-[![CI and release](https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide/actions/workflows/release.yml/badge.svg?branch=main&event=push)](https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide/actions/workflows/release.yml) [![Go statements](https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide/releases/latest/download/ci-go-statements.png)](https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide/actions/workflows/release.yml) [![TUI statements](https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide/releases/latest/download/ci-tui-statements.png)](https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide/actions/workflows/release.yml) [![Tools statements](https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide/releases/latest/download/ci-tools-statements.png)](https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide/actions/workflows/release.yml)
+[![CI and release](https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide/actions/workflows/release.yml/badge.svg?branch=main&event=push)](https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide/actions/workflows/release.yml) [![Overall Go coverage](https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide/releases/latest/download/ci-go-statements.png)](https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide/actions/workflows/release.yml)
 
 [![Latest release](https://img.shields.io/github/v/release/ROCK-LAB-PRIVATE-LIMITED/federaide?color=0969da)](https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide/releases/latest) [![Release downloads](https://img.shields.io/github/downloads/ROCK-LAB-PRIVATE-LIMITED/federaide/total?color=087c76)](https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide/releases) [![Last commit](https://img.shields.io/github/last-commit/ROCK-LAB-PRIVATE-LIMITED/federaide)](https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide/commits/main) [![Stars](https://img.shields.io/github/stars/ROCK-LAB-PRIVATE-LIMITED/federaide?style=flat)](https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide/stargazers) [![AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-6d48a8)](LICENSE)
 
 [![Linux · macOS · Windows · Termux · iSH](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows%20%7C%20Termux%20%7C%20iSH-374151)](https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide/releases)
 
 A terminal workspace for AI agents, team chats, code editing and automation. Run it on macOS, Linux, Windows, Android (Termux) or iOS (iSH).
-
-<details>
-<summary>How to read the test badges</summary>
-
-Go coverage includes cross-package tests, CLI startup and worker processes. After tests and any release build succeed on `main`, CI refreshes the badge images on the latest release. The workflow badge also reflects release steps. Open a [workflow run](https://github.com/ROCK-LAB-PRIVATE-LIMITED/federaide/actions/workflows/release.yml) to download its `test-coverage` artifact for 14 days.
-
-</details>
 
 ## Quick Install
 
