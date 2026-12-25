@@ -98,6 +98,12 @@ func TestRegressionSetupReview(t *testing.T) {
 }
 func TestRegressionBrowserForward(t *testing.T) {
 	m := regModel(t)
+	// Keep background naming from borrowing this test's HTTP transport
+	// after the foreground turn has finished and cleanup has restored it.
+	sm := m.orch.Sessions
+	if err := sm.SaveSessionNameMap(map[string]string{sm.CurrentSessionID(): "forward test"}); err != nil {
+		t.Fatal(err)
+	}
 	requests := regRoute(t, m, "received")
 	dir := m.orch.Paths.WorkspaceDir()
 	for _, file := range []string{"include.txt", "omit.txt", "another.txt"} {

@@ -128,8 +128,10 @@ build_iphone() {
     STAMP=$(date -u +%Y%m%d-%H%M%S)
     echo "==> Building iPhone/iSH (federaide-iphone, Stamp=$STAMP)..."
 
-    # Combine compact strip flags (if enabled) with target-specific ldflags
-    IPHONE_LDFLAGS="-checklinkname=0 -X main.buildStamp=$STAMP -X runtime.godebugDefault=asyncpreemptoff=1"
+    # iSH can acknowledge MADV_DONTNEED without clearing discarded pages.
+    # madvdontneed=0 makes Go zero reused spans itself (including fresh maps).
+    # This must be set before runtime startup, including for the helper workers.
+    IPHONE_LDFLAGS="-checklinkname=0 -X main.buildStamp=$STAMP -X runtime.godebugDefault=asyncpreemptoff=1,madvdontneed=0"
     if [ "$BLOATED" = false ]; then
         IPHONE_LDFLAGS="-s -w $IPHONE_LDFLAGS"
     fi
