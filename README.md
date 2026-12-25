@@ -51,6 +51,18 @@ The change takes effect immediately and persists across sessions.
 or clears an unsent draft, and **Ctrl+C** copies the last agent reply.
 **Esc** jumps to the latest message in the desktop and Termux chat viewport.
 
+When you send another message to an active agent, `/settings interrupt_mode steer`
+(the default) waits for the current tool or model response. A spinner under the
+composer shows what is pending. Press **Ctrl+S** to cancel the current work and
+send all waiting messages now. This leaves your unsent draft alone.
+
+Use `/settings interrupt_mode immediate` to do this automatically. Both hard
+interrupts work like **Ctrl+A** followed by a new prompt. They stop the active
+batch, including parallel agents and background terminal jobs, and clear the
+old handoff queue. Ctrl+S keeps waiting messages with their original recipients.
+Completed actions stay in effect. In either mode, the agent receives your new
+instructions as user messages before running further tools from the old plan.
+
 Run `federaide -rec` to record from launch until you quit. With asciinema
 installed, FEDERaiDE saves `footage.cast` in the startup workspace and uses
 `footage1.cast`, `footage2.cast`, and so on when the earlier names are taken.

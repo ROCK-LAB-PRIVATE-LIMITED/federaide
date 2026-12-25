@@ -446,6 +446,20 @@ var globalSettingSpecs = []globalSettingSpec{
 			return settingBoolText(useOS), true
 		},
 	},
+	{key: "interrupt_mode",
+		completion: func(gs config.GlobalSettings) cmdNode {
+			return cmdNode{Desc: uiText("interrupt_mode"), NeedsArg: true, Children: []cmdNode{{Name: "steer", Desc: uiText("interrupt_steer"), AutoGo: true}, {Name: "immediate", Desc: uiText("interrupt_immediate"), AutoGo: true}}}
+		},
+		format: func(gs config.GlobalSettings, _ *config.Keystore) string { return gs.InterruptMode },
+		apply: func(gs *config.GlobalSettings, _ *config.Keystore, v string) (string, bool) {
+			value := strings.ToLower(strings.TrimSpace(v))
+			if value != "steer" && value != "immediate" {
+				return uiText("interrupt_options"), false
+			}
+			gs.InterruptMode = value
+			return value, true
+		},
+	},
 	{key: "image_search_provider",
 		completion: func(gs config.GlobalSettings) cmdNode {
 			return cmdNode{Desc: uiText("image_provider"), NeedsArg: true, Children: []cmdNode{{Name: "openverse", Desc: uiText("image_openverse"), AutoGo: true}, {Name: "google", Desc: uiText("google_images_warning"), AutoGo: true}}}

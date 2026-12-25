@@ -8,6 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/llm"
 	"github.com/rock-lab/fedlite/internal/orchestrator"
@@ -88,7 +91,7 @@ func TestPromptQueueFollowsToolThenResponseThenQueuedAgent(t *testing.T) {
 		case body.Model == "Mira":
 			queued <- body.Messages
 			return chatResponse("Mira completed queued work.")
-		case last.Role == llm.RoleTool:
+		case last.Role == llm.RoleUser && strings.Contains(last.Content, duringTool):
 			finalRequest <- body.Messages
 			select {
 			case <-release:
@@ -102,7 +105,7 @@ func TestPromptQueueFollowsToolThenResponseThenQueuedAgent(t *testing.T) {
 		default:
 			return chatResponse("", llm.ToolCall{ID: "fetch-queued-input", Type: "function", Function: llm.FunctionCall{
 				Name: "fetch_url", Arguments: `{"url":"https://turn-input-fixture.invalid/notes"}`,
-			}})
+			}}, llm.ToolCall{ID: "skip-this", Type: "function", Function: llm.FunctionCall{Name: "read", Arguments: `{"path":"obsolete.txt"}`}})
 		}
 	})
 	send := func(text string) {
@@ -118,9 +121,12 @@ func TestPromptQueueFollowsToolThenResponseThenQueuedAgent(t *testing.T) {
 	close(finishTool)
 	messages := receiveChatEvent(t, finalRequest)
 	last := messages[len(messages)-1]
-	if last.Role != llm.RoleTool || !strings.Contains(last.Content, "tool fixture content") ||
-		!strings.HasSuffix(last.Content, "\nDuring this, the user remarked: @Rita "+duringTool) {
-		t.Fatalf("queued remark did not appear at the end of the tool result: %+v", last)
+	if last.Role != llm.RoleUser || last.Content != "@Rita "+duringTool {
+		t.Fatalf("steering must be a user message: %+v", last)
+	}
+	first, skipped := messages[len(messages)-3], messages[len(messages)-2]
+	if first.Role != llm.RoleTool || !strings.Contains(first.Content, "tool fixture content") || strings.Contains(first.Content, duringTool) || skipped.ToolCallID != "skip-this" || !strings.Contains(skipped.Content, "Skipped") {
+		t.Fatal(first, skipped)
 	}
 	send(duringReply)
 	send(duringReply)
@@ -186,4 +192,118 @@ func TestPromptToIdleAgentStillInterrupts(t *testing.T) {
 	receiveChatEvent(t, ritaCancelled)
 	assertChatMarkers(t, receiveChatEvent(t, mira), []string{"the User interrupted to say this: @Mira handle the new task"}, nil)
 	waitForChatIdle(t, o)
+}
+
+func TestInterruptModeAndSendNow(t *testing.T) {
+	for _, mode := range []string{"steer", "immediate"} {
+		for _, tool := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/tool=%v", mode, tool), func(t *testing.T) {
+				hooks := tui.NewHooks()
+				t.Cleanup(hooks.Close)
+				o := promptQueueTestOrchestrator(t, hooks)
+				o.SetMode(react.ModeFullAuto)
+				m := tui.NewModel(o, hooks)
+				m.Update(tea.WindowSizeMsg{Width: 110, Height: 30})
+				submit := func(text string) {
+					m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(text)})
+					m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+				}
+				if config.LoadGlobalSettings().InterruptMode != "steer" {
+					t.Fatal("wrong default")
+				}
+				submit("/settings interrupt_mode " + mode)
+				submit("/settings interrupt_mode invalid")
+				if config.LoadGlobalSettings().InterruptMode != mode {
+					t.Fatal("setting not saved")
+				}
+				started := make(chan struct{}, 1)
+				cancelled := make(chan struct{}, 1)
+				// The replacement request must start even if the old transport
+				// takes time to unwind after observing cancellation.
+				releaseOld := make(chan struct{})
+				defer close(releaseOld)
+				staleHandoff := make(chan struct{}, 1)
+				delivered := make(chan []llm.Message, 2)
+				old := http.DefaultTransport
+				t.Cleanup(func() { http.DefaultTransport = old })
+				t.Cleanup(o.Abort)
+				const correction = "Use the other example"
+				const extra = "Include the units"
+				http.DefaultTransport = embeddingTransport(func(req *http.Request) (*http.Response, error) {
+					if req.URL.Host != "turn-input-fixture.invalid" {
+						var body struct {
+							Model    string
+							Messages []llm.Message
+						}
+						if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+							return nil, err
+						}
+						if body.Model == "Mira" {
+							staleHandoff <- struct{}{}
+							return chatResponse("unexpected handoff")
+						}
+						last := body.Messages[len(body.Messages)-1]
+						if last.Role == llm.RoleUser && (strings.Contains(last.Content, correction) || strings.Contains(last.Content, extra)) {
+							delivered <- body.Messages
+							return chatResponse("Updated example.")
+						}
+						if tool {
+							return chatResponse("", llm.ToolCall{ID: "blocked", Type: "function", Function: llm.FunctionCall{Name: "fetch_url", Arguments: `{"url":"https://turn-input-fixture.invalid/blocked"}`}})
+						}
+					}
+					started <- struct{}{}
+					<-req.Context().Done()
+					cancelled <- struct{}{}
+					<-releaseOld
+					return nil, req.Context().Err()
+				})
+				submit("@Rita @Mira original example")
+				receiveChatEvent(t, started)
+				submit(correction)
+				if mode == "steer" {
+					if n, waiting := o.PendingSteering(); n != 1 || waiting != tool {
+						t.Fatal(n, waiting)
+					}
+					view := ansi.Strip(m.View())
+					want := "Waiting for agent response"
+					if tool {
+						want = "Waiting for tool result"
+					}
+					if !strings.Contains(view, "Ctrl+S send now") || !strings.Contains(view, want) {
+						t.Fatal(view)
+					}
+					submit(extra)
+					m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("Unsent draft")})
+					m.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
+					if !strings.Contains(ansi.Strip(m.View()), "Unsent draft") {
+						t.Fatal("override changed draft")
+					}
+				}
+				receiveChatEvent(t, cancelled)
+				messages := receiveChatEvent(t, delivered)
+				waitForChatIdle(t, o)
+				if mode == "steer" {
+					assertChatMarkers(t, messages, []string{correction, extra}, []string{"Unsent draft"})
+				}
+				if len(staleHandoff) != 0 {
+					t.Fatal("old turn queue survived hard interruption")
+				}
+				if len(delivered) != 0 || o.SendSteeringNow() {
+					t.Fatal("duplicate prompt")
+				}
+				count := 0
+				for _, msg := range messages {
+					if msg.Role == llm.RoleUser && strings.Contains(msg.Content, correction) {
+						count++
+					}
+				}
+				if count != 1 {
+					t.Fatal(messages)
+				}
+				if n, _ := o.PendingSteering(); n != 0 {
+					t.Fatal("stale pending input")
+				}
+			})
+		}
+	}
 }

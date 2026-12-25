@@ -2089,6 +2089,12 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		switch msg.String() {
+		case "ctrl+s":
+			if m.mode == modeChat && m.orch.SendSteeringNow() {
+				m.finishInterruptedTurn()
+				m.syncLayout()
+				return m, m.showToast(toastInfo, uiText("steering_sending"))
+			}
 		case "ctrl+a":
 			if m.mode == modeChat && m.voice.cancel != nil {
 				m.stopVoice()
@@ -2097,8 +2103,7 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, m.cancelGuidedOnboarding()
 			}
 			if m.orch.AbortIfActive() {
-				m.drainPendingReqsOnAbort()
-				m.finalizeAllOnAbort()
+				m.finishInterruptedTurn()
 				m.refreshPromptAndSuggestions()
 				m.syncLayout()
 				return m, m.showToast(toastWarn, uiText("aborted_active_tasks"))
@@ -2884,6 +2889,14 @@ func (m *Model) resetChatView() {
 	m.syncLayout()
 }
 
+func (m *Model) finishInterruptedTurn() {
+	if m.mode == modeChat && m.voice.cancel != nil {
+		m.stopVoice()
+	}
+	m.drainPendingReqsOnAbort()
+	m.finalizeAllOnAbort()
+}
+
 func (m *Model) drainPendingReqsOnAbort() {
 	sendCancel := func(r any) {
 		switch req := r.(type) {
@@ -3102,7 +3115,7 @@ func (m *Model) handleChatSubmit(displayRaw string, pasted []pasteBlock) (tea.Cm
 			})
 		}
 	}
-	if err := m.orch.SubmitPromptWithDisplay(actualPrompt, onDisplay); err != nil {
+	if err := m.orch.SubmitChatPrompt(actualPrompt, onDisplay, m.finishInterruptedTurn); err != nil {
 		m.appendLog(uiText("system"), uiText("error_214")+err.Error())
 		return m.showToast(toastError, err.Error()), false
 	}
@@ -3492,7 +3505,16 @@ func (m *Model) renderBottomArea() string {
 	}
 	prefix := modeBadge + m.voiceStatus() + "  "
 	shortcuts := strings.Join(hStr, m.sty.StatusHelpSep.Render(" · "))
-	parts = append(parts, prefix+m.rollShortcuts(shortcuts, min(w, m.width)-ansi.StringWidth(prefix)))
+	if count, tool := m.orch.PendingSteering(); count > 0 && m.mode == modeChat {
+		key := "steering_response"
+		if tool {
+			key = "steering_tool"
+		}
+		line := brailleFrames[m.statusFrame] + " " + uiText(key)
+		parts = append(parts, m.sty.StatusHelpKey.Render(ansi.Truncate(line, min(w, m.width), "…")))
+	} else {
+		parts = append(parts, prefix+m.rollShortcuts(shortcuts, min(w, m.width)-ansi.StringWidth(prefix)))
+	}
 	if m.chatViewport == nil {
 		parts = append(parts, m.renderHeader())
 	}

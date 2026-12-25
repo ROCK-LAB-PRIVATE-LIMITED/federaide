@@ -121,6 +121,7 @@ type GlobalSettings struct {
 	UseOSKeychain              bool        `json:"use_os_keychain"`
 	SkillRepositories          []string    `json:"skill_repositories,omitempty"`
 	SkillRepositoriesOptedIn   bool        `json:"skill_repositories_opted_in,omitempty"`
+	InterruptMode              string      `json:"interrupt_mode"`
 	ImageSearchProvider        string      `json:"image_search_provider"`
 	SearchProvider             string      `json:"search_provider"`
 	SearXNGURL                 string      `json:"searxng_url"`
@@ -324,6 +325,7 @@ func DefaultGlobalSettings() GlobalSettings {
 		ToolResultVisibility:       "private",
 		PrecompressMode:            "self",
 		UseOSKeychain:              true,
+		InterruptMode:              "steer",
 		ImageSearchProvider:        "openverse",
 		SearchProvider:             "duckduckgo",
 		SearXNGURL:                 "http://localhost:8080",
@@ -667,6 +669,9 @@ func LoadGlobalSettings() GlobalSettings {
 	}
 	if gs.PrecompressMode == "" {
 		gs.PrecompressMode = "self"
+	}
+	if gs.InterruptMode != "immediate" {
+		gs.InterruptMode = "steer"
 	}
 	if gs.ImageSearchProvider != "google" {
 		gs.ImageSearchProvider = "openverse"

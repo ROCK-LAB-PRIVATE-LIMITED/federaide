@@ -1220,8 +1220,8 @@ func (r *Runner) putCheckpoint(threadID string, step int, messages []llm.Message
 	})
 }
 
-// RunWithToolInput notifies the caller at the boundaries of each tool. On
-// completion the caller can return user remarks addressed to this agent.
+// RunWithToolInput accepts user steering before and after each tool. Finish
+// the protocol's tool result block before emitting any user messages.
 func (r *Runner) RunWithToolInput(ctx context.Context, agent config.AgentConfig, mode OperatingMode, overrideThreadID, incomingPrompt string, toolInput func(bool) []string) (RunResult, error) {
 	return r.ForSession(r.sm.Scope()).run(ctx, agent, mode, overrideThreadID, incomingPrompt, "", toolInput)
 }
@@ -1602,13 +1602,28 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 					}
 				}
 
-				// Execute tools serially under _SERIAL_TOOL_LOCK
+				// Steering supersedes unstarted calls. Return a matching result
+				// for every call so providers can accept the next user input.
+				var steering []string
+				batchStart := len(collectedOutputs)
 				for _, tc := range resp.ToolCalls {
 					tName := tc.Function.Name
 					parsedArgs, parseErr := tc.ParseArgsStrict()
 					parsedArgs = secrets.RedactArguments(parsedArgs)
-					if toolInput != nil {
-						toolInput(true)
+					if toolInput != nil && len(steering) == 0 {
+						steering = toolInput(true)
+					}
+					if len(steering) > 0 {
+						const skipped = "[Skipped because the user sent new instructions.]"
+						activeMessages = append(activeMessages, llm.Message{Role: llm.RoleTool, Name: tName, ToolCallID: tc.ID, Content: skipped})
+						if tName != commonSkillsTool {
+							out := session.ToolOutputRecord{Name: tName, ToolCallID: tc.ID, Content: skipped}
+							collectedOutputs = append(collectedOutputs, out)
+						}
+						if r.hooks != nil {
+							r.hooks.OnToolError(agent.Name, agent.Color, tName, i18n.T("steering_skipped", skipped))
+						}
+						continue
 					}
 
 					var rawOut string
@@ -1656,7 +1671,7 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 					}
 					if tName == commonSkillsTool {
 						if toolInput != nil {
-							toolMsg.Content = session.AppendToolRemarks(toolMsg.Content, toolInput(false))
+							steering = toolInput(false)
 						}
 						activeMessages = append(activeMessages, toolMsg)
 						if r.hooks != nil {
@@ -1697,16 +1712,14 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 						}
 					}
 
-					var remarks []string
 					if toolInput != nil {
-						remarks = toolInput(false)
+						steering = toolInput(false)
 					}
 					outRec := session.ToolOutputRecord{
 						Name:              tName,
 						Content:           rawOut,
 						CompressedContent: compressedContent,
 						ToolCallID:        tc.ID,
-						UserRemarks:       remarks,
 					}
 					collectedOutputs = append(collectedOutputs, outRec)
 					if emotionsActive && !session.PrivateInternalTools[tName] {
@@ -1758,8 +1771,15 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 						}
 					}
 
-					toolMsg.Content = session.AppendToolRemarks(contextContent, remarks)
+					toolMsg.Content = contextContent
 					activeMessages = append(activeMessages, toolMsg)
+				}
+				if len(steering) > 0 && len(collectedOutputs) > batchStart {
+					// Keep the transcript association without mixing user input into tool data.
+					collectedOutputs[len(collectedOutputs)-1].UserRemarks = steering
+				}
+				for _, text := range steering {
+					activeMessages = append(activeMessages, llm.Message{Role: llm.RoleUser, Content: text})
 				}
 
 				stepCounter++
@@ -2064,6 +2084,7 @@ func hydrateMessages(history []session.HistoryMessage, isVisionCapable bool, hoo
 				ToolCalls: tcs,
 			})
 			if len(hm.ToolCalls) > 0 {
+				var steering []string
 				matched := matchToolOutputs(hm.ToolCalls, hm.ToolOutputs)
 				for i, tc := range hm.ToolCalls {
 					out := matched[i]
@@ -2082,7 +2103,7 @@ func hydrateMessages(history []session.HistoryMessage, isVisionCapable bool, hoo
 						} else if isTerminalOutputTool(tc.Name) && out.CompressedContent == "" && !requestedTerminalOutput {
 							toolContent = excerptOutputLines(toolContent, outputLinesPerEnd())
 						}
-						toolContent = session.AppendToolRemarks(toolContent, out.UserRemarks)
+						steering = append(steering, out.UserRemarks...)
 						msgs = append(msgs, llm.Message{
 							Role:       llm.RoleTool,
 							Name:       tc.Name,
@@ -2108,6 +2129,9 @@ func hydrateMessages(history []session.HistoryMessage, isVisionCapable bool, hoo
 							Content:    "[Tool execution was interrupted or cancelled during session transition.]",
 						})
 					}
+				}
+				for _, text := range steering {
+					msgs = append(msgs, llm.Message{Role: llm.RoleUser, Content: text})
 				}
 			}
 		}

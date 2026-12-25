@@ -366,22 +366,28 @@ func (o *Orchestrator) ClearAllContexts(noMemory bool) {
 }
 
 func (o *Orchestrator) SubmitPrompt(prompt string) error {
-	return o.submitPrompt(prompt, nil, nil)
+	return o.submitPrompt(prompt, nil, nil, nil)
 }
 
 // SubmitPromptWithDisplay reports a media-aware display copy once the prompt
 // is prepared, including prompts queued behind an active turn.
 func (o *Orchestrator) SubmitPromptWithDisplay(prompt string, onDisplay func(string)) error {
-	return o.submitPrompt(prompt, nil, onDisplay)
+	return o.submitPrompt(prompt, nil, onDisplay, nil)
 }
 
 // SubmitFileSelection sends browser-selected files to the active agent.
 // Attachment contents aren't interpreted as agent mentions or & references.
 func (o *Orchestrator) SubmitFileSelection(summary string, files tools.TextSelection) error {
-	return o.submitPrompt(summary, &files, nil)
+	return o.submitPrompt(summary, &files, nil, nil)
 }
 
-func (o *Orchestrator) submitPrompt(prompt string, files *tools.TextSelection, onDisplay func(string)) error {
+// SubmitChatPrompt lets the composer finalize cancelled UI state before
+// starting a replacement turn. The callback runs on the submitting thread.
+func (o *Orchestrator) SubmitChatPrompt(prompt string, onDisplay func(string), onInterrupt func()) error {
+	return o.submitPrompt(prompt, nil, onDisplay, onInterrupt)
+}
+
+func (o *Orchestrator) submitPrompt(prompt string, files *tools.TextSelection, onDisplay func(string), onInterrupt func()) error {
 	trimmed := strings.TrimSpace(prompt)
 	if trimmed == "" {
 		return nil
@@ -395,6 +401,7 @@ func (o *Orchestrator) submitPrompt(prompt string, files *tools.TextSelection, o
 		return errors.New("no agent configured; run /onboarding to add one")
 	}
 
+	immediate := config.LoadGlobalSettings().InterruptMode == "immediate"
 	allAgents := o.Agents.AllAgents()
 	lower := strings.ToLower(trimmed)
 	isGroup := strings.HasPrefix(lower, "@team") || strings.HasPrefix(lower, "@room")
@@ -433,7 +440,8 @@ func (o *Orchestrator) submitPrompt(prompt string, files *tools.TextSelection, o
 		o.turnLock.Unlock()
 		return errors.New("compression is currently in progress; try again once complete")
 	}
-	if files == nil && !resuming {
+	hard := immediate && !resuming && files == nil && len(o.runningAgents) > 0
+	if files == nil && !resuming && !hard {
 		if len(destinations) == 0 && !isGroup {
 			destinations = []string{o.activeAgent.Name}
 		}
@@ -452,7 +460,15 @@ func (o *Orchestrator) submitPrompt(prompt string, files *tools.TextSelection, o
 	if files != nil && isInterrupt {
 		return errors.New("wait for the active turn to finish before forwarding files")
 	}
-	if isInterrupt {
+	if hard {
+		// Match Ctrl+A followed by a normal submission, including stopping
+		// terminal jobs and clearing stale handoffs and job callbacks.
+		o.abort(false, true)
+		if onInterrupt != nil {
+			onInterrupt()
+		}
+		isInterrupt = false
+	} else if isInterrupt {
 		o.abort(false, false)
 		if onDisplay != nil {
 			report := onDisplay
