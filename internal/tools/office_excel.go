@@ -3,6 +3,7 @@ package tools
 import (
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"strconv"
 	"strings"
@@ -64,12 +65,21 @@ func (b *officeFile) excel() error {
 }
 
 func (b *officeFile) previewSheets(f *excelize.File) error {
+	parts := b.sheetParts()
 	for i, name := range f.GetSheetList() {
 		if !b.page(i + 1) {
 			continue
 		}
+		b.pageLabel = ""
 		if !b.line(0, fmt.Sprintf("Sheet %d: %s", i+1, name)) {
 			break
+		}
+		b.pageLabel = fmt.Sprintf("Sheet %d ", i+1)
+		if err := b.sheetLayout(f, parts[name]); err != nil {
+			if err == io.EOF {
+				return nil
+			}
+			return err
 		}
 		rows, err := f.Rows(name)
 		if err != nil {

@@ -91,7 +91,7 @@ func TestOfficeRoundTrip(t *testing.T) {
 					t.Fatal("missing table grid or paragraph", err)
 				}
 			case "xlsx":
-				if preview := read(file); !strings.Contains(preview, "=SUM(B2:B3)") {
+				if preview := read(file); !strings.Contains(preview, "=SUM(B2:B3)") || !strings.Contains(preview, "chart=E1") {
 					t.Fatal(preview)
 				}
 				f, err := excelize.OpenFile(path)
@@ -159,6 +159,9 @@ func TestOfficeGraphics(t *testing.T) {
 		path := "data." + kind
 		msg := WriteOffice(t.Context(), dir, kind, map[string]any{"action": "create", "path": path, "operations": ops})
 		if !strings.HasPrefix(msg, "Successfully") {
+			t.Fatal(msg)
+		}
+		if kind == "xlsx" && !strings.Contains(msg, "image=G12") || kind == "pptx" && !strings.Contains(msg, "chart") {
 			t.Fatal(msg)
 		}
 		ar, err := zip.OpenReader(filepath.Join(dir, path))
@@ -277,7 +280,12 @@ func TestWordExistingImageCaptions(t *testing.T) {
 	last := officeOp{Op: "format_image", Paragraph: 3, Align: "center", Caption: "Second", Numbered: true, Wrap: "inline"}
 	must(write("edit", last, first))
 	first.Caption = "Revised & verified"
-	must(write("edit", first))
+	receipt := write("edit", first)
+	must(receipt)
+	if !strings.Contains(receipt, "align=center image width=100.00 height=50.00") || !strings.Contains(receipt, "Figure 1. Revised & verified") {
+		t.Fatal(receipt)
+	}
+	t.Log(receipt)
 	read := ReadPath(t.Context(), dir, name, 0, 0, 0, 0, nil)
 	for _, want := range []string{"1:  [align=center image width=100.00 height=50.00 alt=first wrap=inline", "2: Figure 1. Revised & verified", "3: Body", "4:  [align=center image", "5: Figure 2. Second"} {
 		if !strings.Contains(read, want) {

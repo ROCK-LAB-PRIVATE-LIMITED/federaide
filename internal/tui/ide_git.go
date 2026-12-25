@@ -61,12 +61,17 @@ type ideGitDetail struct {
 }
 
 type ideGitForm struct {
-	action   string
-	fields   []textinput.Model
-	cursor   int
-	hasPAT   bool
-	clearPAT bool
-	token    []byte
+	invalidPSK    bool
+	savedRelayURL string
+	relayURL      string
+	psk           []byte
+	problem       string
+	action        string
+	fields        []textinput.Model
+	cursor        int
+	hasPAT        bool
+	clearPAT      bool
+	token         []byte
 }
 
 type ideGitConfirmation struct {

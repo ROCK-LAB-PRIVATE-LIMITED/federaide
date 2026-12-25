@@ -38,7 +38,11 @@ func TestTeamPickerWorkflow(t *testing.T) {
 	if m.teamPicker.problem == "" || m.orch.Paths.TeamDir() != original {
 		t.Fatal("duplicate team")
 	}
-	regPress(m, tea.KeyEsc, "n", "My Lab", tea.KeyEnter)
+	regPress(m, tea.KeyEsc, "n", "My Lab", tea.KeyEnter, tea.KeyEnter)
+	if m.teamPicker.step != 2 || m.orch.Paths.TeamDir() != original {
+		t.Fatal("created before review")
+	}
+	shortcutStep(t, m, tea.KeyEnter)
 	created := m.orch.Paths.TeamDir()
 	if m.mode != modeOnboarding || m.onb == nil || m.onb.step != onbStepProvider || m.overlay != overlayNone || created == original {
 		t.Fatal("not in agent setup", m.mode, m.overlay, m.teamPicker.problem)

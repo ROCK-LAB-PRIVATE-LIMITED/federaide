@@ -19,6 +19,9 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/i18n"
 )
 
 // Operations are applied in order. The output is published only after the
@@ -49,6 +52,7 @@ type officeJob struct {
 	Create                  bool
 	Ops                     []officeOp
 	Start, End, First, Last int
+	PerEnd                  int
 }
 
 func officeExt(name string) string {
@@ -60,6 +64,13 @@ func officeExt(name string) string {
 }
 
 func WriteOffice(ctx context.Context, workspace, kind string, args map[string]any) string {
+	feedback := true
+	if value, provided := args["feedback"]; provided {
+		var ok bool
+		if feedback, ok = value.(bool); !ok {
+			return i18n.T("office_feedback_type", "Error: feedback must be a boolean")
+		}
+	}
 	name, _ := args["path"].(string)
 	action, _ := args["action"].(string)
 	out, ok := args["output_path"].(string)
@@ -119,10 +130,13 @@ func WriteOffice(ctx context.Context, workspace, kind string, args map[string]an
 	if err != nil {
 		return "Error: " + err.Error()
 	}
-	return "Successfully saved " + dst
+	return officeSaveResult(ctx, workspace, dst, len(j.Ops), feedback)
 }
 
 func readOffice(ctx context.Context, workspace string, j officeJob) string {
+	if j.Start == 0 && j.End == 0 && j.First == 0 && j.Last == 0 {
+		j.PerEnd = config.LoadGlobalSettings().ToolOutputContextLines
+	}
 	var out bytes.Buffer
 	if err := runOffice(ctx, workspace, j, &out); err != nil {
 		return "Error reading " + j.Path + ": " + err.Error()
@@ -200,6 +214,8 @@ type officeFile struct {
 	pkg        *zip.Reader
 	out        io.Writer
 	preview    strings.Builder
+	excerpt    officeExcerpt
+	pageLabel  string
 	imageBytes int64
 	growth     int64
 }
@@ -256,6 +272,13 @@ func (b *officeFile) line(n int, s string) bool {
 	budget := 65536
 	if b.low {
 		budget = 16384
+	}
+	if b.PerEnd > 0 {
+		if n > 0 {
+			s = fmt.Sprintf("%d: %s", n, s)
+		}
+		b.excerpt.add(b.pageLabel+s, min(b.PerEnd, budget/128), budget)
+		return true
 	}
 	if n > 0 {
 		fmt.Fprintf(&b.preview, "%d: ", n)
@@ -356,6 +379,9 @@ func (j officeJob) execute(ctx context.Context, workspace string, out io.Writer,
 		return err
 	}
 	if len(j.Ops) == 0 {
+		if b.PerEnd > 0 {
+			b.finishExcerpt()
+		}
 		_, err = io.WriteString(out, b.preview.String())
 	}
 	if err != nil {

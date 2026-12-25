@@ -21,12 +21,25 @@ func (m *Model) iphonePrimaryView() iphonePrimaryView {
 			view.chat = m.activeBackgroundChat()
 		}
 	case overlayBackground:
+	case overlayDispatchPolicy:
+		if p := m.dispatchPolicy; p != nil {
+			if p.password != "" {
+				view.step = 2
+			} else if p.peer != "" {
+				view.step = 1
+			}
+		}
 	case overlayTeams:
 		if m.teamPicker.adding {
-			view.step = 1
+			view.step = m.teamPicker.step + 1
 		} else if m.teamPicker.deleting {
-			view.step = 2
+			view.step = 4
 		}
+	case overlayGitCredentials:
+		if m.gitCredentials == nil || m.gitCredentials.psk == nil {
+			return iphonePrimaryView{}
+		}
+		view.step = m.gitCredentials.cursor
 	case overlayRunSetup:
 		if m.ideRunSetup != nil {
 			view.step = m.ideRunSetup.step

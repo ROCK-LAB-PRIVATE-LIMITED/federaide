@@ -9,7 +9,7 @@ import (
 
 func TestRegressionOfflineCommands(t *testing.T) {
 	m := regModel(t)
-	for _, s := range []string{"/skills", "/memory", "/team psk"} {
+	for _, s := range []string{"/skills", "/memory"} {
 		n := len(m.items)
 		m.handleSlashCommand(s)
 		if len(m.items) != n+1 || m.items[n].(*SystemLogItem).Text == "" {

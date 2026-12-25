@@ -61,7 +61,7 @@ func TestRegressionProposalDetails(t *testing.T) {
 }
 func TestRegressionCredentialForms(t *testing.T) {
 	m := regModel(t)
-	for _, kind := range []string{"git", "relay", "workspace"} {
+	for _, kind := range []string{"git", "workspace"} {
 		cmd := m.handleTeamCmd([]string{kind})
 		batch := cmd().(tea.BatchMsg)
 		m.Update(batch[len(batch)-1]())

@@ -23,6 +23,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
 	"runtime"
@@ -717,7 +718,7 @@ func BuildToolRegistry(
 				Type: "function",
 				Function: llm.FunctionDefinition{
 					Name:        "read",
-					Description: "Reads workspace files and directories just like & attachments. Shows the first and last configured lines of UTF-8 text by default, with line numbers. Use start_line/end_line for a specific range. Reads DOCX paragraphs with direct formatting, image sizes, alignment, wrapping and captions, XLSX cells and formulas, and PPTX slide text, tables and notes. Use start_line/end_line for paragraphs or rows and start_page/end_page for sheets or slides, all 1-based. Use a supported media reader or a bounded format-specific inspection for other binary files. It lists directory media, and attaches PNG images from PNG, JPEG, BMP, WebP, HEIC/HEIF, GIF, and PDF files. Use start_page/end_page to select PDF pages or composited GIF frames. On supported platforms, a local video returns sampled frames and can transcribe its audio, and a local audio file can be transcribed through configured dictation.",
+					Description: "Reads workspace files and directories just like & attachments. Shows the first and last configured lines of UTF-8 text by default, with line numbers. Use start_line/end_line for a specific range. Reads DOCX paragraphs with direct formatting, image sizes, alignment, wrapping and captions, XLSX cells, formulas, direct styles, merges, widths and drawing anchors, and PPTX shape positions and sizes in points, text, tables and notes. Default Office previews show the configured first and last lines. Use start_line/end_line for paragraphs or rows and start_page/end_page for sheets or slides, all 1-based. Use a supported media reader or a bounded format-specific inspection for other binary files. It lists directory media, and attaches PNG images from PNG, JPEG, BMP, WebP, HEIC/HEIF, GIF, and PDF files. Use start_page/end_page to select PDF pages or composited GIF frames. On supported platforms, a local video returns sampled frames and can transcribe its audio, and a local audio file can be transcribed through configured dictation.",
 					Parameters: map[string]any{
 						"type": "object",
 						"properties": map[string]any{
@@ -951,6 +952,11 @@ func BuildToolRegistry(
 	})
 	for _, kind := range []string{"docx", "xlsx", "pptx"} {
 		registerCandidate(kind, officeDefinition(kind), true, func(ctx context.Context, args map[string]any) string {
+			// Editing a file must not disclose its other contents to a write-only agent.
+			if allowed, _ := checkToolPermission("read"); !allowed && args != nil {
+				args = maps.Clone(args)
+				args["feedback"] = false
+			}
 			return tools.WriteOffice(ctx, paths.WorkspaceDir(), kind, args)
 		})
 	}

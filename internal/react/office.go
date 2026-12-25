@@ -47,12 +47,13 @@ func officeDefinition(kind string) llm.ToolDefinition {
 		props[field] = map[string]any{"type": typ}
 	}
 	return llm.ToolDefinition{Type: "function", Function: llm.FunctionDefinition{
-		Name: kind, Description: "Create or edit a workspace ." + kind + " file. Prefer this native tool over Bash for supported edits. Inspect with read before editing and verify saved changes with read before reporting success. create needs a new path. edit updates path in place or saves a copy to a new output_path. Operations run in order, all or nothing. rows is a matrix of strings. Colors are RRGGBB. " + description,
+		Name: kind, Description: "Create or edit a workspace ." + kind + " file. Prefer this native tool over Bash for supported edits. Inspect with read before editing. When read is allowed, the result includes the configured first and last lines of the saved structure. Check the relevant fields before claiming success. Use read for omitted ranges. Set feedback=false for save status only. Create needs a new path. edit updates path in place or saves a copy to a new output_path. Operations run in order, all or nothing. rows is a matrix of strings. Colors are RRGGBB. " + description,
 		Parameters: map[string]any{
 			"type": "object", "required": []string{"action", "path", "operations"},
 			"properties": map[string]any{
 				"action":      map[string]any{"type": "string", "enum": []string{"create", "edit"}},
 				"path":        map[string]any{"type": "string"},
+				"feedback":    map[string]any{"type": "boolean"},
 				"output_path": map[string]any{"type": "string"},
 				"operations":  map[string]any{"type": "array", "items": map[string]any{"type": "object", "properties": props, "required": []string{"op"}}},
 			},

@@ -79,6 +79,21 @@ func GetOrCreateSeed(paths *config.Paths, ks *config.Keystore, teamDir string) (
 	return strings.TrimSpace(seed), nil
 }
 
+// SetTeamPSK replaces the active team's key without reading the old one.
+func SetTeamPSK(paths *config.Paths, ks *config.Keystore, secret []byte) error {
+	defer clear(secret)
+	if ks == nil || ks.NeedsUnlock() {
+		return config.ErrKeystoreLocked
+	}
+	seed := bytes.TrimSpace(secret)
+	if len(seed) == 0 {
+		return errors.New(i18n.T("psk_required", "Enter a new channel PSK."))
+	}
+	relayMu.Lock()
+	defer relayMu.Unlock()
+	return ks.SetSecret("mesh_seed_"+config.TeamTagForDir(paths.TeamDir()), seed)
+}
+
 func SetSeed(paths *config.Paths, ks *config.Keystore, seedPhrase, teamDir string) error {
 	if teamDir == "" {
 		teamDir = paths.TeamDir()
@@ -1082,4 +1097,38 @@ func recordDispatch(teamDir string, manifest BundleManifest) error {
 		return err
 	}
 	return file.Close()
+}
+
+// ConfigureRelay binds credentials to the selected team before publishing.
+// Blank PATs may only reuse a token for the same configured HTTPS remote.
+func ConfigureRelay(paths *config.Paths, ks *config.Keystore, remote, user string, pat, psk []byte) error {
+	defer clear(pat)
+	defer clear(psk)
+	target, err := gitauth.ValidateRemoteURL(remote)
+	if err != nil {
+		return err
+	}
+	if ks == nil || ks.NeedsUnlock() {
+		return config.ErrKeystoreLocked
+	}
+	relayMu.Lock()
+	defer relayMu.Unlock()
+	dir := paths.TeamDir()
+	if len(bytes.TrimSpace(pat)) == 0 {
+		if existing, _ := RelayRemote(paths, ks, dir); existing == target {
+			pat = relayToken(ks, dir, target)
+			defer clear(pat)
+		}
+		if len(bytes.TrimSpace(pat)) == 0 {
+			return errors.New(i18n.T("relay_pat_required", "Enter a PAT for this relay repository."))
+		}
+	}
+	if err := SaveRelayRemote(paths, ks, target, user, pat, dir); err != nil {
+		return err
+	}
+	if seed := bytes.TrimSpace(psk); len(seed) > 0 {
+		return ks.SetSecret("mesh_seed_"+config.TeamTagForDir(dir), seed)
+	}
+	_, err = GetOrCreateSeed(paths, ks, dir)
+	return err
 }

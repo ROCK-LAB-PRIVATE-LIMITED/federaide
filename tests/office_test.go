@@ -36,12 +36,20 @@ func TestOfficeAgentPermissions(t *testing.T) {
 		}
 		path := "agent." + kind
 		msg := e.Execute(t.Context(), map[string]any{"action": "create", "path": path, "operations": []any{op}})
-		if !strings.HasPrefix(msg, "Successfully") {
+		if !strings.HasPrefix(msg, "Successfully") || !strings.Contains(msg, "Test") {
 			t.Fatal(msg)
 		}
 		read, _ := registry(react.ModeFullAuto).Tool("read")
 		if got := read.Execute(t.Context(), map[string]any{"path": path}); !strings.Contains(got, "Test") {
 			t.Fatal(kind, got)
 		}
+		restricted := agent
+		restricted.SetToolPermission("read", config.ToolDisabled)
+		restrictedWriter, _ := react.BuildToolRegistry(o.Paths, o.Keystore, o.LLMClient, o.Pacer, o.Memory, restricted, react.ModeFullAuto, o.MCP, o.DB, o.Sessions, o.Agents, o.Hooks).Tool(kind)
+		args := map[string]any{"feedback": true, "action": "create", "path": "private." + kind, "operations": []any{op}}
+		if got := restrictedWriter.Execute(t.Context(), args); got != "Successfully saved private."+kind || args["feedback"] != true {
+			t.Fatal(got)
+		}
+
 	}
 }

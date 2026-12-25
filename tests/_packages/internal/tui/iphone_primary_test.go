@@ -3,6 +3,8 @@ package tui
 import (
 	"slices"
 	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
 )
 
 func TestIPhoneDialogCommands(t *testing.T) {
@@ -35,11 +37,21 @@ func TestIPhoneDialogCommands(t *testing.T) {
 			}
 		}
 	}
-	m.handleSlashCommand("/teams")
+	m.handleSlashCommand("/team")
 	if m.overlay != overlayTeams || m.syncAltScreenCmd() != nil {
 		t.Fatal("missing team picker")
 	}
 	m.overlay = overlayNone
+	m.handleSlashCommand("/team create")
+	if !m.iphonePrimaryView().visible() || m.syncAltScreenCmd() != nil {
+		t.Fatal("team setup left primary buffer")
+	}
+	m.teamPickerKey(regKey(tea.KeyEsc))
+	m.handleSlashCommand("/team relay")
+	if !m.iphonePrimaryView().visible() || m.syncAltScreenCmd() != nil {
+		t.Fatal("relay setup left primary buffer")
+	}
+	m.handleTeamGitCredentialKey(regKey(tea.KeyEsc))
 	m.handleSlashCommand("/team list")
 	if m.overlay != overlayNone {
 		t.Fatal("changed explicit team list")

@@ -226,7 +226,6 @@ func buildSlashCommandTree(ctx CompletionContext) []cmdNode {
 		{Name: "/onboarding", Desc: uiText("add_an_agent_with_guided"), AutoGo: true},
 		{Name: "/ide", Desc: uiText("browse_files_or_open_the"), NeedsArg: true, Children: append(ideActions,
 			cmdNode{Name: "<path>", Desc: uiText("file_or_directory_to_open"), HintOnly: true, NeedsArg: true})},
-		{Name: "/teams", Desc: uiText("team_picker"), AutoGo: true},
 		{Name: "/edit", Desc: uiText("configure_an_existing_agent_or"), NeedsArg: true, Dynamic: func(c CompletionContext, _ []string, _ string) []cmdNode {
 			var out []cmdNode
 			for _, a := range c.Agents {
@@ -337,7 +336,7 @@ func buildSlashCommandTree(ctx CompletionContext) []cmdNode {
 		}},
 		{Name: "/team", Desc: uiText("teams_git_remotes_encrypted_mesh"), NeedsArg: true, Children: []cmdNode{
 			{Name: "list", Desc: uiText("list_registered_team_workspaces"), AutoGo: true},
-			{Name: "create", Desc: uiText("create_switch_to_a_new"), NeedsArg: true, Children: []cmdNode{
+			{Name: "create", Desc: uiText("create_switch_to_a_new"), AutoGo: true, Children: []cmdNode{
 				{Name: "<team_name>", Desc: uiText("display_name_for_new_team"), HintOnly: true, NeedsArg: true, Children: []cmdNode{
 					{Name: "[folder_or_path]", Desc: uiText("optional_directory_name_or_path"), HintOnly: true},
 				}},
@@ -379,12 +378,10 @@ func buildSlashCommandTree(ctx CompletionContext) []cmdNode {
 			{Name: "auto_merge", Desc: uiText("attempt_automatic_merge_on_conflict"), AutoGo: true},
 			{Name: "force_push", Desc: uiText("overwrite_remote_with_local_state"), AutoGo: true},
 			{Name: "reset_remote", Desc: uiText("reset_local_team_state_to"), AutoGo: true},
-			{Name: "relay", Desc: uiText("configure_encrypted_mesh_relay_repo"), NeedsArg: true, Children: []cmdNode{
+			{Name: "relay", Desc: uiText("configure_encrypted_mesh_relay_repo"), AutoGo: true, Children: []cmdNode{
 				{Name: "<relay_url>", Desc: uiText("https_relay_repo_url"), HintOnly: true},
 			}},
-			{Name: "psk", Desc: uiText("show_or_set_mesh_channel"), NeedsArg: true, Children: []cmdNode{
-				{Name: "[passphrase...]", Desc: uiText("leave_empty_to_view_or_292"), HintOnly: true, Variadic: true},
-			}},
+			{Name: "psk", Desc: uiText("psk_replace"), AutoGo: true},
 			{Name: "peers", Desc: uiText("sync_list_peer_teams_on"), AutoGo: true},
 			{Name: "poll", Desc: uiText("poll_mesh_relay_inbox_now"), AutoGo: true},
 		}},

@@ -2,6 +2,9 @@ package tui
 
 import (
 	"errors"
+	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -15,7 +18,13 @@ import (
 )
 
 type dispatchPolicyPanel struct {
+	teamName          string
+	previous          overlayKind
 	paths             *config.Paths
+	roster            bool
+	peerCursor        int
+	rows              []string
+	cached            bool
 	peers             []string
 	peer, fingerprint string
 	tools             []string
@@ -29,8 +38,11 @@ type dispatchPolicyPanel struct {
 }
 
 type dispatchPolicyResult struct {
+	teamName    string
 	panel       *dispatchPolicyPanel
 	action      string
+	rows        []string
+	cached      bool
 	peers       []string
 	fingerprint string
 	policy      config.IncomingDispatchPolicy
@@ -38,11 +50,54 @@ type dispatchPolicyResult struct {
 }
 
 func (m *Model) openDispatchPolicy() tea.Cmd {
-	p := &dispatchPolicyPanel{paths: m.orch.Paths.Snapshot(), input: textinput.New(), busy: true}
-	m.dispatchPolicy, m.overlay = p, overlayDispatchPolicy
-	return func() tea.Msg {
-		return dispatchPolicyResult{panel: p, action: "peers", peers: mesh.PeerTeamNames(p.paths, "")}
+	return m.openPeerPermissions(false)
+}
+
+// Keep /dispatch_permissions local. /team peers also refreshes the relay.
+func (m *Model) openPeerPermissions(refresh bool) tea.Cmd {
+	p := &dispatchPolicyPanel{roster: refresh, paths: m.orch.Paths.Snapshot(), input: textinput.New(), busy: true}
+	if m.overlay == overlayTeams {
+		p.previous = overlayTeams
 	}
+	m.dispatchPolicy, m.overlay = p, overlayDispatchPolicy
+	keys, hooks := m.orch.Keystore, m.hooks
+	return func() tea.Msg {
+		result := dispatchPolicyResult{panel: p, action: "peers"}
+		if refresh {
+			result.teamName = oneLine(cleanMCPText(p.paths.TeamName()))
+			result.cached = !mesh.SyncRelayRepo(p.paths, keys, "", func(alert string) { hooks.OnLog("SECURITY", alert) })
+		}
+		result.peers = mesh.PeerTeamNames(p.paths, "")
+		for _, name := range result.peers {
+			row := oneLine(cleanMCPText(name))
+			if refresh {
+				if desc := peerCharterPreview(filepath.Join(mesh.RelayLocalDir(p.paths, ""), "teams", name)); desc != "" {
+					row += "  ·  " + desc
+				}
+			}
+			result.rows = append(result.rows, row)
+		}
+		return result
+	}
+}
+
+// Bound relay-controlled README previews on memory-constrained devices.
+func peerCharterPreview(dir string) string {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return ""
+	}
+	defer root.Close()
+	f, err := root.Open("README.md")
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, 512))
+	if err != nil {
+		return ""
+	}
+	return oneLine(cleanMCPText(strings.ToValidUTF8(string(b), "")))
 }
 
 func (m *Model) loadDispatchPolicy(p *dispatchPolicyPanel, password string, unlock bool) tea.Cmd {
@@ -119,7 +174,7 @@ func (m *Model) finishDispatchPolicy(result dispatchPolicyResult) tea.Cmd {
 		default:
 			p.err = cleanMCPText(result.err.Error())
 			if p.password == "" {
-				p.peer = ""
+				p.peer, p.cursor = "", p.peerCursor
 			}
 			return nil
 		}
@@ -127,12 +182,13 @@ func (m *Model) finishDispatchPolicy(result dispatchPolicyResult) tea.Cmd {
 	p.password, p.err, p.cursor = "", "", 0
 	switch result.action {
 	case "peers":
-		p.peers = result.peers
+		p.teamName = result.teamName
+		p.peers, p.rows, p.cached = result.peers, result.rows, result.cached
 	case "load":
 		p.fingerprint, p.allowed, p.state = result.fingerprint, result.policy.Tools, result.policy.State
 		p.tools = m.dispatchToolNames(p.paths.TeamDir(), p.allowed)
 	case "save":
-		p.peer, p.fingerprint = "", ""
+		p.peer, p.fingerprint, p.cursor = "", "", p.peerCursor
 		return m.showToast(toastSuccess, uiText("dispatch_policy_saved"))
 	}
 	return nil
@@ -140,6 +196,10 @@ func (m *Model) finishDispatchPolicy(result dispatchPolicyResult) tea.Cmd {
 
 func (m *Model) dispatchPolicyKey(key tea.KeyMsg) tea.Cmd {
 	p := m.dispatchPolicy
+	if p != nil && p.busy && p.peer == "" && !key.Paste && key.Type == tea.KeyEsc {
+		m.dispatchPolicy, m.overlay = nil, p.previous
+		return nil
+	}
 	if p == nil || p.busy {
 		return nil
 	}
@@ -147,14 +207,14 @@ func (m *Model) dispatchPolicyKey(key tea.KeyMsg) tea.Cmd {
 		switch {
 		case p.password != "":
 			if p.password == "unlock" {
-				p.peer = ""
+				p.peer, p.cursor = "", p.peerCursor
 			}
 			p.password, p.err = "", ""
 			p.input.Reset()
 		case p.peer != "":
-			p.peer, p.err, p.cursor = "", "", 0
+			p.peer, p.err, p.cursor = "", "", p.peerCursor
 		default:
-			m.dispatchPolicy, m.overlay = nil, overlayNone
+			m.dispatchPolicy, m.overlay = nil, p.previous
 		}
 		return nil
 	}
@@ -205,6 +265,7 @@ func (m *Model) dispatchPolicyKey(key tea.KeyMsg) tea.Cmd {
 		p.cursor = min(count-1, p.cursor+1)
 	case "enter", " ":
 		if p.peer == "" {
+			p.peerCursor = p.cursor
 			p.peer, p.err, p.cursor = p.peers[p.cursor], "", 0
 			return m.loadDispatchPolicy(p, "", false)
 		}
@@ -239,11 +300,21 @@ func (m *Model) renderDispatchPolicy(w, h int) string {
 		}
 		return m.renderKeyringPassword(&p.input, title, controls, p.err, p.busy, w, h)
 	}
-	rows, subtitle, controls := p.peers, uiText("dispatch_policy_default"), uiText("dispatch_policy_peers_keys")
+	title := uiText("dispatch_policy_title")
+	rows, subtitle, controls := p.rows, uiText("dispatch_policy_default"), uiText("dispatch_policy_peers_keys")
+	if p.roster && p.peer == "" {
+		title = uiText("peer_teams_hdr") + " " + p.teamName
+		controls = uiText("peer_permission_keys")
+		if p.cached {
+			subtitle = uiText("peer_cached")
+		}
+	}
 	if p.busy {
 		subtitle = uiText("dispatch_policy_loading")
+	} else if len(p.peers) == 0 {
+		rows = []string{uiText("no_peer_teams_detected_on_this_channel")}
 	} else if p.peer != "" {
-		subtitle, controls = cleanMCPText(p.peer), uiText("dispatch_policy_tools_keys")
+		subtitle, controls = oneLine(cleanMCPText(p.peer)), uiText("dispatch_policy_tools_keys")
 		rows = make([]string, 0, len(p.tools)+2)
 		check := func(set bool, name string) string {
 			if set {
@@ -259,5 +330,5 @@ func (m *Model) renderDispatchPolicy(w, h int) string {
 	if p.err != "" {
 		subtitle = p.err
 	}
-	return m.renderOverlayModal(uiText("dispatch_policy_title"), subtitle, rows, p.cursor, controls, w, h)
+	return m.renderOverlayModal(title, subtitle, rows, p.cursor, controls, w, h)
 }

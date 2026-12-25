@@ -436,7 +436,7 @@ func (m *Model) handleSlashCommand(cmdLine string) (tea.Cmd, bool) {
 		m.replayRestoredChat()
 		return m.showToast(toastSuccess, uiText("session_loaded")), false
 
-	case "/team", "/teams":
+	case "/team":
 		if len(args) == 0 {
 			m.openTeamPicker()
 			return nil, false
@@ -740,7 +740,9 @@ func (m *Model) handleTeamCmd(args []string) tea.Cmd {
 
 	case "create":
 		if len(rest) < 1 {
-			return m.showToast(toastWarn, uiText("usage_team_create_name_folder"))
+			m.openTeamPicker()
+			m.teamPicker.direct = true
+			return m.beginTeamSetup()
 		}
 		name := rest[0]
 		folder := ""
@@ -911,34 +913,15 @@ func (m *Model) handleTeamCmd(args []string) tea.Cmd {
 		}
 
 	case "psk":
-		if len(rest) == 0 {
-			seed, err := mesh.GetOrCreateSeed(m.orch.Paths, m.orch.Keystore, "")
-			if err != nil {
-				return m.showToast(toastError, err.Error())
-			}
-			m.appendLog(uiText("mesh"), uiText("current_channel_psk")+seed)
-			return nil
+		if len(rest) != 0 {
+			return m.showToast(toastError, uiText("psk_use_form"))
 		}
-		if err := mesh.SetSeed(m.orch.Paths, m.orch.Keystore, strings.Join(rest, " "), ""); err != nil {
-			return m.showToast(toastError, err.Error())
-		}
-		go mesh.AutoPublishManifest(m.orch.Paths, m.orch.Keystore, "", alertFn)
-		return m.showToast(toastSuccess, uiText("updated_channel_psk"))
+		m.gitCredentials = &ideGitForm{action: "psk", cursor: 3, psk: make([]byte, 0, 4096)}
+		m.overlay = overlayGitCredentials
+		return nil
 
 	case "peers":
-		return func() tea.Msg {
-			_ = mesh.SyncRelayRepo(m.orch.Paths, m.orch.Keystore, "", alertFn)
-			peers := mesh.DiscoverPeerTeams(m.orch.Paths, "")
-			if len(peers) == 0 {
-				return cmdOutputMsg{title: "Mesh", text: uiText("no_peer_teams_detected_on_this_channel")}
-			}
-			var sb strings.Builder
-			sb.WriteString(uiText("peer_teams_hdr"))
-			for pName, desc := range peers {
-				sb.WriteString(fmt.Sprintf("\n - %s: %s", pName, desc))
-			}
-			return cmdOutputMsg{title: "Mesh", text: sb.String()}
-		}
+		return m.openPeerPermissions(true)
 
 	case "poll":
 		go m.orch.CheckMeshInbox()

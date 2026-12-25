@@ -71,12 +71,35 @@ func TestRegressionPeerPolicy(t *testing.T) {
 		}
 	}
 	identity("fixture one")
-	peers := m.handleTeamCmd([]string{"peers"})().(cmdOutputMsg)
-	if !strings.Contains(peers.text, "Review") {
-		t.Fatal(peers)
+	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("Reviews changes"), 0600); err != nil {
+		t.Fatal(err)
 	}
+	if err := os.MkdirAll(filepath.Join(filepath.Dir(dir), "Alpha"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	m.openTeamPicker()
+	prev := m.overlayCursor
+	cmd := m.teamPickerKey(regKey("p"))
+	m.Update(cmd())
+	regPress(m, tea.KeyDown)
+	m.Update(m.dispatchPolicyKey(regKey(tea.KeyEnter))())
+	regPress(m, tea.KeyEsc)
+	if m.dispatchPolicy.cursor != 1 || m.dispatchPolicy.peer != "" {
+		t.Fatal("peer highlight lost")
+	}
+	regPress(m, tea.KeyEsc)
+	if m.overlay != overlayTeams || m.overlayCursor != prev {
+		t.Fatal("team picker not restored")
+	}
+	regPress(m, tea.KeyEsc)
 	open := func() *dispatchPolicyPanel {
-		m.Update(m.openDispatchPolicy()())
+		load, _ := m.handleSlashCommand("/team peers")
+		m.Update(load())
+		view := m.renderDispatchPolicy(100, 30)
+		if m.overlay != overlayDispatchPolicy || !strings.Contains(view, "Reviews changes") || !m.dispatchPolicy.cached {
+			t.Fatal(view)
+		}
+		regPress(m, tea.KeyDown)
 		cmd := m.dispatchPolicyKey(regKey(tea.KeyEnter))
 		if cmd == nil {
 			t.Fatal("no peer")
@@ -99,7 +122,7 @@ func TestRegressionPeerPolicy(t *testing.T) {
 		m.Update(cmd())
 	}
 	save()
-	if p.peer != "" {
+	if p.peer != "" || p.cursor != 1 {
 		t.Fatal(p.err)
 	}
 	p = open()

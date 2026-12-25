@@ -14,7 +14,9 @@ import (
 type teamPicker struct {
 	previous         overlayKind
 	teams            []config.TeamEntry
-	name             textinput.Model
+	name, folder     textinput.Model
+	step             int
+	direct, pending  bool
 	adding, deleting bool
 	problem          string
 }
@@ -32,9 +34,14 @@ func (m *Model) openTeamPicker() {
 
 func (m *Model) teamPickerKey(key tea.KeyMsg) tea.Cmd {
 	p := &m.teamPicker
+	if p.pending {
+		return nil
+	}
 	p.problem = ""
 	if key.Type == tea.KeyEsc {
-		if p.adding || p.deleting {
+		if p.adding && p.direct {
+			m.overlay = p.previous
+		} else if p.adding || p.deleting {
 			p.adding, p.deleting = false, false
 		} else {
 			m.overlay = p.previous
@@ -42,25 +49,7 @@ func (m *Model) teamPickerKey(key tea.KeyMsg) tea.Cmd {
 		return nil
 	}
 	if p.adding {
-		if key.Type != tea.KeyEnter {
-			var cmd tea.Cmd
-			p.name, cmd = p.name.Update(key)
-			return cmd
-		}
-		name := strings.TrimSpace(p.name.Value())
-		if !filepath.IsLocal(name) || name == "." || strings.ContainsAny(name, "/\\") || strings.ContainsFunc(name, unicode.IsControl) {
-			p.problem = uiText("enter_a_name_without_path")
-			return nil
-		}
-		folder := filepath.Join(config.SysDir(), "teams", strings.ToLower(strings.ReplaceAll(name, " ", "_")))
-		if err := m.orch.CreateTeam(folder, name); err != nil {
-			p.problem = err.Error()
-			return nil
-		}
-		m.overlay = overlayNone
-		m.resetChatAfterTeamSwitch()
-		agent := m.orch.ActiveAgent().Name
-		return m.startGuidedOnboarding(agent, agent == "")
+		return m.teamSetupKey(key)
 	}
 	if key.Paste || key.Alt {
 		return nil
@@ -78,11 +67,13 @@ func (m *Model) teamPickerKey(key tea.KeyMsg) tea.Cmd {
 		return nil
 	}
 	switch key.String() {
-	case "n", "a", "+":
-		p.adding = true
-		p.name = textinput.New()
-		p.name.CharLimit = 80
-		return p.name.Focus()
+	case "n", "N", "a", "+":
+		return m.beginTeamSetup()
+	case "p", "P":
+		return m.openPeerPermissions(true)
+	case "r", "R":
+		m.overlay = overlayNone
+		return m.openTeamGitCredentials("relay", nil)
 	case "up", "k":
 		if n > 0 {
 			m.overlayCursor = (m.overlayCursor + n - 1) % n
@@ -120,8 +111,23 @@ func (m *Model) renderTeamPicker(w, h int) string {
 	cursor := m.overlayCursor
 	switch {
 	case p.adding:
-		title, subtitle, footer = uiText("display_name_for_new_team"), uiText("team_setup_hint"), uiText("enter_next_esc_cancel")
-		rows, cursor = []string{m.modalInputView(&p.name, w)}, -1
+		cursor = -1
+		footer = uiText("setup_nav")
+		switch p.step {
+		case 0:
+			title, subtitle = uiText("display_name_for_new_team"), uiText("team_setup_hint")
+			rows = []string{m.modalInputView(&p.name, w)}
+		case 1:
+			title, subtitle = uiText("team_directory"), uiText("team_directory_hint")
+			rows = []string{m.modalInputView(&p.folder, w)}
+		case 2:
+			title, subtitle, footer = uiText("team_review"), uiText("team_review_hint"), uiText("team_confirm")
+			rows = []string{oneLine(strings.TrimSpace(p.name.Value())), oneLine(p.path()), oneLine(config.WorkspaceForTeam(p.path()))}
+			if p.pending {
+				subtitle, footer = uiText("team_creating"), ""
+			}
+		}
+		title = fmt.Sprintf("%d/3  %s", p.step+1, title)
 	case p.deleting:
 		team := p.teams[cursor]
 		title, subtitle, footer = fmt.Sprintf(uiText("team_remove_title"), oneLine(team.Name)), uiText("team_keep_files"), uiText("team_remove_keys")
@@ -139,4 +145,98 @@ func (m *Model) renderTeamPicker(w, h int) string {
 		subtitle = oneLine(p.problem)
 	}
 	return m.renderOverlayModal(title, subtitle, rows, cursor, footer, w, h)
+}
+
+type teamSetupResult struct{ err error }
+
+func (m *Model) beginTeamSetup() tea.Cmd {
+	p := &m.teamPicker
+	p.adding, p.step, p.problem = true, 0, ""
+	p.name, p.folder = textinput.New(), textinput.New()
+	p.name.CharLimit = 80
+	p.folder.CharLimit = 4096
+	return p.name.Focus()
+}
+
+func (p *teamPicker) input() *textinput.Model {
+	switch p.step {
+	case 0:
+		return &p.name
+	case 1:
+		return &p.folder
+	}
+	return nil
+}
+
+func (p *teamPicker) path() string {
+	dir := strings.TrimSpace(p.folder.Value())
+	if dir == "" {
+		dir = strings.ToLower(strings.ReplaceAll(strings.TrimSpace(p.name.Value()), " ", "_"))
+	}
+	if !filepath.IsAbs(dir) && !strings.HasPrefix(dir, "~/") && !strings.HasPrefix(dir, `~\`) {
+		dir = filepath.Join(config.SysDir(), "teams", dir)
+	}
+	return config.ExpandPath(dir)
+}
+
+func (m *Model) teamSetupKey(key tea.KeyMsg) tea.Cmd {
+	p := &m.teamPicker
+	field := p.input()
+	switch key.Type {
+	case tea.KeyShiftTab, tea.KeyCtrlB:
+		if p.step == 0 {
+			return nil
+		}
+		if field != nil {
+			field.Blur()
+		}
+		p.step--
+		return p.input().Focus()
+	case tea.KeyTab, tea.KeyEnter:
+	default:
+		if field == nil {
+			return nil
+		}
+		var cmd tea.Cmd
+		*field, cmd = field.Update(key)
+		return cmd
+	}
+	name := strings.TrimSpace(p.name.Value())
+	if p.step == 0 {
+		if !filepath.IsLocal(name) || name == "." || strings.ContainsAny(name, "/\\") || strings.ContainsFunc(name, unicode.IsControl) {
+			p.problem = uiText("enter_a_name_without_path")
+			return nil
+		}
+		for _, team := range p.teams {
+			if strings.EqualFold(name, strings.TrimSpace(team.Name)) {
+				p.problem = uiText("team_name_conflict")
+				return nil
+			}
+		}
+		p.name.Blur()
+		p.folder.Placeholder = strings.ToLower(strings.ReplaceAll(name, " ", "_"))
+		p.step++
+		return p.folder.Focus()
+	}
+	dir := p.path()
+	if p.step == 1 {
+		raw := strings.TrimSpace(p.folder.Value())
+		if raw != "" && (raw == "." || strings.ContainsFunc(raw, unicode.IsControl) || (!filepath.IsAbs(raw) && !strings.HasPrefix(raw, "~/") && !strings.HasPrefix(raw, `~\`) && !filepath.IsLocal(raw))) {
+			p.problem = uiText("team_directory_invalid")
+			return nil
+		}
+		if config.TeamConflict(p.teams, name, dir, "") {
+			p.problem = uiText("team_name_conflict")
+			return nil
+		}
+		p.folder.Blur()
+		p.step++
+		return nil
+	}
+	if key.Type != tea.KeyEnter {
+		return nil
+	}
+	p.pending = true
+	orch := m.orch
+	return func() tea.Msg { return teamSetupResult{orch.CreateTeam(dir, name)} }
 }

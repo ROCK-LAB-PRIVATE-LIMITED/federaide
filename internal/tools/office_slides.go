@@ -27,39 +27,58 @@ func (b *officeFile) powerpoint() error {
 		if err != nil {
 			return err
 		}
+		canvas, _ := deck.SlideSize()
 		for i, s := range slides {
 			if !b.page(i + 1) {
 				continue
 			}
-			if !b.line(0, fmt.Sprintf("Slide %d", i+1)) {
+			b.pageLabel = ""
+			if !b.line(0, fmt.Sprintf("Slide %d [%.1fx%.1f pt]", i+1, float64(canvas.Width)/12700, float64(canvas.Height)/12700)) {
 				break
 			}
 			shapes, err := s.Shapes()
 			if err != nil {
 				return err
 			}
-			err = b.slideFrames(shapes, func(tf *pptx.TextFrame) error {
-				paras, err := tf.Paragraphs()
-				if err != nil {
-					return err
+			for index, shape := range shapes {
+				b.pageLabel = fmt.Sprintf("S%d.%d ", i+1, index+1)
+				info := fmt.Sprintf("shape=%d %s", index+1, shape.Kind())
+				if rect, e := shape.Bounds(); e == nil {
+					info += fmt.Sprintf(" x=%.1f y=%.1f w=%.1f h=%.1f pt", float64(rect.X)/12700, float64(rect.Y)/12700, float64(rect.W)/12700, float64(rect.H)/12700)
+					if canvas.Width > 0 && canvas.Height > 0 && (rect.X < 0 || rect.Y < 0 || rect.Right() > canvas.Width || rect.Bottom() > canvas.Height) {
+						info += " [outside_slide]"
+					}
 				}
-				for _, p := range paras {
-					text, err := p.Text()
+				if alt := shape.AltText(); alt != "" {
+					info += fmt.Sprintf(" alt=%q", alt)
+				}
+				if !b.line(0, info) {
+					return nil
+				}
+				err = b.slideFrames(shapes[index:index+1], func(tf *pptx.TextFrame) error {
+					paras, err := tf.Paragraphs()
 					if err != nil {
 						return err
 					}
-					if !b.line(0, text) {
-						return io.EOF
+					for _, p := range paras {
+						text, err := p.Text()
+						if err != nil {
+							return err
+						}
+						if !b.line(0, text) {
+							return io.EOF
+						}
 					}
+					return nil
+				})
+				if err == io.EOF {
+					return nil
 				}
-				return nil
-			})
-			if err == io.EOF {
-				break
+				if err != nil {
+					return err
+				}
 			}
-			if err != nil {
-				return err
-			}
+			b.pageLabel = fmt.Sprintf("S%d ", i+1)
 			notes, err := s.SpeakerNotesText()
 			if err != nil {
 				return err

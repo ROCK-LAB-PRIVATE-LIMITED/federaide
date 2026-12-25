@@ -943,6 +943,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.gitCredentials != nil {
 			clear(m.gitCredentials.token)
+			clear(m.gitCredentials.psk)
 		}
 		if m.ide != nil && m.ide.git != nil && m.ide.git.form != nil {
 			clear(m.ide.git.form.token)
@@ -1069,8 +1070,29 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
+	case teamSetupResult:
+		if !m.teamPicker.pending {
+			return m, nil
+		}
+		m.teamPicker.pending = false
+		if msg.err != nil {
+			m.teamPicker.problem = msg.err.Error()
+			return m, nil
+		}
+		m.overlay = overlayNone
+		m.resetChatAfterTeamSwitch()
+		agent := m.orch.ActiveAgent().Name
+		return m, m.startGuidedOnboarding(agent, agent == "")
 	case gitCredentialDefaults:
 		if m.gitCredentials == msg.form {
+			if msg.form.action == "relay" {
+				msg.form.savedRelayURL = msg.url
+				// Never replace typed credentials with a late lookup from another repository.
+				current := msg.form.fields[0].Value()
+				if msg.form.cursor != 0 || msg.form.relayURL != "" || (current != "" && current != msg.url) {
+					return m, nil
+				}
+			}
 			for i, value := range []string{msg.url, msg.user} {
 				if field := &msg.form.fields[i]; field.Value() == "" {
 					field.SetValue(value)
@@ -1886,7 +1908,11 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.overlay == overlayTeams && m.teamPicker.adding {
 			var cmd tea.Cmd
-			m.teamPicker.name, cmd = m.teamPicker.name.Update(msg)
+			field := m.teamPicker.input()
+			if field == nil {
+				return m, nil
+			}
+			*field, cmd = field.Update(msg)
 			return m, cmd
 		}
 		if p := m.contractorPanel; m.overlay == overlayContractors && p != nil && p.input.Focused() && p.cancel == nil {
@@ -1907,7 +1933,7 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.overlay == overlayGitCredentials && m.gitCredentials != nil {
 			form := m.gitCredentials
-			if form.cursor != 2 {
+			if form.cursor < 2 {
 				var cmd tea.Cmd
 				form.fields[form.cursor], cmd = form.fields[form.cursor].Update(msg)
 				return m, cmd
@@ -3070,7 +3096,7 @@ func (m *Model) handleChatSubmit(displayRaw string, pasted []pasteBlock) (tea.Cm
 	// unwrapped text without turning pasted chat into an executable command.
 	if len(pasted) > 0 && strings.Contains(expanded, "<!-- FEDLITE_PASTE ") && (strings.HasPrefix(displayTrimmed, "[") || strings.HasPrefix(displayTrimmed, "/")) {
 		plain := strings.TrimSpace(expandPastedBlocks(displayRaw, pasted, true))
-		if strings.HasPrefix(plain, "/") && (isCredentialSetting(plain) || isGitCredentialCommand(plain) || isVoiceCredentialCommand(strings.Fields(plain))) {
+		if strings.HasPrefix(plain, "/") && (isCredentialSetting(plain) || inlinePSK(plain) || isGitCredentialCommand(plain) || isVoiceCredentialCommand(strings.Fields(plain))) {
 			return m.showToast(toastError, uiText("credential_paste_command")), false
 		}
 	}
@@ -3088,6 +3114,9 @@ func (m *Model) handleChatSubmit(displayRaw string, pasted []pasteBlock) (tea.Cm
 			return m.showToast(toastError, uiText("use_a_single_line_for")), false
 		}
 		return m.handleSlashCommand(actualPrompt)
+	}
+	if inlinePSK(actualPrompt) {
+		return m.showToast(toastError, uiText("psk_use_form")), false
 	}
 	if isGitCredentialCommand(actualPrompt) {
 		if strings.Contains(actualPrompt, "\n") {
@@ -3449,7 +3478,11 @@ func (m *Model) renderBottomArea() string {
 		inputView = m.passInput.View()
 		rows = 1
 	} else {
-		inputView = m.input.View()
+		if inlinePSK(m.input.Value()) {
+			inputView = uiText("psk_use_form")
+		} else {
+			inputView = m.input.View()
+		}
 		rows = m.input.Height()
 		if rows < 1 {
 			rows = 1
@@ -3577,6 +3610,9 @@ func (m *Model) renderActiveOverlay(w, h int) string {
 	case overlayTools:
 		return m.sty.Panel.Width(w).Height(h).Render(m.renderToolPicker(w, h))
 	case overlayGitCredentials:
+		if m.gitCredentials.psk != nil {
+			return lipgloss.Place(w, h, lipgloss.Center, lipgloss.Center, m.renderRelaySetup(w, h))
+		}
 		lines, footer := m.renderGitForm(m.gitCredentials, w)
 		if m.gitCredentials.action == "workspace" {
 			lines = append([]string{m.sty.HeaderTitle.Render(uiText("workspace_git_title"))}, lines...)

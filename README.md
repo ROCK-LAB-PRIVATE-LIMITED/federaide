@@ -111,6 +111,10 @@ Attach a workspace file with `&proposal.docx`, `&sales.xlsx` or `&briefing.pptx`
 | `xlsx` | Write monthly sales to a new sheet, format the header, add a total formula and chart the figures. |
 | `pptx` | Make a three-slide briefing, add a PNG and speaker notes, then move the summary slide to the front. |
 
+After a save, the agent reopens the output and receives a structural preview. It can check Word paragraph alignment and captions, Excel formulas, direct cell styles and chart anchors, and PowerPoint shape positions and sizes. These checks cannot confirm exact page layout or text wrapping. Use `feedback: false` to skip readback on intermediate saves.
+
+Office previews show the first and last 20 lines by default. Adjust this with `/settings tool_output_context_lines <lines>`. For omitted content, use `read` with `start_line` and `end_line` for Word paragraphs or Excel rows, and `start_page` and `end_page` for sheets or slides. Ranges are one-based and inspect the current file.
+
 Each tool checks write permissions. Creation requires a new path. Edits update the original unless you ask for a copy with a new `output_path`. A failed operation cancels the whole batch. For complex templates, edit a copy and check the layout in your Office viewer. Word replacements cover body paragraphs and table cells. Spreadsheet formulas are saved for the viewer to calculate.
 
 On iPhone, iSH runs one Office worker at a time. File size is limited to 8 MiB, expanded input to 20 MiB and each worker request to 512 KiB. Large images, complex XML and sparse worksheets have additional memory guards. Split large requests into smaller edits.
@@ -360,9 +364,19 @@ masked form. FEDERaiDE saves the credentials through the same keystore used for
 team Git. Fetch updates local remote-tracking refs and tags. Pull fast-forwards
 the current branch when possible, and Push asks for confirmation.
 
-Use `/team git` or `/team relay` to open the masked credential form for team and
-relay remotes. All three Git modes use HTTPS and pass credentials through the
-same single-use askpass broker.
+Use `/team git` for team Git credentials. All three Git modes use HTTPS and pass credentials through the same single-use askpass broker.
+
+### Create a team
+
+Run `/team create` or press **N** in `/team`. Enter the display name, accept the suggested team folder or enter a path, then review the name, team folder and workspace. Press Enter to create the team and start first-agent onboarding. The direct command `/team create <name> [folder]` is still available.
+
+### Set up a relay
+
+Switch to the team you want to connect. Run `/team relay` or press **R** in `/team` to configure the active team. Enter the HTTPS repository URL, optional username, personal access token (PAT), and channel pre-shared key (PSK). Leave the PAT blank to reuse a saved token for that same repository. To join a channel, enter the PSK shared by the trusted team. Leaving it blank keeps the current key or generates one if needed.
+
+Both secret fields are masked. Use Ctrl+U to clear a field. In either setup, Enter advances, Ctrl+B or Shift+Tab goes back, and Esc cancels. Confirm the relay review with Enter to save and publish the active team's manifest. Press **P** in `/team` or run `/team peers` to refresh the active team’s peer list. Highlight a team and press Enter to edit its incoming dispatch permissions. Space toggles tools, memory, or affect. Press Ctrl+S and enter your master password to save, or Esc to return without saving. `/dispatch_permissions` opens the same editor using the local roster.
+
+Run `/team psk` without arguments to replace the active team's key locally. Enter it only in the masked field and confirm the team. Federaide does not display saved or generated keys. For multiple peers, generate a strong random key in a password manager and enter the same key on each peer. Rotate any key previously displayed or entered inline.
 
 Teams that share a relay pre-shared key (PSK) form one trust domain.
 Use `/dispatch_permissions` to limit the tools, memory and affect available
@@ -536,7 +550,7 @@ The folder supplies the child process’s starting directory. The contractor’s
 
 When FEDERaiDE starts, it checks the Python registry in `~/.federaide/global_settings.json` (with an older fallback in `~/.federate`) and the default `~/.federate` team. Each accessible team with valid agent profiles gets a separate copy under `~/.fedlite/teams`. The original files and your active team stay in place.
 
-Open `/teams` and select a team such as `Studio_legacy`. If that name or workspace is taken, look for `Studio_2_legacy`. Use `/team rename Studio` to rename the selected team. Renaming or removing a copy persists across restarts.
+Open `/team` and select a team such as `Studio_legacy`. If that name or workspace is taken, look for `Studio_2_legacy`. Use `/team rename Studio` to rename the selected team. Renaming or removing a copy persists across restarts.
 
 The copy includes the team theme, default agent and compatible agent profiles, including backstories, models and provider URLs. Check the URLs, reconnect credentials and review tool permissions before use. Tools start disabled. Chat history, memory, skills, schedules, Git connections and workspace files stay in the Python installation.
 
