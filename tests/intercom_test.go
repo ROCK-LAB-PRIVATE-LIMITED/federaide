@@ -71,6 +71,8 @@ func TestIntercomSystemPromptRefreshesExistingCheckpoint(t *testing.T) {
 	for _, rule := range []string{
 		"If a colleague can contribute, involve them in the current turn.",
 		"The @mention is the dispatch action.",
+		"Mix @ and @@ in the order you want the work done.",
+		"Mentions can appear naturally inline or across lines.",
 		"Call send_team_dispatch only for a different team listed under PEER TEAMS IN FLEET",
 		"Dispatch proactively when another team owns the work",
 		"When the user explicitly requests subagents, call dispatch_subagent in the current turn.",

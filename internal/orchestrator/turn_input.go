@@ -6,6 +6,7 @@ import (
 
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/react"
+	"github.com/rock-lab/fedlite/internal/session"
 	"github.com/rock-lab/fedlite/internal/tools"
 	"github.com/rock-lab/fedlite/internal/video"
 )
@@ -22,8 +23,8 @@ type turnInput struct {
 	followUps             []turnPrompt
 }
 
-func hasQueuedAgent(queue []config.AgentConfig, name string) bool {
-	return slices.ContainsFunc(queue, func(agent config.AgentConfig) bool { return agent.Name == name })
+func hasQueuedAgent(queue []session.MentionStage, name string) bool {
+	return slices.ContainsFunc(queue, func(stage session.MentionStage) bool { return slices.Contains(stage.Names, name) })
 }
 
 func (o *Orchestrator) inputForLocked(name string) *turnInput {

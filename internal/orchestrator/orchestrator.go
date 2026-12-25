@@ -26,7 +26,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -78,8 +77,9 @@ type Orchestrator struct {
 	turnInputs        map[string]*turnInput
 	jobFollowUps      []jobFollowUp
 	jobEventEpoch     uint64
-	turnQueue         []config.AgentConfig
-	pausedQueue       []config.AgentConfig
+	turnQueue         []session.MentionStage
+	pausedQueue       []session.MentionStage
+	pauseAfterStage   bool
 	isCompressing     bool
 	videoDictation    func(team, agent string) video.Transcriber
 	backstoryLock     sync.Mutex
@@ -284,8 +284,8 @@ func (o *Orchestrator) AgentTurnStatus() (running, queued []string, paused, busy
 	if len(queue) == 0 && len(o.pausedQueue) > 0 {
 		queue, paused = o.pausedQueue, true
 	}
-	for _, agent := range queue {
-		queued = append(queued, agent.Name)
+	for _, stage := range queue {
+		queued = append(queued, stage.Names...)
 	}
 	return running, queued, paused, len(running) > 0 || o.isCompressing
 }
@@ -342,6 +342,7 @@ func (o *Orchestrator) abort(switchingChat, stopBackgroundJobs bool) {
 	}
 	o.turnQueue = nil
 	o.runningAgents = map[string]bool{}
+	o.pauseAfterStage = false
 	o.isCompressing = false
 	o.turnLock.Unlock()
 
@@ -405,14 +406,19 @@ func (o *Orchestrator) submitPrompt(prompt string, files *tools.TextSelection, o
 	immediate := config.LoadGlobalSettings().InterruptMode == "immediate"
 	allAgents := o.Agents.AllAgents()
 	lower := strings.ToLower(trimmed)
-	isGroup := strings.HasPrefix(lower, "@team") || strings.HasPrefix(lower, "@room")
+	firstWord := lower
+	if end := strings.IndexAny(lower, " \t\r\n"); end >= 0 {
+		firstWord = lower[:end]
+	}
+	isGroup := firstWord == "@team" || firstWord == "@room"
 	resuming := lower == "@resume"
 	const interruptPrefix = "the User interrupted to say this: "
 	if isGroup && onDisplay != nil {
 		report := onDisplay
 		onDisplay = func(text string) { report(trimmed[:5] + " " + text) }
 	}
-	var destinations, seqMentions, parMentions []string
+	var destinations []string
+	var stages []session.MentionStage
 	switch {
 	case resuming:
 	case isGroup:
@@ -427,9 +433,10 @@ func (o *Orchestrator) submitPrompt(prompt string, files *tools.TextSelection, o
 			destinations = sm.ActiveAgentNames()
 		}
 	default:
-		seqMentions = o.Agents.GetMentions(prompt)
-		parMentions = o.Agents.GetParallelMentions(prompt)
-		destinations = slices.Concat(seqMentions, parMentions)
+		stages = o.Agents.MentionStages(prompt, "")
+		for _, stage := range stages {
+			destinations = append(destinations, stage.Names...)
+		}
 	}
 
 	o.turnLock.Lock()
@@ -495,16 +502,15 @@ func (o *Orchestrator) submitPrompt(prompt string, files *tools.TextSelection, o
 	switch {
 	case lower == "@resume":
 		o.turnLock.Lock()
-		o.turnQueue = append([]config.AgentConfig(nil), o.pausedQueue[1:]...)
-		first := o.pausedQueue[0]
-		o.pausedQueue = nil
+		o.turnQueue, o.pausedQueue = o.pausedQueue, nil
+		actingAgents, _ = o.popStageLocked()
 		o.turnLock.Unlock()
-
-		sm.JoinConversation(hostAgent.Name, first, allAgents)
-		actingAgents = []config.AgentConfig{first}
+		for _, a := range actingAgents {
+			sm.JoinConversation(hostAgent.Name, a, allAgents)
+		}
 		cleanPrompt = "[Queue Resumed by User]"
 
-	case strings.HasPrefix(lower, "@team") || strings.HasPrefix(lower, "@room"):
+	case isGroup:
 		isTeam := strings.HasPrefix(lower, "@team")
 		cleanPrompt = strings.TrimSpace(trimmed[5:])
 		if isInterrupt {
@@ -533,49 +539,15 @@ func (o *Orchestrator) submitPrompt(prompt string, files *tools.TextSelection, o
 			cleanPrompt = interruptPrefix + cleanPrompt
 		}
 
-		actingSet := map[string]bool{}
-		if len(seqMentions) > 0 {
-			var seqTargets []config.AgentConfig
-			for _, name := range seqMentions {
-				if a, ok := o.Agents.GetAgent(name); ok {
-					seqTargets = append(seqTargets, a)
-				}
-			}
-			if len(seqTargets) > 0 {
-				if len(parMentions) > 0 {
-					o.turnLock.Lock()
-					o.turnQueue = seqTargets
-					o.turnLock.Unlock()
-				} else {
-					first := seqTargets[0]
-					o.turnLock.Lock()
-					o.turnQueue = append([]config.AgentConfig(nil), seqTargets[1:]...)
-					o.turnLock.Unlock()
-					actingAgents = append(actingAgents, first)
-					actingSet[first.Name] = true
-					sm.JoinConversation(hostAgent.Name, first, allAgents)
-				}
-			} else if len(parMentions) == 0 {
-				actingAgents = append(actingAgents, hostAgent)
-				actingSet[hostAgent.Name] = true
-				sm.InitAgentSession(hostAgent, allAgents)
-				o.turnLock.Lock()
-				o.turnQueue = nil
-				o.turnLock.Unlock()
-			}
-		} else if len(parMentions) == 0 {
-			actingAgents = append(actingAgents, hostAgent)
-			actingSet[hostAgent.Name] = true
+		o.turnLock.Lock()
+		o.turnQueue = stages
+		actingAgents, _ = o.popStageLocked()
+		o.turnLock.Unlock()
+		if len(stages) == 0 {
+			actingAgents = []config.AgentConfig{hostAgent}
 			sm.InitAgentSession(hostAgent, allAgents)
-			o.turnLock.Lock()
-			o.turnQueue = nil
-			o.turnLock.Unlock()
-		}
-
-		for _, name := range parMentions {
-			if a, ok := o.Agents.GetAgent(name); ok && !actingSet[a.Name] {
-				actingSet[a.Name] = true
-				actingAgents = append(actingAgents, a)
+		} else {
+			for _, a := range actingAgents {
 				sm.JoinConversation(hostAgent.Name, a, allAgents)
 			}
 		}
@@ -680,10 +652,7 @@ func (o *Orchestrator) launchReservedAgents(ctx context.Context, sm *session.Ses
 	for _, name := range skipped {
 		logTo(hooks, name, i18n.Tf("log_agent_already_working", "Agent %s is already working on a task.", name))
 	}
-	for _, a := range toLaunch {
-		agent := a
-		go o.runAgentTask(ctx, sm, hooks, agent, prompt, batchID, turnPrompt{})
-	}
+	o.launchStage(ctx, sm, hooks, toLaunch, prompt, batchID)
 	if !sm.IsNoMemory() {
 		engaged := map[string]bool{}
 		for _, a := range agents {
@@ -695,7 +664,9 @@ func (o *Orchestrator) launchReservedAgents(ctx context.Context, sm *session.Ses
 			return
 		}
 		for _, q := range o.turnQueue {
-			engaged[q.Name] = true
+			for _, name := range q.Names {
+				engaged[name] = true
+			}
 		}
 		for rName := range o.runningAgents {
 			engaged[rName] = true
@@ -718,6 +689,15 @@ func logTurnFailure(hooks react.Hooks, agent string, reason any) {
 }
 
 func (o *Orchestrator) runAgentTask(ctx context.Context, sm *session.SessionManager, hooks react.Hooks, agent config.AgentConfig, prompt string, batchID int64, followUp turnPrompt) {
+	o.runStageMember(ctx, sm, hooks, agent, prompt, batchID, followUp, nil)
+}
+
+func (o *Orchestrator) runStageMember(ctx context.Context, sm *session.SessionManager, hooks react.Hooks, agent config.AgentConfig, prompt string, batchID int64, followUp turnPrompt, start *stageStart) {
+	var ready func()
+	if start != nil {
+		ready = sync.OnceFunc(start.arrive)
+		defer ready() // Failed setup must also release the other members.
+	}
 	defer func() { go o.dispatchJobFollowUps() }()
 	defer worker.Recover(func() {
 		if ctx.Err() == nil {
@@ -737,14 +717,12 @@ func (o *Orchestrator) runAgentTask(ctx context.Context, sm *session.SessionMana
 	input.beforeTurn = nil
 	o.turnLock.Unlock()
 
-	var newParCandidates []config.AgentConfig
-	var newSeqCandidates []config.AgentConfig
+	var handoffs []session.MentionStage
 	pauseForAskUser := false
 
 	defer func() {
-		var parToDispatch []config.AgentConfig
-		var skippedPar []string
-		var seqToDispatch *config.AgentConfig
+		var next []config.AgentConfig
+		var parallel bool
 		didPauseAskUser := false
 		var nextPrompt turnPrompt
 
@@ -766,34 +744,20 @@ func (o *Orchestrator) runAgentTask(ctx context.Context, sm *session.SessionMana
 				} else {
 					delete(o.turnInputs, agent.Name)
 				}
-				inQueue := map[string]bool{}
-				for _, q := range o.turnQueue {
-					inQueue[q.Name] = true
-				}
-				for _, cand := range newSeqCandidates {
-					if !inQueue[cand.Name] {
-						inQueue[cand.Name] = true
-						o.turnQueue = append(o.turnQueue, cand)
-					}
-				}
-				if pauseForAskUser && len(o.turnQueue) > 0 {
-					o.pausedQueue = append([]config.AgentConfig(nil), o.turnQueue...)
-					o.turnQueue = nil
-					didPauseAskUser = true
-				}
-				for _, cand := range newParCandidates {
-					if o.runningAgents[cand.Name] {
-						skippedPar = append(skippedPar, cand.Name)
+				o.pauseAfterStage = o.pauseAfterStage || pauseForAskUser
+				o.enqueueHandoffsLocked(handoffs)
+				if len(o.runningAgents) == 0 {
+					if o.pauseAfterStage && len(o.turnQueue) > 0 {
+						o.pausedQueue, o.turnQueue = o.turnQueue, nil
+						didPauseAskUser = true
 					} else {
-						o.runningAgents[cand.Name] = true
-						parToDispatch = append(parToDispatch, cand)
+						next, parallel = o.popStageLocked()
 					}
-				}
-				if len(o.runningAgents) == 0 && len(o.turnQueue) > 0 {
-					next := o.turnQueue[0]
-					o.turnQueue = o.turnQueue[1:]
-					o.runningAgents[next.Name] = true
-					seqToDispatch = &next
+					o.pauseAfterStage = false
+					// Reserve the whole stage before a fast member can finish.
+					for _, a := range next {
+						o.runningAgents[a.Name] = true
+					}
 				}
 			}
 		}
@@ -808,21 +772,19 @@ func (o *Orchestrator) runAgentTask(ctx context.Context, sm *session.SessionMana
 		if didPauseAskUser {
 			logTo(hooks, i18n.T("system", "System"), i18n.T("log_queue_paused_askuser", "Queue paused by agent (@askuser). Waiting for user input. Type @resume to continue."))
 		}
-		for _, sName := range skippedPar {
-			logTo(hooks, sName, i18n.Tf("log_agent_already_working", "Agent %s is already working on a task.", sName))
+		if len(next) == 0 {
+			return
 		}
 		allAgents := o.Agents.AllAgents()
-		for _, mAgent := range parToDispatch {
-			logTo(hooks, mAgent.Name, i18n.Tf("log_parallel_handoff", ">> Parallel hand-off to %s...", mAgent.Name))
-			sm.JoinConversation(agent.Name, mAgent, allAgents)
-			a := mAgent
-			go o.runAgentTask(ctx, sm, hooks, a, prompt, batchID, turnPrompt{})
+		for _, a := range next {
+			if parallel {
+				logTo(hooks, a.Name, i18n.Tf("log_parallel_handoff", ">> Parallel hand-off to %s...", a.Name))
+			} else {
+				logTo(hooks, a.Name, i18n.Tf("log_sequential_handoff", ">> Sequential hand-off to %s...", a.Name))
+			}
+			sm.JoinConversation(agent.Name, a, allAgents)
 		}
-		if seqToDispatch != nil {
-			logTo(hooks, seqToDispatch.Name, i18n.Tf("log_sequential_handoff", ">> Sequential hand-off to %s...", seqToDispatch.Name))
-			sm.JoinConversation(agent.Name, *seqToDispatch, allAgents)
-			go o.runAgentTask(ctx, sm, hooks, *seqToDispatch, prompt, batchID, turnPrompt{})
-		}
+		o.launchStage(ctx, sm, hooks, next, prompt, batchID)
 	}()
 
 	if current, ok := o.Agents.GetAgent(agent.Name); ok {
@@ -875,7 +837,11 @@ func (o *Orchestrator) runAgentTask(ctx context.Context, sm *session.SessionMana
 				go o.dispatchJobFollowUps()
 			}
 		}}
-	res, err := o.Runner.ForSession(sm).WithTerminalRuntime(runtime).RunWithToolInput(o.videoContext(ctx, agent.Name), agent, mode, "", incoming, o.toolInput(ctx, batchID, agent.Name, hooks))
+	runner := o.Runner.ForSession(sm).WithTerminalRuntime(runtime)
+	if ready != nil {
+		runner = runner.WithStageHistory(agent.Name, ready)
+	}
+	res, err := runner.RunWithToolInput(o.videoContext(ctx, agent.Name), agent, mode, "", incoming, o.toolInput(ctx, batchID, agent.Name, hooks))
 	if err != nil {
 		o.turnLock.Lock()
 		isStaleNow := batchID != o.currentBatchID
@@ -889,6 +855,14 @@ func (o *Orchestrator) runAgentTask(ctx context.Context, sm *session.SessionMana
 		}
 		logTurnFailure(hooks, agent.Name, err)
 		return
+	}
+	if start != nil {
+		ready()
+		select {
+		case <-start.started:
+		case <-ctx.Done():
+			return
+		}
 	}
 	if ctx.Err() != nil || !sm.IsCurrent() {
 		return
@@ -927,28 +901,7 @@ func (o *Orchestrator) runAgentTask(ctx context.Context, sm *session.SessionMana
 			})
 		}
 
-		newSeqMentions := o.Agents.GetMentions(aiResp)
-		newParMentions := o.Agents.GetParallelMentions(aiResp)
-
-		parSeen := map[string]bool{}
-		for _, mName := range newParMentions {
-			if mAgent, ok := o.Agents.GetAgent(mName); ok && mAgent.Name != agent.Name && !parSeen[mAgent.Name] {
-				parSeen[mAgent.Name] = true
-				newParCandidates = append(newParCandidates, mAgent)
-			}
-		}
-
-		seqSeen := map[string]bool{}
-		for _, mName := range newSeqMentions {
-			if mAgent, ok := o.Agents.GetAgent(mName); ok && !seqSeen[mAgent.Name] {
-				// Self-mention allowed only when parallel workers were also dispatched.
-				if mAgent.Name != agent.Name || len(newParMentions) > 0 {
-					seqSeen[mAgent.Name] = true
-					newSeqCandidates = append(newSeqCandidates, mAgent)
-				}
-			}
-		}
-
+		handoffs = o.Agents.MentionStages(aiResp, agent.Name)
 		pauseForAskUser = strings.Contains(strings.ToLower(res.FullAIResponse), "@askuser")
 	}
 }

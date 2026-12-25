@@ -51,6 +51,8 @@ The change takes effect immediately and persists across sessions.
 or clears an unsent draft, and **Ctrl+C** copies the last agent reply.
 **Esc** jumps to the latest message in the desktop and Termux chat viewport.
 
+Use `@Name` for one turn and `@@Name` for parallel work. Mentions can appear inline or across lines. For example, `@@Ada, @@Ben investigate, @Cal review, @@Dan and @@Eve vote, @Ada summarize` runs in four stages. Each group finishes before the next starts. If someone exhausts their retries, the next stage uses the available replies. Repeating a name within a parallel group runs it once. A later stage can bring the same person back, including an agent assigning itself a follow-up after delegating.
+
 When you send another message to an active agent, `/settings interrupt_mode steer`
 (the default) waits for the current tool or model response. A spinner under the
 composer shows what is pending. Press **Ctrl+S** to cancel the current work and
