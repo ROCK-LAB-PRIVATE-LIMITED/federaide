@@ -75,8 +75,11 @@ func TestCommandModeAndGlobalSettingsValidation(t *testing.T) {
 		command string
 		want    react.OperatingMode
 	}{
-		{"/mode execute", react.ModeFullAuto}, {"/safe", react.ModeSafe}, {"/mode bad", react.ModeSafe},
-		{"/mode semi", react.ModeSemiAuto}, {"/mode", react.ModeSemiAuto}, {"/mode plan", react.ModeSafe},
+		{"/safe", react.ModeSafe}, {"/mode full", react.ModeSafe}, {"/mode semi", react.ModeSafe},
+		{"/full", react.ModeSafe}, {"/yolo extra", react.ModeSafe}, {"/semi extra", react.ModeSafe}, {"/yolo", react.ModeFullAuto}, {"/mode safe", react.ModeFullAuto}, {"/mode plan", react.ModeFullAuto},
+		{"/mode intermediate", react.ModeFullAuto}, {"/mode semi-auto", react.ModeFullAuto},
+		{"/safe", react.ModeSafe}, {"/mode bad", react.ModeSafe}, {"/mode execute", react.ModeSafe}, {"/mode full-auto", react.ModeSafe},
+		{"/semi", react.ModeSemiAuto}, {"/mode", react.ModeSemiAuto}, {"/safe", react.ModeSafe},
 	} {
 		submit(step.command)
 		if got := o.Mode(); got != step.want {

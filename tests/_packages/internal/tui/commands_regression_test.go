@@ -16,9 +16,13 @@ func TestRegressionCommandSettings(t *testing.T) {
 			t.Fatal(cmd)
 		}
 	}
-	for _, s := range []string{"/quit", "/exit"} {
-		if _, quit := m.handleSlashCommand(s); !quit {
-			t.Error(s)
+	if _, quit := m.handleSlashCommand("/quit"); !quit {
+		t.Fatal("/quit")
+	}
+	for _, alias := range []string{"/exit", "/edit_agent", "/edit_agents", "/select_agent", "/clear", "/clear_all", "/clear_nomem", "/reindex_memories"} {
+		run(alias)
+		if m.toastText != uiText("unknown_command")+alias {
+			t.Errorf("accepted %s", alias)
 		}
 	}
 	run("/copy")

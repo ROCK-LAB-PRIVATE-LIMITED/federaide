@@ -59,14 +59,6 @@ func (m *Model) handleSlashCommand(cmdLine string) (tea.Cmd, bool) {
 	cmd := strings.ToLower(parts[0])
 	args := parts[1:]
 
-	// Only the advertised, unquoted IDE actions are commands. Quoted paths
-	// (including "/runsettings") and longer absolute paths remain filenames.
-	if cmd == "/ide" && len(args) > 0 {
-		action := strings.ToLower(args[0])
-		if action == "/limits" || action == "/runsettings" || (len(args) == 1 && (action == "/mkdir" || action == "/cd" || action == "/venv")) {
-			cmd, args = action, args[1:]
-		}
-	}
 	switch cmd {
 	case "/dispatch_permissions":
 		return m.openDispatchPolicy(), false
@@ -90,7 +82,7 @@ func (m *Model) handleSlashCommand(cmdLine string) (tea.Cmd, bool) {
 		return m.uninstallCommand(args)
 	case "/update":
 		return m.startUpdate(), false
-	case "/quit", "/exit":
+	case "/quit":
 		return nil, true
 
 	case "/themebg":
@@ -158,10 +150,6 @@ func (m *Model) handleSlashCommand(cmdLine string) (tea.Cmd, bool) {
 		m.overlay = overlayAgents
 		return nil, false
 
-	case "/sessions":
-		m.openLoadChat()
-		return nil, false
-
 	case "/expand":
 		return m.toggleExpanded(), false
 
@@ -198,7 +186,7 @@ func (m *Model) handleSlashCommand(cmdLine string) (tea.Cmd, bool) {
 		}
 		return m.openIDE(path), false
 
-	case "/edit", "/edit_agent", "/edit_agents":
+	case "/edit":
 		return m.handleEditAgentCmd(args)
 
 	case "/delete_agent":
@@ -258,8 +246,8 @@ func (m *Model) handleSlashCommand(cmdLine string) (tea.Cmd, bool) {
 			return tea.Batch(tea.ClearScreen, m.showToast(toastSuccess, uiText("language_updated"))), false
 		}
 		if len(args) > 0 {
-			if strings.EqualFold(args[0], "animation") {
-				return m.handleAnimationSettings(args[1:]), false
+			if root := standaloneSetting(strings.ToLower(args[0])); root != "" {
+				return m.showToast(toastWarn, uiText("use_root_command")+root), false
 			}
 			target := highlightTarget(strings.ToLower(args[0]))
 			if target == userHighlightTarget || target == agentHighlightTarget {
@@ -366,24 +354,22 @@ func (m *Model) handleSlashCommand(cmdLine string) (tea.Cmd, bool) {
 		m.refreshPromptAndSuggestions()
 		return m.showToast(toastInfo, uiText("mode_safe")), false
 
-	case "/mode":
-		if len(args) == 0 {
-			return m.showToast(toastInfo, uiText("mode")+friendlyMode(m.orch.Mode())), false
-		}
-		switch strings.ToLower(args[0]) {
-		case "safe", "plan":
-			m.orch.SetMode(react.ModeSafe)
-		case "semi", "semi-auto", "intermediate":
-			m.orch.SetMode(react.ModeSemiAuto)
-		case "full", "full-auto", "execute":
-			m.orch.SetMode(react.ModeFullAuto)
-		default:
+	case "/mode", "/semi", "/yolo":
+		if len(args) != 0 {
 			return m.showToast(toastWarn, uiText("usage_mode_safe_semi_full")), false
+		}
+		switch cmd {
+		case "/mode":
+			return m.showToast(toastInfo, uiText("mode")+friendlyMode(m.orch.Mode())), false
+		case "/semi":
+			m.orch.SetMode(react.ModeSemiAuto)
+		case "/yolo":
+			m.orch.SetMode(react.ModeFullAuto)
 		}
 		m.refreshPromptAndSuggestions()
 		return m.showToast(toastSuccess, uiText("mode")+friendlyMode(m.orch.Mode())), false
 
-	case "/select", "/select_agent":
+	case "/select":
 		if len(args) == 0 {
 			return m.showToast(toastWarn, uiText("usage_select_agent_name")), false
 		}
@@ -415,10 +401,10 @@ func (m *Model) handleSlashCommand(cmdLine string) (tea.Cmd, bool) {
 		m.pendingClearBeforeFlush = true
 		return nil, false
 
-	case "/new", "/clear", "/clear_all":
+	case "/new":
 		return m.startFreshChat(false), false
 
-	case "/new_nomem", "/clear_nomem":
+	case "/new_nomem":
 		return m.startFreshChat(true), false
 
 	case "/backstory":
@@ -493,7 +479,7 @@ func (m *Model) handleSlashCommand(cmdLine string) (tea.Cmd, bool) {
 		m.appendLog(uiText("memory"), memory.FormatPromptSections(m.orch.Paths, ag.Name, m.orch.Sessions.IsNoMemory()))
 		return nil, false
 
-	case "/inner_life", "/mood":
+	case "/mood":
 		all := m.orch.Agents.AllAgents()
 		curr := m.orch.ActiveAgent().Name
 		m.ilAgentIdx = 0
@@ -517,7 +503,7 @@ func (m *Model) handleSlashCommand(cmdLine string) (tea.Cmd, bool) {
 		m.idleTicks = 0
 		return m.showToast(toastInfo, uiText("consolidating_memory")), false
 
-	case "/reindex_memory", "/reindex_memories":
+	case "/reindex_memory":
 		forceFresh := len(args) > 0 && (strings.EqualFold(args[0], "fresh") || strings.EqualFold(args[0], "reset") || strings.EqualFold(args[0], "--fresh"))
 		return m.startReindex(forceFresh), false
 	case "/oauth":

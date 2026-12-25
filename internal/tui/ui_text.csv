@@ -300,7 +300,6 @@ Usage: /settings ","
 "commands_theme_name_search_themes","Commands:
   /theme [name]          Search themes with live preview
   /agents                Interactive agent switcher & editor
-  /sessions              Browse & restore saved chat sessions
   /onboarding [name]     Add an agent with guided provider, sign-in, and profile setup
   /ide [path]            Open a file or browse a directory (Ctrl+B opens the workspace)
   /team                  Switch, add or remove teams
@@ -319,21 +318,20 @@ Usage: /settings ","
   /mcp setup            Add servers from pasted setup examples or notes
   /mcp <setup|list|add|del|reload|enable|disable|safe_allow|safe_remove>
   /tools                 Manage active agent tools (Ctrl+O)
-  /mode <safe|semi|full> Set permission mode (or press Ctrl+T)
+  /safe | /semi | /yolo Set permission mode (or press Ctrl+T)
   /memory | /skills      Inspect active agent's core memory & skills
-  /inner_life | /mood    Inspect & tune 4-timescale emotions, drives, desires & sentiments
+  /mood                  Inspect & tune 4-timescale emotions, drives, desires & sentiments
   /consolidate           Consolidate and prune core memorylets
   /reindex_memory        Re-index episodic memory DB (resumes automatically; pass fresh to reset)
   /compress              Compress active agent conversation history
   /redraw                Repaint the terminal and keep the current chat
   /new                   Start a fresh chat (Ctrl+K)
   /new_nomem             Start a no-memory chat (Ctrl+Shift+K)
-  /load [path]           Open the saved-chat picker (Ctrl+L) or load a path
+  /load [path]           Open the saved-chat picker (Ctrl+L, F2) or load a path
   /expand                Toggle expanded tool & thinking outputs (Ctrl+E)
 	  /copy                  Copy last AI response to clipboard (Ctrl+C)
   /mouse                 Toggle mouse wheel scrolling vs terminal select
   /backstory             Translate all agent backstories to 3rd person
-  /load <file.json>      Restore a saved session
   /team <subcmd>         Manage teams, Git remotes & encrypted mesh relay
   /send_team <t> <msg>   Send encrypted dispatch to a peer team
   /rollback [N]          Roll back active team Git history by N commits
@@ -344,7 +342,6 @@ Usage: /settings ","
 	  Esc                    Jump to the latest message in the chat viewport","কমান্ডসমূহ:
   /theme [name]          লাইভ পূর্বরূপসহ থিম খুঁজুন
   /agents                ইন্টারেক্টিভ এজেন্ট পরিবর্তক ও সম্পাদক
-  /sessions              সংরক্ষিত চ্যাট সেশন দেখুন ও পুনরুদ্ধার করুন
   /onboarding [name]     ধাপে ধাপে প্রদানকারী, সাইন-ইন ও প্রোফাইল সেটআপসহ এজেন্ট যোগ করুন
   /ide [path]            ফাইল খুলুন বা ডিরেক্টরি ব্রাউজ করুন (Ctrl+B কর্মক্ষেত্র খোলে)
   /team                  দল বদলান, যোগ করুন বা সরান
@@ -356,27 +353,26 @@ Usage: /settings ","
   /delete_agent <name>   একটি এজেন্ট মুছুন
   /select <name>         সক্রিয় এজেন্ট বদলান (অথবা Ctrl+G চাপুন)
   /settings [list|k v]   গ্লোবাল সেটিংস মডাল খুলুন বা সরাসরি <key> <value> দেখুন/সেট করুন
-  /settings animation [key value]  টেক্সট অ্যানিমেশনের সময় দেখুন বা সেট করুন
+  /animations [key value]  টেক্সট অ্যানিমেশনের সময় দেখুন বা সেট করুন
   /width [20-100]        চ্যাট ব্লকের প্রস্থ শতাংশ সেট করুন (ডিফল্ট 80%)
   /align [mode]          বিন্যাস বদলান বা সেট করুন (user_right|agents_right|both_left|both_right)
   /mcp                  MCP সার্ভার JSON সম্পাদনা করে টুল রিফ্রেশ করুন
   /mcp <setup|list|add|del|reload|enable|disable|safe_allow|safe_remove>
   /tools                 সক্রিয় এজেন্টের টুল পরিচালনা করুন (Ctrl+O)
-  /mode <safe|semi|full> অনুমতির মোড সেট করুন (অথবা Ctrl+T চাপুন)
+  /safe | /semi | /yolo অনুমতির মোড সেট করুন (অথবা Ctrl+T চাপুন)
   /memory | /skills      সক্রিয় এজেন্টের মূল স্মৃতি ও দক্ষতা দেখুন
-  /inner_life | /mood    ৪-সময়সীমার আবেগ, তাড়না, আকাঙ্ক্ষা ও অনুভূতি দেখুন ও সমন্বয় করুন
+  /mood                  ৪-সময়সীমার আবেগ, তাড়না, আকাঙ্ক্ষা ও অনুভূতি দেখুন ও সমন্বয় করুন
   /consolidate           মূল স্মৃতিকণা সংহত ও ছাঁটাই করুন
   /reindex_memory        পর্বভিত্তিক স্মৃতি DB পুনরায় ইনডেক্স করুন (স্বয়ংক্রিয়ভাবে আবার শুরু হয়; রিসেটের জন্য fresh দিন)
   /compress              সক্রিয় এজেন্টের কথোপকথনের ইতিহাস সংকুচিত করুন
   /redraw                টার্মিনাল পুনরায় এঁকে বর্তমান চ্যাট রাখুন
   /new                   নতুন চ্যাট শুরু করুন (Ctrl+K)
   /new_nomem             স্মৃতিহীন চ্যাট শুরু করুন (Ctrl+Shift+K)
-  /load [path]           সংরক্ষিত চ্যাট নির্বাচক খুলুন (Ctrl+L) বা পাথ লোড করুন
+  /load [path]           সংরক্ষিত চ্যাট নির্বাচক খুলুন (Ctrl+L, F2) বা পাথ লোড করুন
   /expand                প্রসারিত টুল ও চিন্তার আউটপুট বদলান (Ctrl+E)
 	  /copy                  শেষ AI উত্তর ক্লিপবোর্ডে কপি করুন (Ctrl+C)
   /mouse                 মাউস হুইল স্ক্রল বনাম টার্মিনাল নির্বাচন বদলান
   /backstory             সব এজেন্টের পটভূমি তৃতীয় পুরুষে অনুবাদ করুন
-  /load <file.json>      সংরক্ষিত সেশন পুনরুদ্ধার করুন
   /team <subcmd>         দল, Git রিমোট ও এনক্রিপ্টেড মেশ রিলে পরিচালনা করুন
   /send_team <t> <msg>   সহকর্মী দলে এনক্রিপ্টেড বার্তা পাঠান
   /rollback [N]          সক্রিয় দলের Git ইতিহাস N কমিট পেছনে নিন
@@ -387,7 +383,6 @@ Usage: /settings ","
 	  Esc                    চ্যাট ভিউপোর্টের সর্বশেষ বার্তায় যান","कमांड:
   /theme [name]          लाइव पूर्वावलोकन के साथ थीम खोजें
   /agents                इंटरैक्टिव एजेंट स्विचर और संपादक
-  /sessions              सहेजे गए चैट सत्र ब्राउज़ करें और बहाल करें
   /onboarding [name]     प्रदाता, साइन-इन और प्रोफ़ाइल सेटअप के साथ एजेंट जोड़ें
   /ide [path]            फ़ाइल खोलें या निर्देशिका ब्राउज़ करें (Ctrl+B कार्यक्षेत्र खोलता है)
   /team                  टीम बदलें, जोड़ें या हटाएँ
@@ -399,27 +394,26 @@ Usage: /settings ","
   /delete_agent <name>   एक एजेंट हटाएँ
   /select <name>         सक्रिय एजेंट बदलें (या Ctrl+G दबाएँ)
   /settings [list|k v]   वैश्विक सेटिंग्स मोडल खोलें या सीधे <key> <value> देखें/सेट करें
-  /settings animation [key value]  टेक्स्ट ऐनिमेशन समय देखें या सेट करें
+  /animations [key value]  टेक्स्ट ऐनिमेशन समय देखें या सेट करें
   /width [20-100]        चैट ब्लॉक की चौड़ाई का प्रतिशत सेट करें (डिफ़ॉल्ट 80%)
   /align [mode]          संरेखण बदलें या सेट करें (user_right|agents_right|both_left|both_right)
   /mcp                  MCP सर्वर JSON संपादित करें और टूल रीफ़्रेश करें
   /mcp <setup|list|add|del|reload|enable|disable|safe_allow|safe_remove>
   /tools                 सक्रिय एजेंट के टूल प्रबंधित करें (Ctrl+O)
-  /mode <safe|semi|full> अनुमति मोड सेट करें (या Ctrl+T दबाएँ)
+  /safe | /semi | /yolo अनुमति मोड सेट करें (या Ctrl+T दबाएँ)
   /memory | /skills      सक्रिय एजेंट की मुख्य स्मृति और कौशल देखें
-  /inner_life | /mood    4-समयसीमा भावनाएँ, प्रेरणाएँ, इच्छाएँ और अनुभूतियाँ देखें और समायोजित करें
+  /mood                  4-समयसीमा भावनाएँ, प्रेरणाएँ, इच्छाएँ और अनुभूतियाँ देखें और समायोजित करें
   /consolidate           मुख्य स्मृति-अंश समेकित और छँटाई करें
   /reindex_memory        प्रासंगिक स्मृति DB पुनः इंडेक्स करें (स्वतः फिर से शुरू होता है; रीसेट के लिए fresh दें)
   /compress              सक्रिय एजेंट का वार्तालाप इतिहास संपीड़ित करें
   /redraw                टर्मिनल फिर से बनाएँ और वर्तमान चैट रखें
   /new                   नई चैट शुरू करें (Ctrl+K)
   /new_nomem             स्मृतिरहित चैट शुरू करें (Ctrl+Shift+K)
-  /load [path]           सहेजा गया चैट चयनकर्ता खोलें (Ctrl+L) या पथ लोड करें
+  /load [path]           सहेजा गया चैट चयनकर्ता खोलें (Ctrl+L, F2) या पथ लोड करें
   /expand                विस्तृत टूल और विचार आउटपुट टॉगल करें (Ctrl+E)
 	  /copy                  अंतिम AI उत्तर क्लिपबोर्ड पर कॉपी करें (Ctrl+C)
   /mouse                 माउस व्हील स्क्रॉल बनाम टर्मिनल चयन टॉगल करें
   /backstory             सभी एजेंटों की पृष्ठभूमि तृतीय पुरुष में अनुवाद करें
-  /load <file.json>      सहेजा गया सत्र बहाल करें
   /team <subcmd>         टीम, Git रिमोट और एन्क्रिप्टेड मेश रिले प्रबंधित करें
   /send_team <t> <msg>   सहकर्मी टीम को एन्क्रिप्टेड प्रेषण भेजें
   /rollback [N]          सक्रिय टीम का Git इतिहास N कमिट पीछे ले जाएँ
@@ -648,7 +642,6 @@ Usage: /settings ","
 "input_border","Input Border","ইনপুট বর্ডার","इनपुट बॉर्डर"
 "input_highlight","Input Highlight","ইনপুট হাইলাইট","इनपुट हाइलाइट"
 "input_box_border_cur_s","Input box border (cur: %s)","ইনপুট বাক্সের বর্ডার (বর্তমান: %s)","इनपुट बॉक्स बॉर्डर (वर्तमान: %s)"
-"inspect_tune_4_timescale_emotions","Inspect & tune 4-timescale emotions, drives & sentiments","৪-সময়সীমার আবেগ, তাড়না ও অনুভূতি দেখুন ও সমন্বয় করুন","4-समयसीमा की भावनाएँ, प्रेरणाएँ और अनुभूतियाँ देखें और समायोजित करें"
 "inspect_active_agent_core_memory","Inspect active agent core memory & skills","সক্রিয় এজেন্টের মূল স্মৃতি ও দক্ষতা দেখুন","सक्रिय एजेंट की मुख्य स्मृति और कौशल देखें"
 "install_the_latest_release_for","Install the latest release for the next run","পরের বারের জন্য সর্বশেষ সংস্করণ ইনস্টল করুন","अगली बार के लिए नवीनतम रिलीज़ इंस्टॉल करें"
 "interactive_agent_switcher_editor","Interactive agent switcher & editor","এজেন্ট বদলান ও সম্পাদনা করুন","एजेंट बदलें और संपादित करें"
@@ -673,7 +666,6 @@ Usage: /settings ","
 "list_tools_in_this_set","List tools in this set","এই সেটের টুলগুলোর তালিকা","इस सेट के टूल की सूची"
 "load_error","Load error: ","লোড ত্রুটি: ","लोड त्रुटि: "
 "load_failed","Load failed: ","লোড ব্যর্থ: ","लोड विफल: "
-"load_saved_session_json","Load saved session JSON","সংরক্ষিত সেশন JSON খুলুন","सहेजा गया सत्र JSON लोड करें"
 "loaded","Loaded: ","লোড হয়েছে: ","लोड हुआ: "
 "local_offline_cybertron","Local Offline (Cybertron)","স্থানীয় অফলাইন (Cybertron)","स्थानीय ऑफ़लाइन (Cybertron)"
 "local_edits_kept_close_the","Local edits kept. Close the diff to edit the buffer.","স্থানীয় সম্পাদনা রাখা হয়েছে। বাফার সম্পাদনা করতে ডিফ বন্ধ করুন।","स्थानीय संपादन रखे गए हैं। बफ़र संपादित करने के लिए डिफ़ बंद करें।"
@@ -733,7 +725,6 @@ Usage: /settings ","
 "okay","OKAY!","ঠিক আছে!","ठीक है!"
 "onboarding","Onboarding","প্রাথমিক সেটআপ","प्रारंभिक सेटअप"
 "online_embedding_url_cur_s","Online embedding URL (cur: %s)","অনলাইন এম্বেডিং URL (বর্তমান: %s)","ऑनलाइन एम्बेडिंग URL (वर्तमान: %s)"
-"only_enabled_tools_allowed_all","Only enabled_tools allowed, all require confirmation","শুধু enabled_tools অনুমোদিত, সবগুলোতে নিশ্চিতকরণ প্রয়োজন","केवल enabled_tools अनुमत हैं, सभी के लिए पुष्टि आवश्यक है"
 "open_inner_life_affect_inspector","Open Inner Life & Affect Inspector","অন্তর্জগৎ ও আবেগ পরিদর্শক খুলুন","आंतरिक अवस्था और भाव निरीक्षक खोलें"
 "open_settings_modal_or_set","Open settings modal or set directly (/settings <key> <val>)","সেটিংস খুলুন বা সরাসরি মান দিন (/settings <key> <val>)","सेटिंग्स खोलें या सीधे मान दें (/settings <key> <val>)"
 "open_the_rgb_picker","Open the RGB picker","RGB নির্বাচক খুলুন","RGB चयनकर्ता खोलें"
@@ -831,7 +822,6 @@ Usage: /settings ","
 "scraper_timeout_seconds","Scraper Timeout (Seconds)","স্ক্রেপার সময়সীমা (সেকেন্ড)","स्क्रैपर टाइमआउट (सेकंड)"
 "scraper_max_tokens_cur_d","Scraper max tokens (cur: %d)","স্ক্রেপার সর্বোচ্চ টোকেন (বর্তমান: %d)","स्क्रैपर अधिकतम टोकन (वर्तमान: %d)"
 "scraper_timeout_sec_cur_1f","Scraper timeout sec (cur: %.1f)","স্ক্রেপার সময়সীমা সেকেন্ড (বর্তমান: %.1f)","स्क्रैपर टाइमआउट सेकंड (वर्तमान: %.1f)"
-"scrolling_text_timings","Scrolling text timings","স্ক্রলিং লেখার সময়","स्क्रॉलिंग पाठ समय"
 "searxng_instance","SearXNG Instance","SearXNG ইনস্ট্যান্স","SearXNG इंस्टेंस"
 "searxng_url","SearXNG URL","SearXNG URL","SearXNG URL"
 "searxng_url_cur_s","SearXNG URL (cur: %s)","SearXNG URL (বর্তমান: %s)","SearXNG URL (वर्तमान: %s)"
@@ -855,7 +845,7 @@ Usage: /settings ","
 "set_api_key_in_keystore","Set API key in keystore","কিস্টোরে API কী সেট করুন","कीस्टोर में API कुंजी सेट करें"
 "set_backup_api_key_in","Set backup API key in keystore","কিস্টোরে ব্যাকআপ API কী সেট করুন","कीस्टोर में बैकअप API कुंजी सेट करें"
 "set_chat_block_width_percentage","Set chat block width percentage (20-100)","চ্যাট ব্লকের প্রস্থের শতাংশ সেট করুন (20-100)","चैट ब्लॉक की चौड़ाई का प्रतिशत सेट करें (20-100)"
-"set_permission_mode","Set permission mode","অনুমতির মোড সেট করুন","अनुमति मोड सेट करें"
+"show_permission_mode","Show current permission mode","বর্তমান অনুমতির মোড দেখুন","वर्तमान अनुमति मोड देखें"
 "settings","Settings","সেটিংস","सेटिंग्स"
 "settings_saved","Settings saved (","সেটিংস সংরক্ষিত (","सेटिंग्स सहेजी गईं ("
 "setup","Setup","সেটআপ","सेटअप"
@@ -947,7 +937,7 @@ Usage: /settings ","
 "usage_mcp_list_add_del","Usage: /mcp <setup|list|add|del|reload|enable|disable|safe_allow|safe_remove>","ব্যবহার: /mcp <setup|list|add|del|reload|enable|disable|safe_allow|safe_remove>","प्रयोग: /mcp <setup|list|add|del|reload|enable|disable|safe_allow|safe_remove>"
 "usage_mcp_add_server_name","Usage: /mcp add <server_name> <command_or_url> [args...]","ব্যবহার: /mcp add <server_name> <command_or_url> [args...]","प्रयोग: /mcp add <server_name> <command_or_url> [args...]"
 "usage_mcp_del_server_name","Usage: /mcp del <server_name>","ব্যবহার: /mcp del <server_name>","प्रयोग: /mcp del <server_name>"
-"usage_mode_safe_semi_full","Usage: /mode <safe|semi|full>","ব্যবহার: /mode <safe|semi|full>","प्रयोग: /mode <safe|semi|full>"
+"usage_mode_safe_semi_full","Usage: /safe | /semi | /yolo","ব্যবহার: /safe | /semi | /yolo","प्रयोग: /safe | /semi | /yolo"
 "usage_runsettings_language","Usage: /runsettings [language]","ব্যবহার: /runsettings [language]","प्रयोग: /runsettings [language]"
 "usage_select_agent_name","Usage: /select <agent_name>","ব্যবহার: /select <agent_name>","प्रयोग: /select <agent_name>"
 "usage_send_team_target_team","Usage: /send_team <target_team> <instruction> [&file...]","ব্যবহার: /send_team <target_team> <instruction> [&file...]","प्रयोग: /send_team <target_team> <instruction> [&file...]"
@@ -2135,3 +2125,4 @@ Remaining output:
 "psk_invalid","Use one line up to 4096 bytes. Press Ctrl+U to retry.","এক লাইনে 4096 বাইট পর্যন্ত লিখুন। আবার চেষ্টা করতে Ctrl+U চাপুন।","एक पंक्ति में 4096 बाइट तक लिखें। फिर कोशिश के लिए Ctrl+U दबाएँ।"
 "peer_permission_keys","↑/↓ Select · Enter Permissions · Esc Back","↑/↓ বাছুন · Enter অনুমতি · Esc ফিরুন","↑/↓ चुनें · Enter अनुमतियाँ · Esc वापस"
 "peer_cached","Relay sync failed. Showing cached peers only.","রিলে সিঙ্ক হয়নি। শুধু সংরক্ষিত দল দেখানো হচ্ছে।","रिले सिंक विफल। केवल सहेजी गई टीमें दिख रही हैं।"
+"use_root_command","Use the standalone command ","স্বতন্ত্র কমান্ড ব্যবহার করুন ","अलग कमांड इस्तेमाल करें "

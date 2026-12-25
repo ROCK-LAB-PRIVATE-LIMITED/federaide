@@ -269,7 +269,7 @@ func TestGuidedOnboardingDoesNotReuseKeysAcrossCustomEndpoints(t *testing.T) {
 	m.Update(tea.WindowSizeMsg{Width: 84, Height: 30})
 	press := func(key tea.KeyType) { m.Update(tea.KeyMsg{Type: key}) }
 	typeText := func(value string) { m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(value)}) }
-	typeText("/edit_agent " + agent.Name)
+	typeText("/edit " + agent.Name)
 	press(tea.KeyEnter)
 	checkOnboarding(t, &m, "SETUP 1/6", "Custom / Local")
 	press(tea.KeyCtrlN)

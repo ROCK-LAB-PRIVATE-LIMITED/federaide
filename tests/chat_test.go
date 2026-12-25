@@ -236,10 +236,10 @@ func TestSettingsRegistryUpdatesAffectSchemaAndAgentAliases(t *testing.T) {
 		t.Fatalf("editing an affect limit changed global_settings.json: %v", err)
 	}
 
-	submit("/edit_agent vision yes")
-	submit("/edit_agent streaming yes")
-	submit("/edit_agent chars_per_token 4.5")
-	submit("/edit_agent enabled_tools add read")
+	submit("/edit vision yes")
+	submit("/edit streaming yes")
+	submit("/edit chars_per_token 4.5")
+	submit("/edit enabled_tools add read")
 	agent, ok := orch.Agents.GetAgent("Rita")
 	if !ok || !agent.IsCapableVision || !agent.StreamingEnabled() || agent.TokenEquivalentCharNumber != 4.5 {
 		t.Fatalf("agent updates through CLI aliases did not persist: %+v", agent)
@@ -261,7 +261,7 @@ func TestInnerLifeKeysCannotModifyAffectState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/inner_life")})
+	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/mood")})
 	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	for _, key := range "+=-_[]sx" {
 		m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{key}})

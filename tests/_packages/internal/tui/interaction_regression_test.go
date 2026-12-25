@@ -57,7 +57,7 @@ func TestRegressionSlashState(t *testing.T) {
 	for _, c := range []struct {
 		cmd  string
 		mode any
-	}{{"/mode execute", react.ModeFullAuto}, {"/mode bad", react.ModeFullAuto}, {"/mode plan", react.ModeSafe}, {"/arm", react.ModeSemiAuto}, {"/mode intermediate", react.ModeSemiAuto}, {"/safe", react.ModeSafe}} {
+	}{{"/yolo", react.ModeFullAuto}, {"/mode bad", react.ModeFullAuto}, {"/safe", react.ModeSafe}, {"/arm", react.ModeSemiAuto}, {"/semi", react.ModeSemiAuto}, {"/safe", react.ModeSafe}} {
 		m.handleSlashCommand(c.cmd)
 		if m.orch.Mode() != c.mode {
 			t.Fatal(c.cmd, m.orch.Mode())
@@ -95,7 +95,7 @@ func TestRegressionSlashState(t *testing.T) {
 	}
 }
 func TestRegressionPanelNavigation(t *testing.T) {
-	for _, cmd := range []string{"/agents", "/settings", "/schedule", "/contractors", "/dispatch_permissions", "/background", "/tools", "/secrets", "/mcp", "/sessions", "/mood", "/theme"} {
+	for _, cmd := range []string{"/agents", "/settings", "/schedule", "/contractors", "/dispatch_permissions", "/background", "/tools", "/secrets", "/mcp", "/load", "/mood", "/theme"} {
 		t.Run(cmd, func(t *testing.T) {
 			m := regModel(t)
 			load, _ := m.handleSlashCommand(cmd)

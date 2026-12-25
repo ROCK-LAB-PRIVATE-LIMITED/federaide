@@ -187,7 +187,7 @@ func TestMicrophoneKeyRelease(t *testing.T) {
 func TestOriginalFunctionKeysDecodeToSharedBindings(t *testing.T) {
 	previousPhoneMode := iphoneMode.Swap(false)
 	t.Cleanup(func() { iphoneMode.Store(previousPhoneMode) })
-	actions := []string{"/team", "/sessions", "/settings", "/edit", "/agents", shortcuts.CycleView,
+	actions := []string{"/team", "/load", "/settings", "/edit", "/agents", shortcuts.CycleView,
 		shortcuts.CreateFolder, shortcuts.ChangeFolder, "/runsettings", shortcuts.PythonVenv, "", shortcuts.HoldMic}
 	bindings := shortcuts.FunctionKeys()
 	if len(bindings) != len(actions)-1 {

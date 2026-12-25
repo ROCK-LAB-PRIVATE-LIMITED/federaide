@@ -447,7 +447,7 @@ func TestSlashCompletionsKeepCommandVisibleWhileDescriptionScrolls(t *testing.T)
 				}
 				if !iphone {
 					m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
-					submit("/settings animation")
+					submit("/animations")
 					if frame := ansi.Strip(m.View()); !strings.Contains(frame, "Animation Parameters") ||
 						!strings.Contains(frame, "Delay before scrolling (ms)") {
 						t.Fatalf("animation settings did not open the timing form:\n%s", frame)
@@ -456,15 +456,15 @@ func TestSlashCompletionsKeepCommandVisibleWhileDescriptionScrolls(t *testing.T)
 					m.Update(tea.WindowSizeMsg{Width: 26, Height: 20})
 				}
 				want := config.LoadGlobalSettings().Animation
-				submit("/settings animation start_delay_ms 900")
-				submit("/settings animation step_ms 100")
-				submit("/settings animation iphone_step_ms 100")
-				submit("/settings animation repeat_delay_ms 0")
-				submit("/settings animation step_ms 0") // Zero is valid for a pause only.
+				submit("/animations start_delay_ms 900")
+				submit("/animations step_ms 100")
+				submit("/animations iphone_step_ms 100")
+				submit("/animations repeat_delay_ms 0")
+				submit("/animations step_ms 0") // Zero is valid for a pause only.
 				if got := config.LoadGlobalSettings().Animation.ComposerPauseMS; got != 5000 {
 					t.Fatalf("composer pause defaults to %d ms, want 5000", got)
 				}
-				submit("/settings animation composer_pause_ms 3500")
+				submit("/animations composer_pause_ms 3500")
 				want.StartDelayMS, want.StepMS, want.IPhoneStepMS = 900, 100, 100
 				want.RepeatDelayMS, want.ComposerPauseMS = 0, 3500
 				if got := config.LoadGlobalSettings().Animation; got != want {

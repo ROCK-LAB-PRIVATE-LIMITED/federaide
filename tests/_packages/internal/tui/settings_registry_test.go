@@ -25,11 +25,11 @@ func TestBooleanSlashChoicesUseLocalizedDescriptions(t *testing.T) {
 	}{
 		{"/settings input_highlight", "highlight"},
 		{"/settings use_os_keychain", "keychain"},
-		{"/edit_agent is_capable_vision", "vision"},
-		{"/edit_agent Rita enable_streaming", "streaming"},
-		{"/edit_agent enable_emotions", "emotions"},
-		{"/edit_agent disable_all_tools", "disable_tools"},
-		{"/edit_agent use_backup", "backup"},
+		{"/edit is_capable_vision", "vision"},
+		{"/edit Rita enable_streaming", "streaming"},
+		{"/edit enable_emotions", "emotions"},
+		{"/edit disable_all_tools", "disable_tools"},
+		{"/edit use_backup", "backup"},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
 			for index, language := range uiLanguages {

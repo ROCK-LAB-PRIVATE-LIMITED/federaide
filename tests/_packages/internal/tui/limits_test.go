@@ -40,7 +40,7 @@ func TestIDELimits(t *testing.T) {
 	if ideFileLimit() != 512<<10 || editorLimit(config.EditorLines) != 8192 {
 		t.Fatal("iSH defaults")
 	}
-	m.handleSlashCommand("/ide /limits file unlimited")
+	m.handleSlashCommand("/limits file unlimited")
 	if ideFileLimit() != math.MaxInt || read() != nil {
 		t.Fatal("unlimited")
 	}

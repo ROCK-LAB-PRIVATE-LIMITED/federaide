@@ -4016,6 +4016,7 @@ func isCredentialSetting(prompt string) bool {
 	switch strings.ToLower(fields[0]) {
 	case "/settings":
 		return strings.EqualFold(fields[1], "embedding_api_key")
+	// Also exclude rejected legacy credential commands from prompt history.
 	case "/edit", "/edit_agent", "/edit_agents":
 		for _, field := range fields[1:] {
 			if strings.EqualFold(field, "api_key") || strings.EqualFold(field, "backup_api_key") {

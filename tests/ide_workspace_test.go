@@ -436,7 +436,7 @@ func TestIDEFunctionKeyWorkflows(t *testing.T) {
 	press(tea.KeyF1)
 	capture.waitFor(t, "N Add")
 	sendIDEWorkspaceText(p, "n")
-	capture.waitFor(t, "first agent")
+	capture.waitFor(t, "Choose a name for your team")
 	press(tea.KeyEsc)
 	press(tea.KeyEsc)
 	press(tea.KeyF7)
@@ -471,6 +471,10 @@ func TestIDEFunctionKeyWorkflows(t *testing.T) {
 	sendIDEWorkspaceText(p, "n")
 	sendIDEWorkspaceText(p, "Research")
 	press(tea.KeyEnter)
+	capture.waitFor(t, "Team folder")
+	press(tea.KeyEnter)
+	capture.waitFor(t, "Review team")
+	press(tea.KeyEnter)
 	capture.waitFor(t, "Provider")
 }
 
@@ -499,7 +503,7 @@ func TestIPhoneShortcutDialogsUsePrimaryScreen(t *testing.T) {
 		}
 		last = next
 	}
-	sendChatCommand(p, "/ide /runsettings")
+	sendChatCommand(p, "/runsettings")
 	transition("1/3")
 	press(tea.KeyEnter)
 	transition("2/3")
@@ -510,12 +514,12 @@ func TestIPhoneShortcutDialogsUsePrimaryScreen(t *testing.T) {
 	sendChatCommand(p, "/team")
 	transition("N Add")
 	sendIDEWorkspaceText(p, "n")
-	transition("first agent")
+	transition("Choose a name for your team")
 	press(tea.KeyEsc)
 	transition("N Add")
 	press(tea.KeyEsc)
 	transition("Chat survives dialogs")
-	sendChatCommand(p, "/ide /venv")
+	sendChatCommand(p, "/venv")
 	transition("Use an existing")
 	press(tea.KeyEnter)
 	transition(".venv")
@@ -530,7 +534,7 @@ func TestIPhoneShortcutDialogsUsePrimaryScreen(t *testing.T) {
 	if info, err := os.Stat(filepath.Join(root, "notes")); err != nil || !info.IsDir() {
 		t.Fatal("missing created folder", err)
 	}
-	sendChatCommand(p, "/ide /cd")
+	sendChatCommand(p, "/cd")
 	transition("notes/")
 	press(tea.KeyDown)
 	press(tea.KeyEnter)

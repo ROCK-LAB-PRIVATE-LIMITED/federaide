@@ -67,7 +67,7 @@ func TestRegressionCompletionContext(t *testing.T) {
 		}
 	}
 	ctx := CompletionContext{Agents: m.orch.Agents.AllAgents(), ActiveAgent: m.orch.ActiveAgent(), WorkspaceDir: dir, Global: config.LoadGlobalSettings(), GetTeams: func() []string { return []string{"research"} }, GetPeerTeams: func() []string { return []string{"lab"} }, GetMCPServs: func() []string { return []string{"notes"} }, MCPTools: []string{"notes_read"}, Themes: []string{"ocean"}}
-	for input, want := range map[string]string{"open &long\\ folder/": "report.pdf", "open &long\\ folder/im": "image.png", "ask @ri": "Rita", "ask @@ri": "Rita", "/edit ": "model", "/settings ": "embedding_provider", "/theme ": "ocean", "/team switch ": "research", "/mcp del ": "notes", "/edit enabled_tools add ": "read", "/mode ": "safe", "/voice ": "model", "/edit voice ": "provider", "/select ": "Rita"} {
+	for input, want := range map[string]string{"open &long\\ folder/": "report.pdf", "open &long\\ folder/im": "image.png", "ask @ri": "Rita", "ask @@ri": "Rita", "/edit ": "model", "/settings ": "embedding_provider", "/theme ": "ocean", "/team switch ": "research", "/mcp del ": "notes", "/edit enabled_tools add ": "read", "/sem": "/semi", "/yol": "/yolo", "/voice ": "model", "/edit voice ": "provider", "/select ": "Rita"} {
 		start, items := ComputeCompletions(input, ctx)
 		found := false
 		for _, item := range items {

@@ -90,11 +90,26 @@ func animationSettingNodes(gs config.GlobalSettings) []cmdNode {
 	return append(animationNodes, cmdNode{Name: flourishCurveKey, Desc: uiText("animation_flourish_curve"), NeedsArg: true, Children: curves})
 }
 
+func standaloneSetting(key string) string {
+	switch key {
+	case "animation":
+		return "/animations"
+	case "chat_width_percent":
+		return "/width"
+	case "chat_alignment":
+		return "/align"
+	}
+	return ""
+}
+
 func globalSettingNodes(gs config.GlobalSettings) []cmdNode {
 	schema := affect.LoadAffectSchema(false)
 	nodes := make([]cmdNode, 0, 2+len(globalSettingSpecs))
 
 	for _, spec := range globalSettingSpecs {
+		if standaloneSetting(spec.key) != "" {
+			continue
+		}
 		var node cmdNode
 		if spec.limit != nil {
 			value := spec.limit.get(&schema.Limits)
@@ -111,7 +126,6 @@ func globalSettingNodes(gs config.GlobalSettings) []cmdNode {
 		if spec.key == "language" {
 			nodes = append(nodes,
 				cmdNode{Name: "list", Desc: uiText("show_all_global_settings_and"), AutoGo: true},
-				cmdNode{Name: "animation", Desc: uiText("scrolling_text_timings"), AutoGo: true, Children: animationSettingNodes(gs)},
 			)
 		}
 	}
@@ -218,14 +232,12 @@ func buildSlashCommandTree(ctx CompletionContext) []cmdNode {
 			}},
 		}},
 		{Name: "/agents", Desc: uiText("interactive_agent_switcher_editor"), AutoGo: true},
-		{Name: "/sessions", Desc: uiText("browse_and_load_saved_sessions"), AutoGo: true},
 		{Name: "/animations", Desc: uiText("animation_parameters"), AutoGo: true, Children: animationSettingNodes(config.LoadGlobalSettings())},
 		{Name: "/schedule", Desc: uiText("schedule_title"), AutoGo: true},
 		{Name: "/background", Desc: uiText("background_manager_title"), AutoGo: true},
 		{Name: "/dispatch_permissions", Desc: uiText("dispatch_policy_title"), AutoGo: true},
 		{Name: "/onboarding", Desc: uiText("add_an_agent_with_guided"), AutoGo: true},
-		{Name: "/ide", Desc: uiText("browse_files_or_open_the"), NeedsArg: true, Children: append(ideActions,
-			cmdNode{Name: "<path>", Desc: uiText("file_or_directory_to_open"), HintOnly: true, NeedsArg: true})},
+		{Name: "/ide", Desc: uiText("browse_files_or_open_the"), NeedsArg: true, Children: []cmdNode{{Name: "<path>", Desc: uiText("file_or_directory_to_open"), HintOnly: true, NeedsArg: true}}},
 		{Name: "/edit", Desc: uiText("configure_an_existing_agent_or"), NeedsArg: true, Dynamic: func(c CompletionContext, _ []string, _ string) []cmdNode {
 			var out []cmdNode
 			for _, a := range c.Agents {
@@ -299,18 +311,16 @@ func buildSlashCommandTree(ctx CompletionContext) []cmdNode {
 			{Name: "safe_remove", Desc: uiText("remove_tool_from_safe_mode"), NeedsArg: true, Dynamic: func(c CompletionContext, _ []string, _ string) []cmdNode { return mcpToolNodes() }},
 		}},
 		{Name: "/tools", Desc: uiText("manage_active_agent_tools_ctrl"), AutoGo: true},
-		{Name: "/mode", Desc: uiText("set_permission_mode"), NeedsArg: true, Children: []cmdNode{
-			{Name: "safe", Desc: uiText("only_enabled_tools_allowed_all"), AutoGo: true},
-			{Name: "semi", Desc: uiText("all_tools_allowed_high_priv"), AutoGo: true},
-			{Name: "full", Desc: uiText("all_tools_allowed_without_confirmation"), AutoGo: true},
-		}},
+		{Name: "/mode", Desc: uiText("show_permission_mode"), AutoGo: true},
+		// Completing a partial command must not raise permissions.
+		{Name: "/semi", Desc: uiText("all_tools_allowed_high_priv")},
+		{Name: "/yolo", Desc: uiText("all_tools_allowed_without_confirmation")},
 		{Name: "/arm", Desc: uiText("cycle_permission_mode"), AutoGo: true},
 		{Name: "/safe", Desc: uiText("switch_to_safe_mode"), AutoGo: true},
 		{Name: "/memory", Desc: uiText("inspect_active_agent_core_memory"), AutoGo: true},
 		{Name: "/skills", Desc: uiText("list_active_and_passive_skills"), AutoGo: true},
 		{Name: "/secrets", Desc: uiText("secrets_manage"), AutoGo: true},
 		{Name: "/consolidate", Desc: uiText("consolidate_prune_core_memorylets"), AutoGo: true},
-		{Name: "/inner_life", Desc: uiText("inspect_tune_4_timescale_emotions"), AutoGo: true},
 		{Name: "/mood", Desc: uiText("open_inner_life_affect_inspector"), AutoGo: true},
 		{Name: "/redraw", Desc: uiText("repaint_the_terminal_and_keep"), AutoGo: true},
 		{Name: "/reindex_memory", Desc: uiText("re_index_episodic_memory_resumes"), AutoGo: true, Children: []cmdNode{
@@ -320,7 +330,7 @@ func buildSlashCommandTree(ctx CompletionContext) []cmdNode {
 		{Name: "/new", Desc: uiText("start_fresh_chat_session"), AutoGo: true},
 		{Name: "/new_nomem", Desc: uiText("start_fresh_no_memory_session"), AutoGo: true},
 		{Name: "/backstory", Desc: uiText("translate_all_agent_backstories"), AutoGo: true},
-		{Name: "/load", Desc: uiText("load_saved_session_json"), NeedsArg: true, Dynamic: func(c CompletionContext, _ []string, _ string) []cmdNode {
+		{Name: "/load", Desc: uiText("browse_and_load_saved_sessions"), AutoGo: true, Dynamic: func(c CompletionContext, _ []string, _ string) []cmdNode {
 			if c.GetSessions == nil {
 				return nil
 			}
@@ -513,9 +523,6 @@ func nodeChildren(n cmdNode, ctx CompletionContext, consumed []string, curTok st
 }
 
 func findExactNode(nodes []cmdNode, tok string) (cmdNode, bool) {
-	if strings.EqualFold(tok, "/edit_agent") || strings.EqualFold(tok, "/edit_agents") {
-		tok = "/edit"
-	}
 	for _, n := range nodes {
 		if !n.HintOnly && strings.EqualFold(n.Name, tok) {
 			return n, true

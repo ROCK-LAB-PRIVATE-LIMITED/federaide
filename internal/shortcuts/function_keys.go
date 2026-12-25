@@ -13,7 +13,7 @@ const (
 
 var functionKeys = map[string]string{
 	"F1":  "/team",
-	"F2":  "/sessions",
+	"F2":  "/load",
 	"F3":  "/settings",
 	"F4":  "/edit",
 	"F5":  "/agents",
