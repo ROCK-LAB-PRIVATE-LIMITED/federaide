@@ -123,7 +123,7 @@ func TestPrivateSubagentToolLoop(t *testing.T) {
 			for _, def := range body.Tools {
 				got[def.Function.Name] = true
 			}
-			want := map[string]bool{"read": true, "edit_file": true, "search_web": true, "fetch_url": true, "renderpdf": true, "run_terminal_command": true, "resume_terminal_command": true}
+			want := map[string]bool{"read": true, "edit_file": true, "search_web": true, "fetch_url": true, "renderpdf": true, "docx": true, "xlsx": true, "pptx": true, "run_terminal_command": true, "resume_terminal_command": true}
 			if !maps.Equal(got, want) {
 				t.Fatalf("worker tools: %v", got)
 			}

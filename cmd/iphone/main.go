@@ -35,6 +35,11 @@ import (
 var buildStamp = "dev"
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--office-worker" {
+		runtime.GOMAXPROCS(1)
+		debug.SetGCPercent(-1)
+		os.Exit(tools.RunOfficeWorker())
+	}
 	if len(os.Args) >= 2 && os.Args[1] == "--render-image" {
 		runtime.GOMAXPROCS(1)
 		debug.SetGCPercent(-1)

@@ -89,6 +89,20 @@ Choose **User Message Highlight** or **Agent Response Highlight** in `/settings`
 Each has an **Off** option and an **RGB picker**. User messages can also use the
 active theme. Open either picker directly with `/settings user_message_highlight_color` or `/settings agent_message_highlight_color`.
 
+### Word, Excel and PowerPoint files
+
+Attach a workspace file with `&proposal.docx`, `&sales.xlsx` or `&briefing.pptx` for a text preview. Agents can use `read` to inspect specific paragraphs, rows, sheets or slides. The built-in tools run locally in pure Go without Microsoft Office or a Python installation.
+
+| Tool | Example request |
+| --- | --- |
+| `docx` | Create a project brief with headings and a milestones table. Replace the project name throughout the document body. |
+| `xlsx` | Write monthly sales to a new sheet, format the header, add a total formula and chart the figures. |
+| `pptx` | Make a three-slide briefing, add a PNG and speaker notes, then move the summary slide to the front. |
+
+Each tool checks write permissions. Creation requires a new path. Edits update the original unless you ask for a copy with a new `output_path`. A failed operation cancels the whole batch. For complex templates, edit a copy and check the layout in your Office viewer. Word replacements cover body paragraphs and table cells. Spreadsheet formulas are saved for the viewer to calculate.
+
+On iPhone, iSH runs one Office worker at a time. File size is limited to 8 MiB, expanded input to 20 MiB and each worker request to 512 KiB. Large images, complex XML and sparse worksheets have additional memory guards. Split large requests into smaller edits.
+
 ### Images and PDFs in chat
 
 Use `&photo.jpg` or paste a workspace file path into chat. Paths with spaces can

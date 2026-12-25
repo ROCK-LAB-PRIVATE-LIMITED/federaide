@@ -34,6 +34,19 @@ done
         "./$target" --render-image "$target-pages/"*.png "$target-frames" 1 1 1 1
         test "$(cat "$target-frames/count.txt")" = 1
         test -s "$target-frames/"*.png
+
+        # Both entry points must route Office jobs before launching the UI.
+        for format in docx xlsx pptx; do
+            case "$format" in
+                docx) op='{"op":"paragraph","text":"OfficeProbe"}' ;;
+                xlsx) op='{"op":"write","cell":"A1","rows":[["OfficeProbe"]]}' ;;
+                pptx) op='{"op":"slide","title":"OfficeProbe"}' ;;
+            esac
+            printf '{"path":"probe.%s","create":true,"ops":[%s]}' "$format" "$op" |
+                "./$target" --office-worker > "probe.$format"
+            printf '{"path":"probe.%s"}' "$format" | "./$target" --office-worker > preview.txt
+            grep -F OfficeProbe preview.txt
+        done
     done
 )
 go run -mod=mod -modfile="$tmp/check.mod" tests/cli_terminal.go "$tmp"

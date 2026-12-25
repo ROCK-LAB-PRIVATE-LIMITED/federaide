@@ -6,7 +6,7 @@ Run these commands from the Fedlite repository root with the Go version in `go.m
 | --- | --- |
 | `go run tests/run.go` | All Go tests in the Fedlite module |
 | `go run tests/run.go -run TestMCP ./internal/mcp ./tests` | A focused run of private and integration tests |
-| `bash tests/cli_workers.sh` | Host builds of both CLIs, argument validation, PDF and image workers |
+| `bash tests/cli_workers.sh` | Host builds of both CLIs, argument validation, PDF, image and Office workers |
 | `bash tests/coverage.sh coverage.out` | All of the above plus cross-package coverage and the per-package minimum |
 | `go tool cover -html=coverage.out -o coverage.html` | Source lines exercised by the coverage run |
 

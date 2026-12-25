@@ -277,7 +277,7 @@ func (parent *ToolRegistry) subagentTools() *ToolRegistry {
 		}
 		if !parent.scheduled {
 			switch name {
-			case "read", "save_file", "edit_file", "renderpdf", "search_web", "fetch_url", "run_terminal_command", foregroundResumeTool, backgroundJobTool, backgroundResumeTool:
+			case "read", "save_file", "edit_file", "renderpdf", "docx", "xlsx", "pptx", "search_web", "fetch_url", "run_terminal_command", foregroundResumeTool, backgroundJobTool, backgroundResumeTool:
 			default:
 				if !strings.HasPrefix(name, config.MCPToolPrefix) && !strings.HasPrefix(name, contractor.Prefix) {
 					continue

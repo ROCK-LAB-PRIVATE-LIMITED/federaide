@@ -7,8 +7,10 @@ replace modernc.org/libc => ./third_party/modernc_libc
 replace websearch => github.com/the-go-tool/websearch v0.0.0-20230517100525-7a31f971b91c
 
 require (
+	github.com/F31/go-pptx/v2 v2.6.2
 	github.com/atotto/clipboard v0.1.4
 	github.com/aymanbagabas/go-pty v0.2.3
+	github.com/beevik/etree v1.8.1
 	github.com/charmbracelet/bubbles v1.0.0
 	github.com/charmbracelet/bubbletea v1.3.10
 	github.com/charmbracelet/huh v1.0.0
@@ -29,6 +31,7 @@ require (
 	github.com/go-pdfkit/reader v0.22.0
 	github.com/go-pdfkit/render v0.71.0
 	github.com/go-typeset/bidi v0.3.0
+	github.com/gomutex/godocx v0.1.5
 	github.com/google/jsonschema-go v0.4.3
 	github.com/mattn/go-sqlite3 v1.14.53
 	github.com/modelcontextprotocol/go-sdk v1.9.0
@@ -36,6 +39,7 @@ require (
 	github.com/neurosnap/sentences v1.1.2
 	github.com/nlpodyssey/cybertron v0.2.1
 	github.com/rs/zerolog v1.31.0
+	github.com/xuri/excelize/v2 v2.11.1
 	github.com/zalando/go-keyring v0.2.8
 	golang.org/x/crypto v0.59.0
 	golang.org/x/image v0.48.0
@@ -97,14 +101,19 @@ require (
 	github.com/nlpodyssey/spago v1.1.0 // indirect
 	github.com/pion/opus v0.1.0 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
+	github.com/richardlehane/mscfb v1.0.9 // indirect
+	github.com/richardlehane/msoleps v1.0.6 // indirect
 	github.com/rivo/uniseg v0.4.7 // indirect
 	github.com/segmentio/asm v1.1.3 // indirect
 	github.com/segmentio/encoding v0.5.4 // indirect
 	github.com/tannevaled/gobig2 v0.2.0 // indirect
+	github.com/tiendc/go-deepcopy v1.7.2 // indirect
 	github.com/tphakala/go-mp3 v0.3.0 // indirect
 	github.com/tphakala/simd v1.16.0 // indirect
 	github.com/u-root/u-root v0.16.0 // indirect
 	github.com/xo/terminfo v0.0.0-20220910002029-abceb7e1c41e // indirect
+	github.com/xuri/efp v0.0.3-0.20260924042702-217b81952dec // indirect
+	github.com/xuri/nfp v0.0.2-0.20250530014748-2ddeb826f9a9 // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
 	golang.org/x/exp v0.0.0-20250305212735-054e65f0b394 // indirect
 	golang.org/x/oauth2 v0.35.0 // indirect

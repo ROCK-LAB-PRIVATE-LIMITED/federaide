@@ -265,7 +265,16 @@ func expandPromptReferences(ctx context.Context, workspaceDir, prompt string, lo
 				out.WriteString(leadingWS + fmt.Sprintf("[Attachment limit reached: %s]", slashDisp) + suffix)
 				continue
 			}
-			data, clipped, rErr := readTextPrefix(workspaceDir, dispPath, textBudget)
+			var data []byte
+			var clipped bool
+			var rErr error
+			if officeExt(dispPath) != "" {
+				preview := readOffice(ctx, workspaceDir, officeJob{Path: dispPath})
+				clipped = len(preview) > textBudget
+				data = []byte(strings.ToValidUTF8(preview[:min(len(preview), textBudget)], ""))
+			} else {
+				data, clipped, rErr = readTextPrefix(workspaceDir, dispPath, textBudget)
+			}
 			if rErr != nil {
 				if logFn != nil {
 					logFn(fmt.Sprintf("Failed to read %s: %v", slashDisp, rErr))
@@ -968,6 +977,10 @@ func renderHTMLNode(sb *strings.Builder, n *html.Node, inPre bool) {
 // Keep creation and replacement inside the same root, even when an
 // intermediate directory changes after validation.
 func writeWorkspaceFile(workspace, name, content string) error {
+	return writeWorkspaceStream(workspace, name, false, func(f *os.File) error { _, err := f.WriteString(content); return err })
+}
+
+func writeWorkspaceStream(workspace, name string, createOnly bool, write func(*os.File) error) error {
 	root, err := os.OpenRoot(workspace)
 	if err != nil {
 		return err
@@ -980,6 +993,9 @@ func writeWorkspaceFile(workspace, name, content string) error {
 	mode := os.FileMode(0644)
 	info, err := root.Lstat(name)
 	if err == nil {
+		if createOnly {
+			return os.ErrExist
+		}
 		if !info.Mode().IsRegular() {
 			return os.ErrPermission
 		}
@@ -1001,12 +1017,15 @@ func writeWorkspaceFile(workspace, name, content string) error {
 		return err
 	}
 	defer root.Remove(tmp)
-	_, err = file.WriteString(content)
+	err = write(file)
 	if err == nil && info != nil {
 		err = file.Chmod(mode)
 	}
 	if err = errors.Join(err, file.Close()); err != nil {
 		return err
+	}
+	if createOnly {
+		return root.Link(tmp, name)
 	}
 	return root.Rename(tmp, name)
 }

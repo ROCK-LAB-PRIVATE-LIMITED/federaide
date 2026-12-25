@@ -26,6 +26,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -250,6 +251,11 @@ func terminalKeyboardFlags(platform string, iphone bool) int {
 func RunCLI(opts CLIOptions) {
 	if len(os.Args) >= 2 && os.Args[1] == "--convert-embedding-model" {
 		os.Exit(memory.RunEmbeddingConversionWorker(os.Args[2:]))
+	}
+	if len(os.Args) == 2 && os.Args[1] == "--office-worker" {
+		runtime.GOMAXPROCS(1)
+		debug.SetGCPercent(-1)
+		os.Exit(tools.RunOfficeWorker())
 	}
 	if len(os.Args) >= 2 && os.Args[1] == "--render-image" {
 		os.Exit(tools.RunImageRenderWorker(os.Args[2:]))

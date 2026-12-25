@@ -38,6 +38,9 @@ func ReadPath(ctx context.Context, workspaceDir, targetPath string, startLine, e
 			return fmt.Sprintf("Error reading '%s': expected a regular file.", slashDisp)
 		}
 		ext := strings.ToLower(filepath.Ext(safePath))
+		if officeExt(dispPath) != "" {
+			return readOffice(ctx, workspaceDir, officeJob{Path: dispPath, Start: startLine, End: endLine, First: startPage, Last: endPage})
+		}
 		if videoEnabled() && isTimedMedia(safePath) {
 			if resolved, ok := workspaceMediaPath(workspaceDir, safePath); ok {
 				content, _ := renderTimedInput(ctx, resolved, slashDisp, logFn)
