@@ -102,6 +102,7 @@ type GlobalSettings struct {
 
 	ActiveTeamDir              string      `json:"active_team_dir"`
 	RegisteredTeams            []TeamEntry `json:"registered_teams"`
+	ImportedPythonTeams        []string    `json:"imported_python_teams,omitempty"`
 	UserName                   string      `json:"user_name"`
 	UserColor                  string      `json:"user_color"`
 	UserMessageHighlightColor  string      `json:"user_message_highlight_color"`

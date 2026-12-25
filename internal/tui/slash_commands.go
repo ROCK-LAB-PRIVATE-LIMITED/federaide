@@ -28,6 +28,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -704,6 +705,39 @@ func (m *Model) handleTeamCmd(args []string) tea.Cmd {
 	sub := strings.ToLower(args[0])
 	rest := args[1:]
 	switch sub {
+	case "rename":
+		name := strings.TrimSpace(strings.Join(rest, " "))
+		if name == "" || strings.ContainsFunc(name, unicode.IsControl) || strings.ContainsAny(name, "/\\") || name == "." || name == ".." {
+			return m.showToast(toastWarn, uiText("enter_a_name_without_path"))
+		}
+		paths := m.orch.Paths.Snapshot()
+		dir := paths.TeamDir()
+		gs := config.LoadGlobalSettings()
+		if config.TeamConflict(gs.RegisteredTeams, name, dir, dir) {
+			return m.showToast(toastWarn, uiText("team_name_conflict"))
+		}
+		found := false
+		for i, team := range gs.RegisteredTeams {
+			if config.ExpandPath(team.Path) == dir {
+				gs.RegisteredTeams[i].Name = name
+				found = true
+			}
+		}
+		if !found {
+			gs.RegisteredTeams = append(gs.RegisteredTeams, config.TeamEntry{Name: name, Path: dir})
+		}
+		old := paths.LoadTeamSettings()
+		updated := old
+		updated.TeamName = name
+		if err := paths.SaveTeamSettings(updated); err != nil {
+			return m.showToast(toastError, uiText("save_failed")+err.Error())
+		}
+		if err := config.SaveGlobalSettings(gs); err != nil {
+			_ = paths.SaveTeamSettings(old)
+			return m.showToast(toastError, uiText("save_failed")+err.Error())
+		}
+		return m.showToast(toastSuccess, fmt.Sprintf(uiText("team_renamed"), name))
+
 	case "create":
 		if len(rest) < 1 {
 			return m.showToast(toastWarn, uiText("usage_team_create_name_folder"))

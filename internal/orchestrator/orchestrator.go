@@ -100,6 +100,7 @@ type Orchestrator struct {
 
 func New(workspaceDir string, hooks react.Hooks) (*Orchestrator, error) {
 	paths := config.NewPaths(workspaceDir)
+	session.ImportPythonTeams()
 	_ = config.PurgeLegacySkillRepositories()
 	gs := config.LoadGlobalSettings()
 	ks := config.NewKeystore(paths, gs.UseOSKeychain)

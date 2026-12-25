@@ -86,3 +86,24 @@ func TestRegressionTeamCommands(t *testing.T) {
 		t.Fatal("unregister removed data", err)
 	}
 }
+
+func TestRenameActiveLegacyTeam(t *testing.T) {
+	m := regModel(t)
+	m.handleTeamCmd([]string{"create", "Studio_legacy"})
+	paths := m.orch.Paths
+	dir := paths.TeamDir()
+	m.handleTeamCmd([]string{"rename", "Studio", "West"})
+	if paths.TeamName() != "Studio West" || paths.TeamDir() != dir {
+		t.Fatal(paths.TeamName(), m.toastText)
+	}
+	m.handleTeamCmd([]string{"rename", "Default"})
+	if paths.TeamName() != "Studio West" {
+		t.Fatal("accepted duplicate name")
+	}
+	for _, team := range config.LoadGlobalSettings().RegisteredTeams {
+		if team.Path == dir && team.Name == "Studio West" {
+			return
+		}
+	}
+	t.Fatal("team registration did not follow the rename")
+}

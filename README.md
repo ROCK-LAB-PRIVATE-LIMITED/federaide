@@ -532,6 +532,14 @@ The default profile asks on wait outside YOLO. In foreground YOLO, the agent rec
 
 The folder supplies the child process’s starting directory. The contractor’s own sandbox, tools, and permissions determine what it can access. Install harness executables, wrappers, configuration files, and SDK dependencies in trusted locations before granting a profile to a scheduler or team.
 
+### Teams from the Python version
+
+When FEDERaiDE starts, it checks the Python registry in `~/.federaide/global_settings.json` (with an older fallback in `~/.federate`) and the default `~/.federate` team. Each accessible team with valid agent profiles gets a separate copy under `~/.fedlite/teams`. The original files and your active team stay in place.
+
+Open `/teams` and select a team such as `Studio_legacy`. If that name or workspace is taken, look for `Studio_2_legacy`. Use `/team rename Studio` to rename the selected team. Renaming or removing a copy persists across restarts.
+
+The copy includes the team theme, default agent and compatible agent profiles, including backstories, models and provider URLs. Check the URLs, reconnect credentials and review tool permissions before use. Tools start disabled. Chat history, memory, skills, schedules, Git connections and workspace files stay in the Python installation.
+
 ## Cross-build for Linux ARM
 
 ```bash
