@@ -49,6 +49,16 @@ type CLIOptions struct {
 	PrintMCPWarn bool
 }
 
+func ideWorkspace(ws, absolute string) string {
+	if ws != "" {
+		return ws
+	}
+	if info, err := os.Stat(absolute); err == nil && info.IsDir() {
+		return absolute
+	}
+	return filepath.Dir(absolute)
+}
+
 // Translate both the installer shortcut and subcommand before parsing flags.
 // Keep the path in one argument, including spaces, and resolve it before chdir.
 func ideLaunchArgs(program string, args []string) []string {
@@ -303,6 +313,7 @@ func RunCLI(opts CLIOptions) {
 			fmt.Fprintf(os.Stderr, uiText("cannot_resolve_ide_path_v"), err)
 			os.Exit(1)
 		}
+		ws = ideWorkspace(ws, absolute)
 		idePath = &absolute
 	}
 	if recordArgs != nil {

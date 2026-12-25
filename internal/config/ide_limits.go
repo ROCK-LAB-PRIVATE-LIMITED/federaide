@@ -18,6 +18,7 @@ type IDELimit struct {
 }
 
 var (
+	ImageSearchCount      = IDELimit{"image_results", false, 5, 5}
 	EditorFile            = IDELimit{"file", true, 4 << 20, 512 << 10}
 	EditorLines           = IDELimit{"lines", false, 0, 8192}
 	EditorTabs            = IDELimit{"tabs", false, 8, 3}

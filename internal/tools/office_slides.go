@@ -88,6 +88,9 @@ func (b *officeFile) powerpoint() error {
 	if len(slides) == 0 {
 		return errors.New("a deck needs at least one slide")
 	}
+	if len(b.animations) > 0 {
+		return b.writeAnimated(deck)
+	}
 	_, err = deck.Write(b.ctx, b.out)
 	return err
 }
@@ -183,6 +186,25 @@ func slideText(s *pptx.Slide, text string, x, y, w, h int64, o officeOp) error {
 }
 
 func (b *officeFile) applySlide(deck *pptx.Presentation, o officeOp) error {
+	if o.Op == "theme" {
+		theme, err := deck.Theme()
+		if err != nil {
+			return err
+		}
+		if o.Color != "" {
+			if err = theme.SetColors(pptx.ThemeColors{Accent1: pptx.ColorSpec{RGB: o.Color}}); err != nil {
+				return err
+			}
+		}
+		if o.Font != "" {
+			slot := pptx.ThemeFontSlots{Latin: o.Font}
+			return theme.SetFonts(pptx.ThemeFonts{Major: slot, Minor: slot})
+		}
+		if o.Color == "" {
+			return errors.New("theme needs color or font")
+		}
+		return nil
+	}
 	if o.Op == "slide" {
 		layouts, err := deck.Layouts()
 		if err != nil {
@@ -195,9 +217,52 @@ func (b *officeFile) applySlide(deck *pptx.Presentation, o officeOp) error {
 		if err != nil {
 			return err
 		}
-		s, err := deck.AddSlide(layouts[0])
+		if o.Layout < 0 || o.Layout > len(layouts) {
+			return fmt.Errorf("layout must be 1 to %d", len(layouts))
+		}
+		layout := layouts[max(0, o.Layout-1)]
+		var s *pptx.Slide
+		if o.Layout > 0 {
+			s, err = deck.AddSlideWithPlaceholders(layout)
+		} else {
+			s, err = deck.AddSlide(layout)
+		}
 		if err != nil {
 			return err
+		}
+		// Use the template's own geometry and typography when an explicit
+		// layout provides title and content placeholders.
+		if o.Layout != 0 {
+			slots, err := s.Placeholders()
+			if err != nil {
+				return err
+			}
+			for _, slot := range slots {
+				a, ok := slot.Shape.(*pptx.AutoShape)
+				if !ok {
+					continue
+				}
+				var value *string
+				switch slot.Type {
+				case "title", "ctrTitle":
+					value = &o.Title
+				case "body", "obj", "subTitle":
+					value = &o.Text
+				default:
+					continue
+				}
+				if *value == "" {
+					continue
+				}
+				tf, err := a.TextFrame()
+				if err != nil {
+					return err
+				}
+				if err = tf.SetPlainText(*value); err != nil {
+					return err
+				}
+				*value = ""
+			}
 		}
 		w, h := int64(size.Width), int64(size.Height)
 		if o.Title != "" {
@@ -221,6 +286,40 @@ func (b *officeFile) applySlide(deck *pptx.Presentation, o officeOp) error {
 	const pt = 12700
 	x, y, w, h := int64(o.X)*pt, int64(o.Y)*pt, int64(o.Width)*pt, int64(o.Height)*pt
 	switch o.Op {
+	case "animation":
+		return b.animate(s, o)
+	case "transition":
+		spec := pptx.TransitionSpec{Type: pptx.TransitionType(o.Kind)}
+		if o.Kind == "push" || o.Kind == "wipe" {
+			spec.Dir = pptx.DirLeft
+		}
+		return s.SetTransition(spec)
+	case "background":
+		if o.Image != "" {
+			data, mime, err := b.image(o.Image)
+			if err != nil {
+				return err
+			}
+			return s.SetBackground(b.ctx, pptx.BackgroundSpec{Image: &pptx.BackgroundImage{Source: pptx.BytesMedia(data, mime), AltText: o.Text}})
+		}
+		if o.Fill == "" {
+			return errors.New("background needs fill or image")
+		}
+		return s.SetBackground(b.ctx, pptx.BackgroundSpec{Fill: &pptx.FillSpec{Kind: pptx.FillSolid, Color: pptx.ColorSpec{RGB: o.Fill}}})
+	case "shape":
+		switch o.Kind {
+		case "rect", "roundRect", "ellipse", "triangle", "rightArrow", "star5":
+		default:
+			return errors.New("unknown shape kind")
+		}
+		a, err := s.AddAutoShape(pptx.AutoShapeSpec{Geometry: o.Kind, X: x, Y: y, Width: w, Height: h, Text: o.Text})
+		if err != nil {
+			return err
+		}
+		if o.Fill != "" {
+			return a.SetFill(pptx.FillSpec{Kind: pptx.FillSolid, Color: pptx.ColorSpec{RGB: o.Fill}})
+		}
+		return nil
 	case "replace":
 		if o.Find == "" {
 			return errors.New("find is required")
@@ -273,7 +372,19 @@ func (b *officeFile) applySlide(deck *pptx.Presentation, o officeOp) error {
 		if len(o.Rows) < 2 || len(o.Rows[0]) < 2 {
 			return errors.New("chart needs headers and categories")
 		}
-		spec := pptx.ChartSpec{Type: pptx.ChartBar, Title: o.Title, X: x, Y: y, Width: w, Height: h}
+		ct := pptx.ChartBar
+		switch o.Kind {
+		case "", "column":
+		case "pie":
+			ct = pptx.ChartPie
+		case "area":
+			ct = pptx.ChartArea
+		case "line":
+			ct = pptx.ChartLine
+		default:
+			return errors.New("unknown chart kind")
+		}
+		spec := pptx.ChartSpec{Type: ct, Title: o.Title, X: x, Y: y, Width: w, Height: h}
 		for _, header := range o.Rows[0][1:] {
 			spec.Series = append(spec.Series, pptx.ChartSeries{Name: header})
 		}

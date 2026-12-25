@@ -24,6 +24,8 @@ import (
 // Operations are applied in order. The output is published only after the
 // entire job succeeds. The worker never opens a destination path.
 type officeOp struct {
+	Kind, URL, Font, Target, Group, Value, Criteria             string
+	Top, Right, Bottom, Left, Layout, Shape                     int
 	Op, Text, Find, Title, Sheet, Cell, End, Color, Fill, Image string
 	Bold, Italic, Numbers                                       bool
 	Level, Size, Slide, To, X, Y, Width, Height                 int
@@ -174,6 +176,7 @@ func RunOfficeWorker() int {
 }
 
 type officeFile struct {
+	animations     map[string][]entrance
 	maxCol, maxRow int // Conservative bounds across the workbook on iSH.
 	officeJob
 	ctx        context.Context

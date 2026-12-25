@@ -103,6 +103,23 @@ Each tool checks write permissions. Creation requires a new path. Edits update t
 
 On iPhone, iSH runs one Office worker at a time. File size is limited to 8 MiB, expanded input to 20 MiB and each worker request to 512 KiB. Large images, complex XML and sparse worksheets have additional memory guards. Split large requests into smaller edits.
 
+Word also supports images, headers, footers, margins in points, bullets, hyperlinks and a table of contents field. Refresh that field in Word to populate it. Excel supports pivot tables, conditional formatting, dropdown lists, frozen panes, sparklines and column, bar, line, pie, area, doughnut and scatter charts. PowerPoint supports layout selection, theme fonts and accent colour, geometric shapes, image or solid backgrounds, transitions and click-to-appear or fade entrances on slides without existing animation timing.
+
+### Search for images
+
+Ask a vision-enabled agent to “Find five photos of orcas, save them to photos/ and use the best one on the title slide.” The `search_web_images` tool searches Openverse by default and returns previews, source links, creator and licence metadata. Check the source terms before publishing. The tool follows the same permission rules as other file-writing tools.
+
+Use `/limits image_results 3` to request three results by default or `/limits image_results reset` to restore five. A call can ask for fewer. The attachment pipeline caps each search at six images on iSH or twenty elsewhere. Some results may be unavailable. Without `download_dir`, previews stay in the attachment cache. With it, the tool saves normalized PNGs in the workspace and reports any fallback to a thumbnail. Existing files are never overwritten.
+
+For Google Images, use a trusted [SearXNG instance](https://docs.searxng.org/dev/search_api.html) with JSON search and the Google Images engine enabled. The instance receives your query. Google results may be copyrighted. Check permission and licence terms at the original source before reusing any image.
+
+```text
+/settings searxng_url https://search.example.org
+/settings image_search_provider google
+```
+
+Replace the example URL with your instance URL. Use `/settings image_search_provider openverse` to switch back. The image provider is independent of the web search provider. Both share the SearXNG URL when using SearXNG.
+
 ### Images and PDFs in chat
 
 Use `&photo.jpg` or paste a workspace file path into chat. Paths with spaces can
@@ -260,7 +277,7 @@ ide "project notes.md"   # Edit a file or start a named draft
 federaide ide main.go    # Same command without the shortcut
 ```
 
-Relative paths start at the directory where you ran the command. Press
+The agent workspace follows the folder you open or the parent directory of a file or draft. An explicit `--workspace` takes precedence. Relative paths start at the directory where you ran the command. Press
 Ctrl+S to write a new file. Opening a draft alone leaves the disk untouched.
 Use `federaide ./ide` to launch a workspace literally named `ide`.
 

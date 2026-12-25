@@ -1119,6 +1119,8 @@ func PrettyToolName(raw string) string {
 		return uiText("render_pdf")
 	case "fetch_url":
 		return uiText("fetch")
+	case "search_web_images":
+		return uiText("search_images")
 	case "search_web":
 		return uiText("search")
 	case "dispatch_subagent":

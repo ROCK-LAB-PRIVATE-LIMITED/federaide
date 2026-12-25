@@ -41,7 +41,12 @@ COMMON_FLAGS=()
 COMMON_LDFLAGS=""
 
 if [ "$BLOATED" = false ]; then
-    COMMON_FLAGS+=(-trimpath)
+    # Keep the large Office packages compact without changing inlining in the TUI.
+    COMMON_FLAGS+=(-trimpath
+        -gcflags=github.com/xuri/...=-l
+        -gcflags=github.com/F31/go-pptx/v2/...=-l
+        -gcflags=github.com/gomutex/godocx/...=-l
+        -gcflags=github.com/beevik/etree=-l)
     COMMON_LDFLAGS="-s -w"
     echo "==> Mode: COMPACT (symbols stripped, -trimpath enabled)"
 else

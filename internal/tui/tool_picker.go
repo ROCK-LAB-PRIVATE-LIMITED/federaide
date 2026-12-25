@@ -27,6 +27,7 @@ type manageableTool struct {
 var externalBuiltinTools = []manageableTool{
 	{id: "dispatch_subagent", label: "dispatch_subagent", alwaysSafe: true},
 	{id: "read", label: "read"},
+	{id: "search_web_images", label: "search_web_images"},
 	{id: "search_web", label: "search_web", alwaysSafe: true},
 	{id: "perform_research", label: "perform_research"},
 	{id: "fetch_url", label: "fetch_url"},

@@ -446,6 +446,20 @@ var globalSettingSpecs = []globalSettingSpec{
 			return settingBoolText(useOS), true
 		},
 	},
+	{key: "image_search_provider",
+		completion: func(gs config.GlobalSettings) cmdNode {
+			return cmdNode{Desc: uiText("image_provider"), NeedsArg: true, Children: []cmdNode{{Name: "openverse", Desc: uiText("image_openverse"), AutoGo: true}, {Name: "google", Desc: uiText("google_images_warning"), AutoGo: true}}}
+		},
+		format: func(gs config.GlobalSettings, _ *config.Keystore) string { return gs.ImageSearchProvider },
+		apply: func(gs *config.GlobalSettings, _ *config.Keystore, v string) (string, bool) {
+			value := strings.ToLower(strings.TrimSpace(v))
+			if value != "openverse" && value != "google" {
+				return uiText("image_provider_options"), false
+			}
+			gs.ImageSearchProvider = value
+			return value, true
+		},
+	},
 	{key: "search_provider",
 		completion: func(gs config.GlobalSettings) cmdNode {
 			return cmdNode{Desc: fmt.Sprintf(uiText("web_search_backend_cur_s"), gs.SearchProvider), NeedsArg: true, Children: settingOptions([]string{"duckduckgo", "searxng"}, uiText("web_search_provider"))}

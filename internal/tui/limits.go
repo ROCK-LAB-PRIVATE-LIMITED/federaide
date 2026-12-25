@@ -28,6 +28,7 @@ var limitSpecs = []config.IDELimit{
 	config.EditorTerminalColumns,
 	config.EditorTerminalPaste,
 	config.EditorInput,
+	config.ImageSearchCount,
 }
 var limitLabels = map[string]string{
 	config.EditorFile.Key:            "ide_limit_file",
@@ -44,6 +45,7 @@ var limitLabels = map[string]string{
 	config.EditorTerminalRows.Key:    "ide_limit_terminal_rows",
 	config.EditorTerminalColumns.Key: "ide_limit_terminal_columns",
 	config.EditorTerminalPaste.Key:   "ide_limit_terminal_paste",
+	config.ImageSearchCount.Key:      "image_results",
 	config.EditorInput.Key:           "ide_limit_input_chars",
 }
 

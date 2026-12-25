@@ -283,6 +283,11 @@ func (m *Model) handleSlashCommand(cmdLine string) (tea.Cmd, bool) {
 			msg, ok := applyGlobalSettingKV(args[0], value, m.orch.Keystore)
 			if ok {
 				switch strings.ToLower(args[0]) {
+				case "image_search_provider":
+					if strings.EqualFold(strings.TrimSpace(value), "google") {
+						m.appendLog(uiText("image_provider"), uiText("google_images_warning"))
+						return m.showToast(toastWarn, uiText("google_images_warning")), false
+					}
 				case "input_border", "input_highlight", string(userHighlightTarget), string(agentHighlightTarget):
 					m.applyChatAppearance(config.LoadGlobalSettings())
 				case "use_os_keychain":

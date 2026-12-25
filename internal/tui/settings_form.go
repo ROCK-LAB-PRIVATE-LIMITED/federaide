@@ -59,6 +59,7 @@ type settingsFormState struct {
 	agentMessageHighlightColor string
 
 	researchAgents, researchContext, researchLength, researchAttempts string
+	imageSearchProvider                                               string
 	searchProvider                                                    string
 	searxngURL                                                        string
 	searchPacingStr                                                   string
@@ -174,10 +175,11 @@ func (m *Model) startSettingsForm() tea.Cmd {
 		userMessageHighlightColor:  gs.UserMessageHighlightColor,
 		agentMessageHighlightColor: gs.AgentMessageHighlightColor,
 
-		searchProvider:  gs.SearchProvider,
-		searxngURL:      gs.SearXNGURL,
-		searchPacingStr: fmt.Sprintf("%.1f", gs.SearchPacingDelay),
-		researchAgents:  strconv.Itoa(gs.MaxResearchAgents), researchContext: strconv.Itoa(gs.ResearchContextTokens), researchLength: strconv.Itoa(gs.ResearchMinLength),
+		imageSearchProvider: gs.ImageSearchProvider,
+		searchProvider:      gs.SearchProvider,
+		searxngURL:          gs.SearXNGURL,
+		searchPacingStr:     fmt.Sprintf("%.1f", gs.SearchPacingDelay),
+		researchAgents:      strconv.Itoa(gs.MaxResearchAgents), researchContext: strconv.Itoa(gs.ResearchContextTokens), researchLength: strconv.Itoa(gs.ResearchMinLength),
 		researchAttempts:  strconv.Itoa(gs.ResearchReportAttempts),
 		maxSearchStr:      strconv.Itoa(gs.MaxSearchResults),
 		scraperMaxBytes:   strconv.FormatInt(gs.ScraperMaxBytes, 10),
@@ -313,6 +315,9 @@ func (m *Model) startSettingsForm() tea.Cmd {
 					huh.NewOption(uiText("searxng_instance"), "searxng"),
 				).
 				Value(&sf.searchProvider),
+			huh.NewSelect[string]().Title(uiText("image_provider")).Description(uiText("google_images_warning")).Options(
+				huh.NewOption(uiText("image_openverse"), "openverse"), huh.NewOption(uiText("image_google"), "google"),
+			).Value(&sf.imageSearchProvider),
 			huh.NewInput().
 				Title(uiText("searxng_url")).
 				Value(&sf.searxngURL),
@@ -457,6 +462,7 @@ func (m *Model) finishSettingsForm() tea.Cmd {
 	gs.ResearchMinLength, _ = strconv.Atoi(strings.TrimSpace(sf.researchLength))
 	gs.ResearchReportAttempts, _ = strconv.Atoi(strings.TrimSpace(sf.researchAttempts))
 	gs.SearchProvider = sf.searchProvider
+	gs.ImageSearchProvider = sf.imageSearchProvider
 	if su := strings.TrimSpace(sf.searxngURL); su != "" {
 		gs.SearXNGURL = su
 	}

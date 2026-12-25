@@ -61,11 +61,19 @@ func (b *officeFile) word() error {
 	if body.NamespaceURI() != "" && body.Space != "w" {
 		body.CreateAttr("xmlns:w", body.NamespaceURI())
 	}
+	extra := wordExtras{parts: officeParts{}, body: body}
 	for i, op := range b.Ops {
 		if i%16 == 0 {
 			if err = b.checkpoint(); err != nil {
 				return err
 			}
+		}
+		switch op.Op {
+		case "header", "footer", "image", "bullet", "toc", "margins", "hyperlink":
+			if err := extra.add(b, op); err != nil {
+				return fmt.Errorf("operation %d: %w", i+1, err)
+			}
+			continue
 		}
 		if op.Op == "replace" {
 			if b.Create || op.Find == "" {
@@ -112,24 +120,18 @@ func (b *officeFile) word() error {
 			}
 		}
 	}
-	zw := zip.NewWriter(b.out)
-	for _, part := range b.pkg.File {
-		if err = b.ctx.Err(); err != nil {
+	if err = extra.parts.xml("word/document.xml", tree); err != nil {
+		return err
+	}
+	if extra.rels != nil {
+		if err = extra.parts.xml("word/_rels/document.xml.rels", extra.rels); err != nil {
 			return err
 		}
-		if part.Name == "word/document.xml" {
-			w, err := zw.Create(part.Name)
-			if err != nil {
-				return err
-			}
-			if _, err = tree.WriteTo(w); err != nil {
-				return err
-			}
-		} else if err = zw.Copy(part); err != nil {
+		if err = extra.parts.xml("[Content_Types].xml", extra.types); err != nil {
 			return err
 		}
 	}
-	return zw.Close()
+	return b.publishParts(b.pkg, extra.parts)
 }
 
 func addWordBlock(doc *docx.RootDoc, op officeOp) error {

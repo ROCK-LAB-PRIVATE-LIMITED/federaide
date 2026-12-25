@@ -943,6 +943,12 @@ func BuildToolRegistry(
 	if len(config.LoadGlobalSettings().SkillRepositories) > 0 {
 		registerCandidate(commonSkillsTool, commonSkillsDefinition(), false, searchCommonSkills)
 	}
+	registerCandidate("search_web_images", llm.ToolDefinition{Type: "function", Function: llm.FunctionDefinition{
+		Name: "search_web_images", Description: "Search the user-configured image provider. Returns visual previews, source URLs and any available licence metadata. Google Images results may be copyrighted. Verify permission before reuse. Optional download_dir saves normalized PNG copies of the selected results in the workspace. Verify rights on the source page.",
+		Parameters: map[string]any{"type": "object", "required": []string{"query"}, "properties": map[string]any{"query": map[string]any{"type": "string"}, "download_dir": map[string]any{"type": "string"}, "count": map[string]any{"type": "integer", "minimum": 1, "description": "Optional smaller result count, capped by /limits image_results (default 5)."}}},
+	}}, true, func(ctx context.Context, args map[string]any) string {
+		return tools.SearchWebImages(ctx, paths.WorkspaceDir(), args)
+	})
 	for _, kind := range []string{"docx", "xlsx", "pptx"} {
 		registerCandidate(kind, officeDefinition(kind), true, func(ctx context.Context, args map[string]any) string {
 			return tools.WriteOffice(ctx, paths.WorkspaceDir(), kind, args)
@@ -1675,7 +1681,7 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 						if contextContent != rawOut {
 							compressedContent = contextContent
 						}
-					} else if r.scheduled == nil && exists && !entry.IsInternal && !timedMedia {
+					} else if r.scheduled == nil && exists && !entry.IsInternal && !timedMedia && tName != "search_web_images" {
 						cRes, origRes := compress.ApplyMinicompressIfNeeded(
 							ctx, r.client, r.pacer, tName, parsedArgs, rawOut, agent,
 							func(m string) {
@@ -2083,7 +2089,7 @@ func hydrateMessages(history []session.HistoryMessage, isVisionCapable bool, hoo
 							ToolCallID: tcID,
 							Content:    toolContent,
 						})
-						if isVisionCapable && strings.Contains(toolContent, "[Attached Image:") {
+						if isVisionCapable && tc.Name != "search_web_images" && strings.Contains(toolContent, "[Attached Image:") {
 							for _, m := range attachedImageTagRe.FindAllStringSubmatch(toolContent, -1) {
 								msgs = append(msgs, llm.Message{
 									Role:    llm.RoleUser,

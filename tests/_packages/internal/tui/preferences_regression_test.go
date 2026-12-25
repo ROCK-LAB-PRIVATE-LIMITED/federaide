@@ -135,3 +135,28 @@ func TestRegressionMCPRawEditor(t *testing.T) {
 		t.Fatal("clean editor prompted")
 	}
 }
+
+func TestImageProviderSetting(t *testing.T) {
+	m := regModel(t)
+	before := config.LoadGlobalSettings()
+	if before.ImageSearchProvider != "openverse" {
+		t.Fatal(before.ImageSearchProvider)
+	}
+	m.handleSlashCommand("/settings image_search_provider google")
+	gs := config.LoadGlobalSettings()
+	if gs.ImageSearchProvider != "google" || gs.SearchProvider != before.SearchProvider || m.toastType != toastWarn || m.toastText != uiText("google_images_warning") {
+		t.Fatal(gs.ImageSearchProvider, m.toastText)
+	}
+	if _, ok := applyGlobalSettingKV("image_search_provider", "wrong", nil); ok {
+		t.Fatal("accepted invalid provider")
+	}
+	m.startSettingsForm()
+	if m.settingsForm.imageSearchProvider != "google" {
+		t.Fatal("lost provider")
+	}
+	m.settingsForm.imageSearchProvider = "openverse"
+	m.finishSettingsForm()
+	if config.LoadGlobalSettings().ImageSearchProvider != "openverse" {
+		t.Fatal("form save")
+	}
+}

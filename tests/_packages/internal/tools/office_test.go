@@ -199,3 +199,56 @@ func TestWordSplitRuns(t *testing.T) {
 		t.Fatal(text)
 	}
 }
+
+func TestOfficeAdvanced(t *testing.T) {
+	for _, tc := range []struct {
+		kind   string
+		ops    []officeOp
+		checks map[string][]string
+	}{
+		{"docx", []officeOp{{Op: "header", Text: "Header"}, {Op: "footer", Text: "Footer"}, {Op: "margins", Top: 30, Bottom: 40, Left: 50, Right: 60}, {Op: "toc"}, {Op: "bullet", Text: "Item"}, {Op: "hyperlink", Text: "Link", URL: "https://example.org"}, {Op: "image", Image: "red.png", Width: 120, Height: 60}}, map[string][]string{"word/document.xml": {"ListBullet", "TOC", "hyperlink", "drawing", "headerReference", "footerReference", "w:top=\"600\""}, "word/_rels/document.xml.rels": {"https://example.org", "media/fed"}}},
+		{"pptx", []officeOp{{Op: "theme", Color: "882200", Font: "Arial"}, {Op: "slide", Title: "Example"}, {Op: "background", Slide: 1, Fill: "33CC55"}, {Op: "shape", Slide: 1, Kind: "ellipse", Fill: "448822", Width: 60, Height: 60}, {Op: "transition", Slide: 1, Kind: "push"}, {Op: "animation", Slide: 1, Shape: 2, Kind: "fade"}, {Op: "slide", Layout: 2, Title: "Layout test", Text: "Slide content"}, {Op: "background", Slide: 2, Image: "red.png"}}, map[string][]string{"ppt/slides/slide1.xml": {"animEffect", "ellipse", "33CC55", "transition", "push"}, "ppt/theme/theme1.xml": {"882200", "Arial"}}},
+		{"xlsx", []officeOp{{Op: "write", Cell: "A1", Numbers: true, Rows: [][]string{{"Name", "Amount"}, {"A", "3"}, {"B", "4"}}}, {Op: "freeze", Cell: "B2"}, {Op: "conditional", Cell: "B2", End: "B3", Criteria: "greater than", Value: "3", Fill: "FFCC00"}, {Op: "validation", Cell: "A2", End: "A3", Rows: [][]string{{"A", "B"}}}, {Op: "sparkline", Cell: "B2", End: "B3", Target: "D2"}, {Op: "pivot", Cell: "A1", End: "B3", Group: "Name", Value: "Amount", Target: "G2:K20"}, {Op: "chart", Kind: "line", Cell: "A1", End: "B3", Text: "A10"}}, map[string][]string{"xl/worksheets/sheet1.xml": {"sparkline", "conditionalFormatting", "dataValidation", "frozen"}, "xl/pivotTables/pivotTable1.xml": {"pivotTableDefinition"}, "xl/charts/chart1.xml": {"lineChart"}}},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			work := t.TempDir()
+			var pngData bytes.Buffer
+			if err := png.Encode(&pngData, image.NewRGBA(image.Rect(0, 0, 4, 4))); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(work, "red.png"), pngData.Bytes(), 0600); err != nil {
+				t.Fatal(err)
+			}
+			var out bytes.Buffer
+			job := officeJob{Path: "sample." + tc.kind, Create: true, Ops: tc.ops}
+			if err := job.execute(t.Context(), work, &out, true); err != nil {
+				t.Fatal(err)
+			}
+			z, err := zip.NewReader(bytes.NewReader(out.Bytes()), int64(out.Len()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for name, checks := range tc.checks {
+				data, err := io.ReadAll(mustOfficePart(t, z, name))
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, key := range checks {
+					if !bytes.Contains(data, []byte(key)) {
+						t.Errorf("%s missing %q", name, key)
+					}
+				}
+			}
+		})
+	}
+}
+
+func mustOfficePart(t *testing.T, z *zip.Reader, name string) io.Reader {
+	t.Helper()
+	f, err := z.Open(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { f.Close() })
+	return f
+}

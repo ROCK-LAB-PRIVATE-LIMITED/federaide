@@ -322,6 +322,10 @@ func renderConfirmCard(sty Styles, req confirmReqMsg, width int) string {
 			topic, _ := req.args["topic"].(string)
 			instructions, _ := req.args["specific_instructions"].(string)
 			preview = sty.DialogHint.Width(innerW).Render(uiText("research_confirmation") + "\n" + cleanMCPText(strings.TrimSpace(topic+"\n"+instructions)))
+		case "search_web_images":
+			q, _ := req.args["query"].(string)
+			d, _ := req.args["download_dir"].(string)
+			preview = sty.DialogHint.Width(innerW).Render(cleanMCPText(strings.TrimSpace(q + " " + d)))
 		case "docx", "xlsx", "pptx":
 			p, _ := req.args["path"].(string)
 			out, _ := req.args["output_path"].(string)

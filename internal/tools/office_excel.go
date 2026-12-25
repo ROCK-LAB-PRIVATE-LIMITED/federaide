@@ -158,7 +158,73 @@ func (b *officeFile) applySheet(f *excelize.File, o officeOp) error {
 	if area > 1000000 || b.low && area > 12000 {
 		return errors.New("split large ranges into smaller operations")
 	}
+	areaRef := o.Cell + ":" + o.End
 	switch o.Op {
+	case "freeze":
+		pane := "bottomRight"
+		if col == 1 {
+			pane = "bottomLeft"
+		} else if row == 1 {
+			pane = "topRight"
+		}
+		if col == 1 && row == 1 {
+			return f.SetPanes(name, nil)
+		}
+		return f.SetPanes(name, &excelize.Panes{Freeze: true, XSplit: col - 1, YSplit: row - 1, TopLeftCell: o.Cell, ActivePane: pane})
+	case "validation":
+		if len(o.Rows) != 1 || len(o.Rows[0]) == 0 {
+			return errors.New("provide one row of dropdown choices")
+		}
+		dv := excelize.NewDataValidation(true)
+		dv.SetSqref(areaRef)
+		if err := dv.SetDropList(o.Rows[0]); err != nil {
+			return err
+		}
+		return f.AddDataValidation(name, dv)
+	case "conditional":
+		if o.Fill == "" || o.Value == "" {
+			return errors.New("conditional needs fill and value")
+		}
+		idx, err := f.NewConditionalStyle(&excelize.Style{Fill: excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{o.Fill}}})
+		if err != nil {
+			return err
+		}
+		return f.SetConditionalFormat(name, areaRef, []excelize.ConditionalFormatOptions{{Type: "cell", Criteria: o.Criteria, Format: &idx, Value: o.Value}})
+	case "sparkline":
+		if col != endCol && row != endRow {
+			return errors.New("sparkline needs one row or column")
+		}
+		if _, _, err := b.cell(o.Target); err != nil {
+			return err
+		}
+		if o.Kind == "" {
+			o.Kind = "line"
+		}
+		return f.AddSparkline(name, &excelize.SparklineOptions{Location: []string{o.Target}, Range: []string{name + "!" + areaRef}, Type: o.Kind})
+	case "pivot":
+		a, z, ok := strings.Cut(o.Target, ":")
+		if !ok || o.Group == "" || o.Value == "" {
+			return errors.New("pivot needs target range and group/value headers")
+		}
+		x, y, err := b.cell(a)
+		if err != nil {
+			return err
+		}
+		u, v, err := b.cell(z)
+		if err != nil {
+			return err
+		}
+		if x >= u || y >= v || x <= endCol && u >= col && y <= endRow && v >= row {
+			return errors.New("invalid or overlapping pivot target")
+		}
+		if o.Kind == "" {
+			o.Kind = "Sum"
+		}
+		if o.Kind != "Sum" && o.Kind != "Count" && o.Kind != "Average" {
+			return errors.New("unknown pivot aggregation")
+		}
+		return f.AddPivotTable(&excelize.PivotTableOptions{DataRange: name + "!" + areaRef, PivotTableRange: name + "!" + o.Target, Rows: []excelize.PivotTableField{{Data: o.Group}}, Data: []excelize.PivotTableField{{Data: o.Value, Subtotal: o.Kind, Name: o.Kind + " of " + o.Value}}, RowGrandTotals: true, ColGrandTotals: true})
+
 	case "write":
 		if len(o.Rows) == 0 {
 			return errors.New("write requires rows")
@@ -249,7 +315,14 @@ func (b *officeFile) applySheet(f *excelize.File, o officeOp) error {
 		}
 		prefix := "'" + strings.ReplaceAll(name, "'", "''") + "'!"
 		ref := func(c, r int) string { v, _ := excelize.CoordinatesToCellName(c, r, true); return v }
-		chart := excelize.Chart{Type: excelize.Col, Title: excelize.ChartTitle{Paragraph: []excelize.RichTextRun{{Text: o.Title}}}}
+		ct, ok := map[string]excelize.ChartType{"": excelize.Col, "column": excelize.Col, "bar": excelize.Bar, "line": excelize.Line, "area": excelize.Area, "pie": excelize.Pie, "doughnut": excelize.Doughnut, "scatter": excelize.Scatter}[o.Kind]
+		if !ok {
+			return errors.New("unknown chart kind")
+		}
+		if ct == excelize.Pie && endCol != col+1 {
+			return errors.New("pie chart needs one series")
+		}
+		chart := excelize.Chart{Type: ct, Title: excelize.ChartTitle{Paragraph: []excelize.RichTextRun{{Text: o.Title}}}}
 		for c := col + 1; c <= endCol; c++ {
 			chart.Series = append(chart.Series, excelize.ChartSeries{Name: prefix + ref(c, row), Categories: prefix + ref(col, row+1) + ":" + ref(col, endRow), Values: prefix + ref(c, row+1) + ":" + ref(c, endRow)})
 		}

@@ -112,8 +112,12 @@ hyprland_config="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hyprland.lua"
     die "FEDERaiDE is installed. Could not find the Omarchy Hyprland config at $hyprland_config."
 
 shim_dirs=("$account_wrappers" "$mise_wrappers" "$desktop_bin")
-if [[ "$shim_dir" == "$local_bin" ]]; then
+if [[ "$shim_dir" == "$local_bin" || -L "$local_bin/omarchy" || -L "$local_bin/omarchy-agent" ]]; then
     shim_dirs+=("$local_bin")
+fi
+legacy_bin="$HOME/.local/share/fedlite/omarchy/bin"
+if [[ -L "$legacy_bin/omarchy" || -L "$legacy_bin/omarchy-agent" ]]; then
+    shim_dirs+=("$legacy_bin")
 fi
 launcher="$integration_dir/launch"
 agent_file="$HOME/.config/omarchy/defaults/agent"
@@ -121,7 +125,7 @@ for dir in "${shim_dirs[@]}"; do
     for name in omarchy omarchy-agent; do
         shim="$dir/$name"
         if [[ -e "$shim" || -L "$shim" ]]; then
-            [[ -L "$shim" && $(readlink -- "$shim") == "$launcher" ]] ||
+            [[ -L "$shim" && ( $(readlink -- "$shim") == "$launcher" || $(readlink -- "$shim") == "$HOME/.local/share/fedlite/omarchy/launch" ) ]] ||
                 die "FEDERaiDE is installed. The existing $shim would conflict with its Omarchy launcher."
         fi
     done
@@ -139,6 +143,15 @@ fi
 name="${0##*/}"
 original_args=("$@")
 if [[ "$name" == omarchy ]]; then
+    if [[ ${1:-} == default && ${2:-} == agent && ${4:-} == federaide && $# == 4 ]]; then
+        case "$3" in
+            --installed) [[ -x "$HOME/.local/bin/federaide" ]]; exit ;;
+            --select)
+                [[ -x "$HOME/.local/bin/federaide" ]] || exit 1
+                printf '%s\n' federaide > "$HOME/.config/omarchy/defaults/agent"
+                exit ;;
+        esac
+    fi
     if [[ ${1:-} != agent ]]; then
         exec "$omarchy_bin/$name" "$@"
     fi
@@ -151,6 +164,7 @@ agent=
 if [[ -f "$HOME/.config/omarchy/defaults/agent" ]]; then
     IFS= read -r agent < "$HOME/.config/omarchy/defaults/agent" || true
 fi
+launch_dir=
 inline=false
 check_only=false
 app_id=org.omarchy.agent
@@ -159,7 +173,12 @@ resume_args=()
 while (( $# )); do
     case "$1" in
         --inline) inline=true ;;
-        --pick) ;;
+        --pick|--cli|--gui) ;;
+        --dir)
+            (( $# >= 2 )) || exit 2
+            launch_dir=$2
+            shift
+            ;;
         --check) check_only=true ;;
         --continue) resume_args=(--resume) ;;
         --agent)
@@ -185,10 +204,17 @@ if [[ "$check_only" == true ]]; then
     [[ -x "$federaide" ]]
     exit
 fi
-if [[ "$PWD" == "$HOME" && -d "$HOME/Work" ]]; then
+if [[ -n "$launch_dir" ]]; then
+    CDPATH="" cd -- "$launch_dir"
+elif [[ "$PWD" == "$HOME" && -d "$HOME/Work" ]]; then
     cd -- "$HOME/Work"
 fi
-command=("$federaide" --workspace "$PWD" "${prompt_args[@]}" "${resume_args[@]}")
+command=("$federaide" --workspace "$PWD")
+if (( ${#prompt_args[@]} )); then
+    command+=("${prompt_args[@]}")
+elif (( ${#resume_args[@]} )); then
+    command+=("${resume_args[@]}")
+fi
 if [[ "$inline" == true ]]; then
     exec "${command[@]}"
 fi
@@ -202,8 +228,8 @@ temporary_file=
 for dir in "${shim_dirs[@]}"; do
     for name in omarchy omarchy-agent; do
         shim="$dir/$name"
-        if [[ ! -L "$shim" ]]; then
-            ln -s -- "$launcher" "$shim"
+        if [[ ! -L "$shim" || $(readlink -- "$shim") != "$launcher" ]]; then
+            ln -sfn -- "$launcher" "$shim"
         fi
     done
 done
