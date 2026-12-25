@@ -91,12 +91,8 @@ func ImportPythonTeams() {
 		if name == "" || strings.ContainsFunc(name, unicode.IsControl) {
 			continue
 		}
-		entry, ok := pythonDestination(gs.RegisteredTeams, name)
+		entry, ok := copyPythonAgents(agents, gs.RegisteredTeams, name, ts.Theme)
 		if !ok {
-			continue
-		}
-		if !copyPythonAgents(agents, entry, ts.Theme) {
-			os.RemoveAll(entry.Path)
 			continue
 		}
 		gs.RegisteredTeams = append(gs.RegisteredTeams, entry)
@@ -149,15 +145,17 @@ func pythonDestination(teams []config.TeamEntry, name string) (config.TeamEntry,
 	}
 }
 
-func copyPythonAgents(src string, team config.TeamEntry, theme string) bool {
+func copyPythonAgents(src string, teams []config.TeamEntry, teamName, theme string) (team config.TeamEntry, imported bool) {
 	files, err := os.ReadDir(src)
 	if err != nil {
-		return false
+		return team, false
 	}
-	dest := filepath.Join(team.Path, "agents")
-	if os.Mkdir(dest, 0700) != nil {
-		return false
-	}
+	var dest string
+	defer func() {
+		if !imported && dest != "" {
+			os.RemoveAll(team.Path)
+		}
+	}()
 	var settings struct {
 		Default string `json:"default_agent"`
 	}
@@ -199,21 +197,51 @@ func copyPythonAgents(src string, team config.TeamEntry, theme string) bool {
 		}
 		key := config.AgentCredentialName(name)
 		if _, exists := seen[key]; exists {
-			return false
+			return team, false
 		}
 		seen[key] = name
+		// Allocate a destination only after finding a genuine agent.
+		if dest == "" {
+			team, ok = pythonDestination(teams, teamName)
+			if !ok {
+				return team, false
+			}
+			dest = filepath.Join(team.Path, "agents")
+			if os.Mkdir(dest, 0700) != nil {
+				return team, false
+			}
+		}
 		if !writeImportedJSON(filepath.Join(dest, f.Name()), profile) {
-			return false
+			return team, false
 		}
 	}
 	if first == "" {
-		return false
+		return team, false
 	}
 	if settings.Default == "" || seen[config.AgentCredentialName(settings.Default)] != settings.Default {
 		settings.Default = first
 	}
-	return writeImportedJSON(filepath.Join(dest, "settings.json"), settings) &&
+	if !hasImportedDefault(dest, settings.Default) {
+		return team, false
+	}
+	return team, writeImportedJSON(filepath.Join(dest, "settings.json"), settings) &&
 		writeImportedJSON(filepath.Join(team.Path, "team_settings.json"), config.TeamSettings{TeamName: team.Name, Theme: theme})
+}
+
+// Check the directory as the agent manager will see it, without opening the
+// keystore or migrating tool permissions before registration.
+func hasImportedDefault(dir, name string) bool {
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, file := range files {
+		if file.Name() == name+".json" {
+			profile, _, ok := readAgentProfile(dir, file)
+			return ok && strings.TrimSpace(profile.Model) != ""
+		}
+	}
+	return false
 }
 
 func writeImportedJSON(path string, v any) bool {

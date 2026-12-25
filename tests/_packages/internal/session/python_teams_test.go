@@ -138,3 +138,46 @@ func TestPythonTeamsSkipCurrentAndAmbiguousCredentials(t *testing.T) {
 		t.Fatal(got.RegisteredTeams)
 	}
 }
+
+func TestPythonTeamsSkipEmptyUntilPopulated(t *testing.T) {
+	home, put := pythonHome(t)
+	put(".federaide/global_settings.json", `{"registered_teams":[{"name":"Empty","path":"~/empty"},{"name":"Metadata","path":"~/meta"}]}`)
+	if err := os.MkdirAll(filepath.Join(home, "empty", "agents"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	put("meta/agents/settings.json", `{"default_agent":"Gone"}`)
+	put("meta/agents/schedules.json", `{"name":"schedules","model":"ignored"}`)
+	put("meta/agents/translated_backstories.json", `{}`)
+	put(".federate/agents/Gone.json", `{"name":"Gone","model":"  "}`)
+	put(".federate/agents/Wrong.json", `{"name":"Other","model":"test"}`)
+	ImportPythonTeams()
+	gs := config.LoadGlobalSettings()
+	if len(gs.RegisteredTeams) != 1 || len(gs.ImportedPythonTeams) != 0 {
+		t.Fatal(gs.RegisteredTeams)
+	}
+	if _, err := os.Stat(filepath.Join(config.SysDir(), "teams")); !os.IsNotExist(err) {
+		t.Fatal("allocated team directories for empty sources", err)
+	}
+	put("meta/agents/Ada.json", `{"name":"Ada","model":"test"}`)
+	ImportPythonTeams()
+	gs = config.LoadGlobalSettings()
+	if len(gs.RegisteredTeams) != 2 || gs.RegisteredTeams[1].Name != "Metadata_legacy" || len(gs.ImportedPythonTeams) != 1 {
+		t.Fatal(gs.RegisteredTeams)
+	}
+	paths := config.NewPaths("")
+	paths.SetTeamDir(gs.RegisteredTeams[1].Path)
+	am := NewAgentManager(paths, config.NewKeystore(paths, false))
+	if am.GetDefaultAgentName() != "Ada" || len(am.AllAgents()) != 1 {
+		t.Fatal("missing fallback agent")
+	}
+}
+
+func TestPythonTeamsRequireReadableDestination(t *testing.T) {
+	home, put := pythonHome(t)
+	for _, raw := range []string{"broken", `{"name":"Other","model":"test"}`, `{"name":"Ada","model":" "}`} {
+		put("Ada.json", raw)
+		if hasImportedDefault(home, "Ada") {
+			t.Fatal("accepted invalid default", raw)
+		}
+	}
+}

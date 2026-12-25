@@ -148,6 +148,23 @@ func (am *AgentManager) LoadAgents() {
 	am.loadAgentsLocked()
 }
 
+// readAgentProfile checks the same on-disk representation during import and normal loading.
+func readAgentProfile(dir string, ent os.DirEntry) (config.AgentConfig, []byte, bool) {
+	name, ok := strings.CutSuffix(ent.Name(), ".json")
+	if !ok || !ent.Type().IsRegular() || validateAgentFileName(name) != nil {
+		return config.AgentConfig{}, nil, false
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, ent.Name()))
+	if err != nil {
+		return config.AgentConfig{}, nil, false
+	}
+	cfg := config.DefaultAgentConfig(name)
+	if json.Unmarshal(raw, &cfg) != nil || cfg.Name != name {
+		return config.AgentConfig{}, nil, false
+	}
+	return cfg, raw, true
+}
+
 func (am *AgentManager) loadAgentsLocked() {
 	am.agents = map[string]config.AgentConfig{}
 	team := am.paths.TeamDir()
@@ -160,18 +177,8 @@ func (am *AgentManager) loadAgentsLocked() {
 	}
 	profiles := make([]profile, 0, len(entries))
 	for _, ent := range entries {
-		name := ent.Name()
-		if !ent.Type().IsRegular() || !strings.HasSuffix(name, ".json") ||
-			name == "settings.json" || name == "translated_backstories.json" || name == "schedules.json" {
-			continue
-		}
-		raw, err := os.ReadFile(filepath.Join(dir, name))
-		if err != nil {
-			continue
-		}
-		stem := strings.TrimSuffix(name, ".json")
-		cfg := config.DefaultAgentConfig(stem)
-		if err := json.Unmarshal(raw, &cfg); err != nil || cfg.Name != stem || validateAgentFileName(cfg.Name) != nil {
+		cfg, raw, ok := readAgentProfile(dir, ent)
+		if !ok {
 			continue
 		}
 		if cfg.TokenEquivalentCharNumber <= 0 {
@@ -189,7 +196,7 @@ func (am *AgentManager) loadAgentsLocked() {
 		if cfg.EmotionalExpressiveness == "" {
 			cfg.EmotionalExpressiveness = "balanced"
 		}
-		profiles = append(profiles, profile{name, raw, cfg})
+		profiles = append(profiles, profile{ent.Name(), raw, cfg})
 	}
 	policies, importLegacy, err := am.keys.ReadToolPolicies(team)
 	if err == nil && importLegacy && len(profiles) != 0 {
