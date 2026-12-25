@@ -49,27 +49,23 @@ func (b *officeFile) word() error {
 		return errors.New("missing Word body")
 	}
 	if len(b.Ops) == 0 {
-		for i, p := range body.FindElements(".//p") {
-			_, s := wordRuns(p)
-			if !b.line(i+1, s) {
-				break
-			}
-		}
-		return nil
+		return b.inspectWord(body)
 	}
 
 	if body.NamespaceURI() != "" && body.Space != "w" {
 		body.CreateAttr("xmlns:w", body.NamespaceURI())
 	}
 	extra := wordExtras{parts: officeParts{}, body: body}
+	refreshFigures := false
 	for i, op := range b.Ops {
-		if i%16 == 0 {
+		refreshFigures = refreshFigures || op.Numbered || op.Caption != ""
+		if i%16 == 0 || op.Op == "image" {
 			if err = b.checkpoint(); err != nil {
 				return err
 			}
 		}
 		switch op.Op {
-		case "header", "footer", "image", "bullet", "toc", "margins", "hyperlink":
+		case "format", "format_image", "format_table", "page", "number", "header", "footer", "image", "bullet", "toc", "margins", "hyperlink":
 			if err := extra.add(b, op); err != nil {
 				return fmt.Errorf("operation %d: %w", i+1, err)
 			}
@@ -113,11 +109,25 @@ func (b *officeFile) word() error {
 					grid.CreateElement("w:gridCol").CreateAttr("w:w", strconv.Itoa(9000/len(op.Rows[0])))
 				}
 			}
-			if section := body.SelectElement("sectPr"); section != nil {
-				body.InsertChildAt(section.Index(), item)
-			} else {
-				body.AddChild(item)
+			if err = extra.place(item, op); err != nil {
+				return fmt.Errorf("operation %d: %w", i+1, err)
 			}
+			if item.Tag == "tbl" {
+				err = formatWordTable(item, op)
+			} else {
+				formatWordParagraph(item, op)
+			}
+			if err != nil {
+				return fmt.Errorf("operation %d: %w", i+1, err)
+			}
+		}
+	}
+	if refreshFigures {
+		cacheWordFigures(body)
+	}
+	if extra.numbering != nil {
+		if err = extra.parts.xml("word/numbering.xml", extra.numbering); err != nil {
+			return err
 		}
 	}
 	if err = extra.parts.xml("word/document.xml", tree); err != nil {
@@ -144,19 +154,7 @@ func addWordBlock(doc *docx.RootDoc, op officeOp) error {
 		return err
 	case "paragraph":
 		p := doc.AddEmptyParagraph()
-		run := p.AddText(op.Text)
-		if op.Bold {
-			run.Bold(true)
-		}
-		if op.Italic {
-			run.Italic(true)
-		}
-		if op.Size > 0 {
-			run.Size(uint64(op.Size))
-		}
-		if op.Color != "" {
-			run.Color(op.Color)
-		}
+		p.AddText(op.Text)
 	case "page_break":
 		doc.AddPageBreak()
 	case "table":
@@ -183,10 +181,7 @@ func addWordBlock(doc *docx.RootDoc, op officeOp) error {
 func wordRuns(p *etree.Element) ([]*etree.Element, string) {
 	var s strings.Builder
 	var runs []*etree.Element
-	for _, t := range p.FindElements(".//t") {
-		if t.NamespaceURI() != p.NamespaceURI() {
-			continue
-		}
+	for _, t := range wordDescendants(p, "t") {
 		runs = append(runs, t)
 		s.WriteString(t.Text())
 	}
@@ -197,7 +192,7 @@ func wordRuns(p *etree.Element) ([]*etree.Element, string) {
 // and distribute untouched text back to its original formatting.
 func (b *officeFile) replaceWord(body *etree.Element, find, repl string) (bool, error) {
 	changed := false
-	for _, p := range body.FindElements(".//p") {
+	for _, p := range wordParagraphs(body) {
 		runs, text := wordRuns(p)
 		if !strings.Contains(text, find) {
 			continue

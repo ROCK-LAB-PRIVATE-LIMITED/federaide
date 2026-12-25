@@ -12,9 +12,9 @@ func officeDefinition(kind string) llm.ToolDefinition {
 	var description, ops, fields string
 	switch kind {
 	case "docx":
-		ops = "heading paragraph table page_break replace image header footer toc hyperlink bullet margins"
-		fields = "text find level size bold italic color rows image width height url top right bottom left"
-		description = "Word. Append heading (text, level 0 title or 1-9), paragraph (text, optional bold, italic, size in points, color), table (rows), or page_break. On edit, replace all literal find with text within body paragraphs including table cells, even across runs. image uses workspace PNG/JPEG image, width and height in points, text for alt. header/footer sets default text for final section. toc inserts a table of contents field (refresh in Word). hyperlink uses url and text. bullet uses text. margins sets top/right/bottom/left in points."
+		ops = "heading paragraph table page_break replace image header footer toc hyperlink bullet number margins page format format_image format_table"
+		fields = "text find level size bold italic color rows image width height url top right bottom left align font underline strike highlight space_before space_after line_spacing first_line wrap caption numbered border fill vertical columns paper orientation page_number paragraph before after effects style_id run_style shading"
+		description = "Word. read returns current 1-based paragraph numbers including images, captions and table cells. Insert blocks at end or use before/after paragraph number. For multiple images work from highest paragraph number down as captions shift later indices. Target one picture per paragraph. For edits target paragraph N via format, format_image or format_table (any cell). heading uses text and level 0 title or 1-9. paragraph, bullet and number use text (list level 0-8). Use style_id for existing paragraph or table style IDs, run_style for character style ID, shading for text background. effects accepts caps, small_caps, double_strike, outline, shadow, emboss, imprint, hidden, no_proof, snap_to_grid. Prefix an effect or bold/italic/underline/strike with - to disable. Formatting: align left/center/right/justify, font, size in points, bold, italic, underline, strike, color, highlight (Word name e.g. yellow), space_before/space_after and first_line in points (negative hanging), line_spacing multiplier. image uses workspace PNG/JPEG image and text for alt. image and format_image support align left/center/right, width or height in points (one keeps ratio, both exact, omitted fits new images to page), wrap inline/square/tight/top_bottom, caption for visible text, numbered for Figure field. Use inline for attached captions. table uses rows; columns is an array of widths in points, border and fill are colors, align controls cell text, vertical top/center/bottom. page sets paper a3/a4/letter/legal and orientation portrait/landscape. margins sets top/right/bottom/left in points. header/footer set default text for final section with optional page_number. toc inserts a Word field. Refresh fields in Word. hyperlink uses url and text. page_break starts a page. replace changes literal find to text across runs in body and tables."
 	case "xlsx":
 		ops = "add_sheet rename_sheet write formula style width merge unmerge table chart image pivot conditional validation sparkline freeze"
 		fields = "sheet cell end text title rows numbers size bold italic color fill width image kind target group value criteria"
@@ -31,15 +31,23 @@ func officeDefinition(kind string) llm.ToolDefinition {
 		case "rows":
 			props[field] = map[string]any{"type": "array", "items": map[string]any{"type": "array", "items": map[string]any{"type": "string"}}}
 			continue
-		case "numbers", "bold", "italic":
+		case "effects":
+			props[field] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
+			continue
+		case "columns":
+			props[field] = map[string]any{"type": "array", "items": map[string]any{"type": "integer"}}
+			continue
+		case "line_spacing":
+			typ = "number"
+		case "numbers", "bold", "italic", "underline", "strike", "numbered", "page_number":
 			typ = "boolean"
-		case "x", "y", "size", "width", "height", "top", "right", "bottom", "left", "layout", "shape", "slide", "to", "level":
+		case "paragraph", "before", "after", "first_line", "space_before", "space_after", "x", "y", "size", "width", "height", "top", "right", "bottom", "left", "layout", "shape", "slide", "to", "level":
 			typ = "integer"
 		}
 		props[field] = map[string]any{"type": typ}
 	}
 	return llm.ToolDefinition{Type: "function", Function: llm.FunctionDefinition{
-		Name: kind, Description: "Create or edit a workspace ." + kind + " file. Inspect it with read first when editing. create needs a new path. edit updates path in place or saves a copy to a new output_path. Operations run in order, all or nothing. rows is a matrix of strings. Colors are RRGGBB. " + description,
+		Name: kind, Description: "Create or edit a workspace ." + kind + " file. Prefer this native tool over Bash for supported edits. Inspect with read before editing and verify saved changes with read before reporting success. create needs a new path. edit updates path in place or saves a copy to a new output_path. Operations run in order, all or nothing. rows is a matrix of strings. Colors are RRGGBB. " + description,
 		Parameters: map[string]any{
 			"type": "object", "required": []string{"action", "path", "operations"},
 			"properties": map[string]any{

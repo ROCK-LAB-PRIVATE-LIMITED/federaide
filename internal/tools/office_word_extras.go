@@ -18,6 +18,9 @@ type wordExtras struct {
 	rels, types *etree.Document
 	parts       officeParts
 	next        int
+	numbering   *etree.Document
+	lists       map[string]string
+	drawingID   int
 }
 
 func (e *wordExtras) prepare(b *officeFile) error {
@@ -73,10 +76,16 @@ func wordText(parent *etree.Element, text string) {
 }
 
 func (e *wordExtras) add(b *officeFile, o officeOp) error {
+	if o.Op == "format" || o.Op == "format_image" || o.Op == "format_table" {
+		return e.edit(b, o)
+	}
 	sec := e.body.SelectElement("sectPr")
-	if o.Op == "header" || o.Op == "footer" || o.Op == "margins" {
+	if o.Op == "header" || o.Op == "footer" || o.Op == "margins" || o.Op == "page" {
 		if sec == nil {
 			sec = child(e.body, "w:sectPr")
+		}
+		if o.Op == "page" {
+			return wordPage(sec, o)
 		}
 		if o.Op == "margins" {
 			m := sec.SelectElement("pgMar")
@@ -105,7 +114,12 @@ func (e *wordExtras) add(b *officeFile, o officeOp) error {
 		}
 		root := doc.CreateElement(tag)
 		root.CreateAttr("xmlns:w", wordNS)
-		wordText(child(root, "w:p"), o.Text)
+		hp := child(root, "w:p")
+		wordText(hp, o.Text)
+		if o.PageNumber {
+			wordField(hp, "PAGE", "1")
+		}
+		formatWordParagraph(hp, o)
 		if err := e.parts.xml("word/"+name, doc); err != nil {
 			return err
 		}
@@ -119,14 +133,14 @@ func (e *wordExtras) add(b *officeFile, o officeOp) error {
 		return nil
 	}
 	p := etree.NewElement("w:p")
-	if sec == nil {
-		e.body.AddChild(p)
-	} else {
-		e.body.InsertChildAt(sec.Index(), p)
+	if err := e.place(p, o); err != nil {
+		return err
 	}
 	switch o.Op {
-	case "bullet":
-		child(child(p, "w:pPr"), "w:pStyle", "w:val", "ListBullet")
+	case "bullet", "number":
+		if err := e.list(b, p, o); err != nil {
+			return err
+		}
 		wordText(p, o.Text)
 	case "toc":
 		child(child(p, "w:r"), "w:fldChar", "w:fldCharType", "begin", "w:dirty", "true")
@@ -152,9 +166,7 @@ func (e *wordExtras) add(b *officeFile, o officeOp) error {
 		}
 		child(run, "w:t").SetText(o.Text)
 	case "image":
-		if o.Width <= 0 || o.Height <= 0 {
-			return errors.New("image needs width and height in points")
-		}
+
 		if err := e.prepare(b); err != nil {
 			return err
 		}
@@ -165,12 +177,15 @@ func (e *wordExtras) add(b *officeFile, o officeOp) error {
 		name := e.newPart(b, "media/fed", strings.TrimPrefix(mime, "image/"), mime)
 		e.parts["word/"+name] = data
 		id := e.link("image", name)
-		w, h := fmt.Sprint(o.Width*12700), fmt.Sprint(o.Height*12700)
+		w, h, err := e.imageSize(data, o)
+		if err != nil {
+			return err
+		}
 		drawing := child(child(p, "w:r"), "w:drawing")
 		const ns = "http://schemas.openxmlformats.org/drawingml/2006/"
 		inline := child(drawing, "wp:inline", "xmlns:wp", ns+"wordprocessingDrawing", "xmlns:a", ns+"main", "xmlns:pic", ns+"picture")
 		child(inline, "wp:extent", "cx", w, "cy", h)
-		child(inline, "wp:docPr", "id", fmt.Sprint(1000000+e.next), "name", name, "descr", o.Text)
+		child(inline, "wp:docPr", "id", e.nextDrawingID(), "name", name, "descr", o.Text)
 		pic := child(child(child(inline, "a:graphic"), "a:graphicData", "uri", ns+"picture"), "pic:pic")
 		nv := child(pic, "pic:nvPicPr")
 		child(nv, "pic:cNvPr", "id", "0", "name", name)
@@ -183,6 +198,8 @@ func (e *wordExtras) add(b *officeFile, o officeOp) error {
 		child(x, "a:off", "x", "0", "y", "0")
 		child(x, "a:ext", "cx", w, "cy", h)
 		child(child(props, "a:prstGeom", "prst", "rect"), "a:avLst")
+		return formatWordImage(p, inline, o)
 	}
+	formatWordParagraph(p, o)
 	return nil
 }

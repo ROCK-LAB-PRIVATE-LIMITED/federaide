@@ -35,6 +35,15 @@ done
         test "$(cat "$target-frames/count.txt")" = 1
         test -s "$target-frames/"*.png
 
+        cp "$target-pages/"*.png picture.png
+        printf '%s' '{"path":"picture.docx","create":true,"ops":[{"op":"image","image":"picture.png"}]}' |
+            "./$target" --office-worker > picture.docx
+        printf '%s' '{"path":"picture.docx","ops":[{"op":"format_image","paragraph":1,"align":"center","caption":"Worker figure","numbered":true}]}' |
+            "./$target" --office-worker > edited.docx
+        printf '%s' '{"path":"edited.docx"}' | "./$target" --office-worker > preview.txt
+        grep -F 'align=center image' preview.txt
+        grep -F 'Figure 1. Worker figure' preview.txt
+
         # Both entry points must route Office jobs before launching the UI.
         for format in docx xlsx pptx; do
             case "$format" in

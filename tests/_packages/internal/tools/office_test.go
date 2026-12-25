@@ -252,3 +252,98 @@ func mustOfficePart(t *testing.T, z *zip.Reader, name string) io.Reader {
 	t.Cleanup(func() { f.Close() })
 	return f
 }
+
+func TestWordExistingImageCaptions(t *testing.T) {
+	dir := t.TempDir()
+	var pngData bytes.Buffer
+	if err := png.Encode(&pngData, image.NewRGBA(image.Rect(0, 0, 4, 2))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "pic.png"), pngData.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	const name = "figures.docx"
+	write := func(action string, ops ...officeOp) string {
+		return WriteOffice(t.Context(), dir, "docx", map[string]any{"action": action, "path": name, "operations": ops})
+	}
+	must := func(msg string) {
+		t.Helper()
+		if !strings.HasPrefix(msg, "Successfully") {
+			t.Fatal(msg)
+		}
+	}
+	must(write("create", officeOp{Op: "image", Image: "pic.png", Text: "first"}, officeOp{Op: "paragraph", Text: "Body"}, officeOp{Op: "image", Image: "pic.png", Wrap: "tight"}))
+	first := officeOp{Op: "format_image", Paragraph: 1, Align: "center", Caption: "One & two", Numbered: true, Width: 100}
+	last := officeOp{Op: "format_image", Paragraph: 3, Align: "center", Caption: "Second", Numbered: true, Wrap: "inline"}
+	must(write("edit", last, first))
+	first.Caption = "Revised & verified"
+	must(write("edit", first))
+	read := ReadPath(t.Context(), dir, name, 0, 0, 0, 0, nil)
+	for _, want := range []string{"1:  [align=center image width=100.00 height=50.00 alt=first wrap=inline", "2: Figure 1. Revised & verified", "3: Body", "4:  [align=center image", "5: Figure 2. Second"} {
+		if !strings.Contains(read, want) {
+			t.Fatalf("missing %q in %s", want, read)
+		}
+	}
+	saved := func() []byte {
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	before := saved()
+	z, err := zip.NewReader(bytes.NewReader(before), int64(len(before)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	main, err := z.Open("word/document.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer main.Close()
+	doc := etree.NewDocument()
+	if _, err = doc.ReadFrom(main); err != nil {
+		t.Fatal(err)
+	}
+	ps := doc.FindElements("./document/body/p")
+	if len(ps) != 5 {
+		t.Fatal(len(ps))
+	}
+	for _, i := range []int{0, 3} {
+		if ps[i].FindElement("./r/drawing/inline/graphic/graphicData/pic") == nil || ps[i].FindElement("./pPr/keepNext") == nil || ps[i+1].FindElement("./pPr/pStyle[@w:val='Caption']") == nil || ps[i+1].SelectElement("fldSimple") == nil {
+			t.Fatal("missing picture or caption", i)
+		}
+		for _, p := range ps[i : i+2] {
+			if p.FindElement("./pPr/jc[@w:val='center']") == nil {
+				t.Fatal("not centered", i)
+			}
+		}
+	}
+	for _, bad := range []officeOp{{Op: "format_image", Paragraph: 3, Align: "center"}, {Op: "format", Paragraph: 1, Caption: "ignored"}, {Op: "format_image", Paragraph: 1, Align: "justify"}} {
+		if msg := write("edit", officeOp{Op: "paragraph", Text: "discard"}, bad); !strings.HasPrefix(msg, "Error") || !bytes.Equal(before, saved()) {
+			t.Fatal(msg)
+		}
+	}
+}
+
+func TestWordFormattingPreview(t *testing.T) {
+	dir := t.TempDir()
+	write := func(action string, ops ...officeOp) {
+		t.Helper()
+		if msg := WriteOffice(t.Context(), dir, "docx", map[string]any{"action": action, "path": "test.docx", "operations": ops}); !strings.HasPrefix(msg, "Successfully") {
+			t.Fatal(msg)
+		}
+	}
+	write("create", officeOp{Op: "page", Paper: "a4", Orientation: "landscape"}, officeOp{Op: "paragraph", Text: "Body", Bold: true}, officeOp{Op: "table", Rows: [][]string{{"A", "B"}}}, officeOp{Op: "number", Level: 2, Text: "End"})
+	indent := -12
+	write("edit", officeOp{Op: "format_table", Paragraph: 2, Columns: []int{90, 110}, Fill: "FFFFFF", Border: "112233", Vertical: "center"}, officeOp{Op: "format", Paragraph: 1, Align: "justify", Effects: []string{"-bold", "small_caps"}, Font: "Arial", Shading: "ABCDEF", Highlight: "yellow", LineSpacing: 1.5, FirstLine: &indent, Underline: true}, officeOp{Op: "heading", Text: "Intro", Before: 1, Level: 1})
+	got := ReadPath(t.Context(), dir, "test.docx", 0, 0, 0, 0, nil)
+	for _, want := range []string{"landscape", "1: Intro", "2: Body", "align=justify", "first_line=-12", "line_spacing=1.5", "small_caps", "underline", "font=Arial", "shading=ABCDEF", "highlight=yellow", "3: A", "vertical=center", "width=90", "border=112233", "4: B", "width=110", "5: End", "level=2"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("missing %q in %s", want, got)
+		}
+	}
+	if strings.Contains(got, "bold") {
+		t.Fatal(got)
+	}
+}

@@ -24,12 +24,25 @@ import (
 // Operations are applied in order. The output is published only after the
 // entire job succeeds. The worker never opens a destination path.
 type officeOp struct {
-	Kind, URL, Font, Target, Group, Value, Criteria             string
-	Top, Right, Bottom, Left, Layout, Shape                     int
-	Op, Text, Find, Title, Sheet, Cell, End, Color, Fill, Image string
-	Bold, Italic, Numbers                                       bool
-	Level, Size, Slide, To, X, Y, Width, Height                 int
-	Rows                                                        [][]string
+	StyleID                                                               string `json:"style_id,omitempty"`
+	RunStyle                                                              string `json:"run_style,omitempty"`
+	Shading                                                               string
+	Effects                                                               []string
+	Align, Wrap, Caption, Highlight, Paper, Orientation, Border, Vertical string
+	Underline, Strike, Numbered                                           bool
+	Paragraph, Before, After                                              int
+	Columns                                                               []int
+	LineSpacing                                                           float64 `json:"line_spacing,omitempty"`
+	SpaceBefore                                                           *int    `json:"space_before,omitempty"`
+	SpaceAfter                                                            *int    `json:"space_after,omitempty"`
+	FirstLine                                                             *int    `json:"first_line,omitempty"`
+	PageNumber                                                            bool    `json:"page_number,omitempty"`
+	Kind, URL, Font, Target, Group, Value, Criteria                       string
+	Top, Right, Bottom, Left, Layout, Shape                               int
+	Op, Text, Find, Title, Sheet, Cell, End, Color, Fill, Image           string
+	Bold, Italic, Numbers                                                 bool
+	Level, Size, Slide, To, X, Y, Width, Height                           int
+	Rows                                                                  [][]string
 }
 type officeJob struct {
 	Path                    string
@@ -249,7 +262,7 @@ func (b *officeFile) line(n int, s string) bool {
 	}
 	left := max(0, budget-b.preview.Len())
 	if len(s) >= left {
-		for left > 0 && !utf8.RuneStart(s[left]) {
+		for left > 0 && left < len(s) && !utf8.RuneStart(s[left]) {
 			left--
 		}
 		b.preview.WriteString(s[:left])
@@ -268,11 +281,16 @@ func (j officeJob) checkOperations(low bool) error {
 		if op.Size < 0 || op.Size > 400 || op.X < -10000 || op.X > 10000 || op.Y < -10000 || op.Y > 10000 || op.Width < 0 || op.Width > 10000 || op.Height < 0 || op.Height > 10000 {
 			return fmt.Errorf("operation %d: invalid size or position", i+1)
 		}
-		for _, s := range []string{op.Color, op.Fill} {
+		for _, s := range []string{op.Color, op.Fill, op.Border, op.Shading} {
 			if s != "" {
 				if _, err := hex.DecodeString(s); len(s) != 6 || err != nil {
 					return fmt.Errorf("operation %d: use RRGGBB colors", i+1)
 				}
+			}
+		}
+		if officeExt(j.Path) == ".docx" {
+			if err := op.checkWord(); err != nil {
+				return fmt.Errorf("operation %d: %w", i+1, err)
 			}
 		}
 		for _, row := range op.Rows {

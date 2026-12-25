@@ -103,7 +103,36 @@ Each tool checks write permissions. Creation requires a new path. Edits update t
 
 On iPhone, iSH runs one Office worker at a time. File size is limited to 8 MiB, expanded input to 20 MiB and each worker request to 512 KiB. Large images, complex XML and sparse worksheets have additional memory guards. Split large requests into smaller edits.
 
-Word also supports images, headers, footers, margins in points, bullets, hyperlinks and a table of contents field. Refresh that field in Word to populate it. Excel supports pivot tables, conditional formatting, dropdown lists, frozen panes, sparklines and column, bar, line, pie, area, doughnut and scatter charts. PowerPoint supports layout selection, theme fonts and accent colour, geometric shapes, image or solid backgrounds, transitions and click-to-appear or fade entrances on slides without existing animation timing.
+Excel supports pivot tables, conditional formatting, dropdown lists, frozen panes, sparklines and column, bar, line, pie, area, doughnut and scatter charts. PowerPoint supports layout selection, theme fonts and accent colour, geometric shapes, image or solid backgrounds, transitions and click-to-appear or fade entrances on slides without existing animation timing.
+
+#### Editing Word documents
+
+Use `read` first. It numbers paragraphs in document order, including pictures, captions and table cells. To center an existing picture in paragraph 7 and add a visible caption, pass this request to `docx`.
+
+```json
+{
+  "action": "edit",
+  "path": "report.docx",
+  "output_path": "review.docx",
+  "operations": [
+    {"op": "format_image", "paragraph": 7, "align": "center", "wrap": "inline",
+     "caption": "Survey area", "numbered": true}
+  ]
+}
+```
+
+Use one picture per target paragraph. For several pictures, edit from the highest paragraph number down because inserting a caption shifts subsequent paragraphs. A new caption follows the picture. Editing it again updates the adjacent Caption paragraph. Complex captions with bookmarks or links require separate editing. Use `text` for alternative text. Specify just `width` or `height` in points to preserve proportions. Floating pictures support `square`, `tight` and `top_bottom` wrapping.
+
+Read the saved file and check both the image alignment and the following caption. The preview reports direct formatting and samples the first run of each paragraph. Check inherited styles and pagination in Word and refresh fields for final figure numbers, page numbers and the table of contents.
+
+| Operation | Options |
+| --- | --- |
+| `format` | Target a paragraph by number. Set alignment, font, point size, color, highlight, shading, emphasis, line spacing, space before and after, or first-line indent. Negative indent gives a hanging indent. |
+| `format_table` | Target a cell paragraph. Set column widths in points, borders, fill, vertical alignment and cell text formatting. |
+| `paragraph`, `heading`, `bullet`, `number`, `table`, `image`, `hyperlink`, `page_break`, `toc` | Append or insert using `before` or `after` with a paragraph number. List levels run from 0 to 8. |
+| `page`, `margins`, `header`, `footer` | Set final-section paper size, orientation, margins in points and default header or footer text with optional `page_number`. |
+
+For text and tables, `style_id` references an existing paragraph or table style. Use `run_style` for a character style. The `effects` array supports bold, italic, underline, strike, double_strike, caps, small_caps, outline, shadow, emboss, imprint, hidden, no_proof and snap_to_grid. A leading minus disables an effect, for example `["-bold", "small_caps"]`.
 
 ### Search for images
 
