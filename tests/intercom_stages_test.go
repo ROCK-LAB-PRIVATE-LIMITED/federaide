@@ -391,14 +391,17 @@ func TestIntercomLiveNestedQueue(t *testing.T) {
 	defer o.Abort()
 	sendChatCommand(p, "@@Ada @@Ben then @Rita")
 	pair := intercomGroup(t, calls, "Ada", "Ben")
-	capture.waitFor(t, "Queue: Rita")
+	capture.waitFor(t, "▶ Now: [Ada ∥ Ben] → Rita")
 	pair["Ada"].reply <- "@@Cal @@Dan compare"
-	capture.waitFor(t, "Ada › [Cal ∥ Dan] → ↩ Ada → Rita")
+	capture.waitFor(t, "▶ Now: [Ben] → Ada › [Cal ∥ Dan] → ↩ Ada → Rita")
 	pair["Ben"].reply <- "finished"
 	nested := intercomGroup(t, calls, "Cal", "Dan")
+	capture.waitFor(t, "▶ Now: Ada › [Cal ∥ Dan] → ↩ Ada → Rita")
 	nested["Dan"].reply <- "complete"
 	nested["Cal"].reply <- "complete"
-	intercomGroup(t, calls, "Ada")["Ada"].reply <- "combined"
+	review := intercomGroup(t, calls, "Ada")["Ada"]
+	capture.waitFor(t, "▶ Now: ↩ Ada → Rita")
+	review.reply <- "combined"
 	intercomGroup(t, calls, "Rita")["Rita"].reply <- "done"
 	waitForChatIdle(t, o)
 }
@@ -436,6 +439,10 @@ func TestIntercomReturnCanDelegateAgain(t *testing.T) {
 	intercomGroup(t, calls, "Cal")["Cal"].reply <- "cal-one"
 	intercomGroup(t, calls, "Ada")["Ada"].reply <- "@Cal again @Ada finish"
 	second := intercomGroup(t, calls, "Cal")["Cal"]
+	_, steps, _, _ := o.QueueDisplay()
+	if len(steps) != 3 || !steps[0].Active || !slices.Equal(steps[0].Path, []string{"Ada"}) || !steps[1].Review || !slices.Equal(steps[1].Path, []string{"Ada"}) {
+		t.Fatalf("review nested inside itself: %+v", steps)
+	}
 	assertChatMarkers(t, second.Messages, []string{"cal-one"}, []string{"ben-secret"})
 	second.reply <- "cal-two"
 	review := intercomGroup(t, calls, "Ada")["Ada"]
@@ -443,6 +450,100 @@ func TestIntercomReturnCanDelegateAgain(t *testing.T) {
 	review.reply <- "finally-done"
 	final := intercomGroup(t, calls, "Rita")["Rita"]
 	assertChatMarkers(t, final.Messages, []string{"finally-done", "ben-secret"}, nil)
+	final.reply <- "done"
+	waitForChatIdle(t, o)
+}
+
+func TestIntercomWaitingDispatcher(t *testing.T) {
+	o, calls := intercomFixture(t)
+	if err := o.SubmitPrompt("demonstrate hybrid work"); err != nil {
+		t.Fatal(err)
+	}
+	intercomGroup(t, calls, "Rita")["Rita"].reply <- "@@Ada @@Ben then @Rita synthesize"
+	pair := intercomGroup(t, calls, "Ada", "Ben")
+	pair["Ada"].reply <- "<AGENT_INTERCOM sender=\"Ben\">\n@Rita ada-complete\n</AGENT_INTERCOM>"
+	pair["Ben"].reply <- "@@rita thanks @Cal independent check"
+	cal := intercomGroup(t, calls, "Cal")["Cal"]
+	assertChatMarkers(t, cal.Messages, nil, []string{"ada-complete"})
+	cal.reply <- "@Rita @Ben @Ada check-complete"
+	review := intercomGroup(t, calls, "Ben")["Ben"]
+	assertChatMarkers(t, review.Messages, []string{"check-complete"}, []string{"ada-complete"})
+	review.reply <- "@Rita ben-complete"
+	final := intercomGroup(t, calls, "Rita")["Rita"]
+	assertChatMarkers(t, final.Messages, []string{"ada-complete", "ben-complete", "check-complete"}, nil)
+	final.reply <- "done"
+	waitForChatIdle(t, o)
+}
+
+func TestIntercomNoMemoryReviewBrake(t *testing.T) {
+	o, calls := intercomFixture(t)
+	o.ClearAllContexts(true)
+	if err := o.Sessions.SaveSessionNameMap(map[string]string{o.Sessions.CurrentSessionID(): "review brake"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := o.SubmitPrompt("delegate and synthesize"); err != nil {
+		t.Fatal(err)
+	}
+	intercomGroup(t, calls, "Rita")["Rita"].reply <- "@@Ada @@Ben independently then @Rita synthesize"
+	pair := intercomGroup(t, calls, "Ada", "Ben")
+	pair["Ben"].reply <- "ben-private"
+	pair["Ada"].reply <- "@Cal check"
+	intercomGroup(t, calls, "Cal")["Cal"].reply <- "cal-result"
+	intercomGroup(t, calls, "Ada")["Ada"].reply <- "@user clarify"
+	waitForChatIdle(t, o)
+	if _, steps, paused, _ := o.QueueDisplay(); !paused || len(steps) != 2 || !steps[0].Review || !slices.Equal(steps[0].Path, []string{"Rita", "Ada"}) {
+		t.Fatal(steps, paused)
+	}
+	if err := o.SubmitPrompt("@resume proceed-fixture"); err != nil {
+		t.Fatal(err)
+	}
+	review := intercomGroup(t, calls, "Ada")["Ada"]
+	assertChatMarkers(t, review.Messages, []string{"proceed-fixture", "cal-result"}, []string{"ben-private"})
+	review.reply <- "@Rita review-finished"
+	final := intercomGroup(t, calls, "Rita")["Rita"]
+	assertChatMarkers(t, final.Messages, []string{"ben-private", "review-finished", "cal-result"}, nil)
+	final.reply <- "done"
+	waitForChatIdle(t, o)
+}
+
+func TestIntercomNestedSerialDispatcher(t *testing.T) {
+	o, calls := intercomFixture(t)
+	if err := o.SubmitPrompt("start"); err != nil {
+		t.Fatal(err)
+	}
+	intercomGroup(t, calls, "Rita")["Rita"].reply <- "@Ada lead @Rita conclude"
+	intercomGroup(t, calls, "Ada")["Ada"].reply <- "@Cal investigate"
+	intercomGroup(t, calls, "Cal")["Cal"].reply <- "@Ada @Rita reporting @Dan verify"
+	intercomGroup(t, calls, "Dan")["Dan"].reply <- "verified-result"
+	final := intercomGroup(t, calls, "Rita")["Rita"]
+	assertChatMarkers(t, final.Messages, []string{"verified-result"}, nil)
+	final.reply <- "done"
+	waitForChatIdle(t, o)
+}
+
+func TestIntercomReviewRoundsStayFlat(t *testing.T) {
+	o, calls := intercomFixture(t)
+	if err := o.SubmitPrompt("parallel review"); err != nil {
+		t.Fatal(err)
+	}
+	intercomGroup(t, calls, "Rita")["Rita"].reply <- "@@Ada @@Ben then @Rita synthesize"
+	pair := intercomGroup(t, calls, "Ada", "Ben")
+	pair["Ben"].reply <- "other-branch"
+	current := pair["Ada"]
+	for i := range 10 {
+		current.reply <- "@Cal verify"
+		delegate := intercomGroup(t, calls, "Cal")["Cal"]
+		_, steps, _, _ := o.QueueDisplay()
+		if len(steps) != 3 || !steps[0].Active || !slices.Equal(steps[0].Path, []string{"Rita", "Ada"}) || !steps[1].Review || !slices.Equal(steps[1].Path, []string{"Rita", "Ada"}) {
+			t.Fatalf("round %d: %+v", i, steps)
+		}
+		delegate.reply <- "@Rita checked"
+		current = intercomGroup(t, calls, "Ada")["Ada"]
+		assertChatMarkers(t, current.Messages, nil, []string{"other-branch"})
+	}
+	current.reply <- "@Rita final-check"
+	final := intercomGroup(t, calls, "Rita")["Rita"]
+	assertChatMarkers(t, final.Messages, []string{"other-branch", "final-check"}, nil)
 	final.reply <- "done"
 	waitForChatIdle(t, o)
 }

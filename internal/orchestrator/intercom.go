@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/rock-lab/fedlite/internal/i18n"
@@ -29,6 +30,7 @@ type assignment struct {
 	name, origin          string
 	index                 int
 	review, running, done bool
+	returnDue             bool
 	view                  *session.SessionManager
 	children              []*stage
 	follow                turnPrompt
@@ -46,30 +48,37 @@ func stagesFor(plan []session.MentionStage, origin string) []*stage {
 	return stages
 }
 
-// QueueStep is a pending stage. Path identifies the enclosing delegates.
+// QueueStep describes a live or pending stage. Path identifies the enclosing delegates.
 type QueueStep struct {
-	Path, Names      []string
-	Parallel, Review bool
+	Path, Names              []string
+	Parallel, Review, Active bool
 }
 
-func pending(stages []*stage, path []string, steps *[]QueueStep) {
+func collectSteps(stages []*stage, path []string, steps *[]QueueStep, showActive bool) {
 	for _, s := range stages {
 		if s.joined {
 			continue
 		}
 		q := QueueStep{Path: path, Parallel: s.parallel}
 		for _, a := range s.members {
-			if !a.running && !a.done {
+			if !a.review && !a.done && (!a.running || showActive) {
+				q.Active = a.running
 				q.Names = append(q.Names, a.name)
-				q.Review = a.review
 			}
 		}
 		if len(q.Names) > 0 {
 			*steps = append(*steps, q)
 		}
 		for _, a := range s.members {
-			if len(a.children) > 0 {
-				pending(a.children, append(slices.Clone(path), a.name), steps)
+			if len(a.children) > 0 || a.returnDue || a.review {
+				branch := append(slices.Clone(path), a.name)
+				if a.review && !a.done && (!a.running || showActive) {
+					*steps = append(*steps, QueueStep{Path: branch, Names: []string{a.name}, Review: true, Active: a.running})
+				}
+				collectSteps(a.children, branch, steps, showActive)
+				if a.returnDue {
+					*steps = append(*steps, QueueStep{Path: branch, Names: []string{a.name}, Review: true})
+				}
 			}
 		}
 	}
@@ -79,20 +88,34 @@ func (o *Orchestrator) busyLocked() bool {
 	return len(o.runningAgents) > 0 || o.isCompressing || o.flow != nil && !o.flow.paused
 }
 
-func (o *Orchestrator) queueLocked() (steps []QueueStep) {
+func (o *Orchestrator) queueLocked(showActive bool) (steps []QueueStep) {
 	if o.flow != nil {
-		pending(o.flow.stages, nil, &steps)
+		collectSteps(o.flow.stages, nil, &steps, showActive)
 	}
 	return
 }
 
 func (o *Orchestrator) QueueStatus() (running []string, queued []QueueStep, paused, busy bool) {
+	return o.queueStatus(false)
+}
+
+// QueueDisplay includes the executing stage in the same snapshot as the
+// pending tree. A single ordinary chat turn needs only its spinner.
+func (o *Orchestrator) QueueDisplay() (running []string, queued []QueueStep, paused, busy bool) {
+	return o.queueStatus(true)
+}
+
+func (o *Orchestrator) queueStatus(display bool) (running []string, queued []QueueStep, paused, busy bool) {
 	o.turnLock.Lock()
 	defer o.turnLock.Unlock()
 	for name := range o.runningAgents {
 		running = append(running, name)
 	}
-	return running, o.queueLocked(), o.flow != nil && o.flow.paused, o.busyLocked()
+	queued = o.queueLocked(display)
+	if display && len(queued) == 1 && queued[0].Active && !queued[0].Parallel && len(queued[0].Path) == 0 && len(o.flow.stages) == 1 {
+		queued = nil
+	}
+	return running, queued, o.flow != nil && o.flow.paused, o.busyLocked()
 }
 
 func (o *Orchestrator) AgentTurnStatus() (running, queued []string, paused, busy bool) {
@@ -107,7 +130,7 @@ func (o *Orchestrator) queuedLocked(name string) bool {
 	if o.flow == nil || o.flow.paused || o.flow.stopping {
 		return false
 	}
-	for _, q := range o.queueLocked() {
+	for _, q := range o.queueLocked(false) {
 		if slices.Contains(q.Names, name) {
 			return true
 		}
@@ -179,7 +202,12 @@ func (c *coordinator) walk(parent *session.SessionManager, stages []*stage, bloc
 			if s.parallel {
 				reserved = append(reserved, a.name)
 			}
-			if a.done {
+			// Protect every dispatcher on the open branch, including
+			// serial intermediaries, regardless of who finished first.
+			if a.origin != "" && a.origin != a.name && !slices.Contains(reserved, a.origin) {
+				reserved = append(reserved, a.origin)
+			}
+			if a.done || a.review {
 				continue
 			}
 			if a.view == nil {
@@ -202,54 +230,30 @@ func (c *coordinator) walk(parent *session.SessionManager, stages []*stage, bloc
 				}
 			}
 		}
-		c.turnLock.Lock()
-		if c.ctx.Err() != nil || c.flow != c.workflow || c.stopping {
-			c.turnLock.Unlock()
-			return false
-		}
-		for _, a := range launch {
-			a.running = true
-			c.runningAgents[a.name] = true
-		}
-		c.turnLock.Unlock()
-		// Only the current stage has live workers. A brake cancels all
-		// siblings immediately while allowing the question itself to finish.
-		contexts := make([]context.Context, len(launch))
-		cancels := make([]context.CancelFunc, len(launch))
-		for i := range launch {
-			contexts[i], cancels[i] = context.WithCancel(c.ctx)
-		}
-		var wg sync.WaitGroup
-		for i, a := range launch {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				defer cancels[i]()
-				stop := func() {
-					c.turnLock.Lock()
-					defer c.turnLock.Unlock()
-					if c.flow != c.workflow || c.stopping {
-						return
-					}
-					c.stopping = true
-					c.asker = a
-					for j, cancel := range cancels {
-						if i != j {
-							cancel()
-						}
-					}
-				}
-				c.execute(contexts[i], a, s.parallel, reserved, stop)
-			}()
-		}
-		wg.Wait()
-		if c.stopping || c.ctx.Err() != nil {
+		if !c.launch(launch, s.parallel, reserved) {
 			return false
 		}
 		// Even when a sibling finishes early, only this loop may descend.
 		for _, a := range s.members {
-			if !a.done || !c.walk(a.view, a.children, reserved) {
-				return false
+			// Resume the original participant in place. A review may
+			// delegate again without creating another level of ancestry.
+			for {
+				if !a.done && (!a.review || !c.launch([]*assignment{a}, false, reserved)) {
+					return false
+				}
+				if !c.walk(a.view, a.children, reserved) {
+					return false
+				}
+				if !a.returnDue {
+					break
+				}
+				c.turnLock.Lock()
+				a.children = nil
+				a.follow = turnPrompt{}
+				a.done = false
+				a.review = true
+				a.returnDue = false
+				c.turnLock.Unlock()
 			}
 		}
 		if s.parallel {
@@ -263,6 +267,54 @@ func (c *coordinator) walk(parent *session.SessionManager, stages []*stage, bloc
 		s.joined = true
 		s.members = nil
 		c.turnLock.Unlock()
+	}
+	return true
+}
+
+func (c *coordinator) launch(launch []*assignment, parallel bool, reserved []string) bool {
+	c.turnLock.Lock()
+	if c.ctx.Err() != nil || c.flow != c.workflow || c.stopping {
+		c.turnLock.Unlock()
+		return false
+	}
+	for _, a := range launch {
+		a.running = true
+		c.runningAgents[a.name] = true
+	}
+	c.turnLock.Unlock()
+	// Only the current stage has live workers. A brake cancels all
+	// siblings immediately while allowing the question itself to finish.
+	contexts := make([]context.Context, len(launch))
+	cancels := make([]context.CancelFunc, len(launch))
+	for i := range launch {
+		contexts[i], cancels[i] = context.WithCancel(c.ctx)
+	}
+	var wg sync.WaitGroup
+	for i, a := range launch {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer cancels[i]()
+			stop := func() {
+				c.turnLock.Lock()
+				defer c.turnLock.Unlock()
+				if c.flow != c.workflow || c.stopping {
+					return
+				}
+				c.stopping = true
+				c.asker = a
+				for j, cancel := range cancels {
+					if i != j {
+						cancel()
+					}
+				}
+			}
+			c.execute(contexts[i], a, parallel, reserved, stop)
+		}()
+	}
+	wg.Wait()
+	if c.stopping || c.ctx.Err() != nil {
+		return false
 	}
 	return true
 }
@@ -300,9 +352,15 @@ func (c *coordinator) execute(ctx context.Context, a *assignment, parallel bool,
 		hint = fmt.Sprintf("Your current assignment is stage %d of the user’s original dispatch.", a.index)
 	}
 	if a.review {
-		hint = "Your delegates have finished or exhausted retries. Review the available results and complete your assignment."
+		hint = "Your delegates have finished or exhausted retries. Review the available results and complete your original assignment. Report normally without mentioning the dispatcher. Delegate again only if further work is needed."
 	} else if a.origin != "" {
 		hint = fmt.Sprintf("Your current assignment is stage %d of the dispatch from %s. Follow that assignment even if a later message contains other dispatches.", a.index, a.origin)
+	}
+	if parallel || a.review {
+		hint += "\nThis parallel branch is isolated. Return your findings in plain text. The harness runs the remaining stages."
+	}
+	if len(blocked) > 0 {
+		hint += "\nResults are delivered automatically. These agents are unavailable for nested dispatch in this branch: " + strings.Join(blocked, ", ") + "."
 	}
 	for {
 		response := c.runAgentTask(ctx, a.view, agent, a.follow, hint, stop)
@@ -315,7 +373,7 @@ func (c *coordinator) execute(ctx context.Context, a *assignment, parallel bool,
 					return parallel || a.review || len(accepted) == 0
 				}
 				if slices.Contains(blocked, name) {
-					logTo(c.hooks, a.name, i18n.Tf("intercom_blocked", "Cannot dispatch %s inside their open parallel group.", name))
+					logTo(c.hooks, a.name, i18n.Tf("intercom_blocked", "Cannot dispatch %s again inside their own delegation or parallel group.", name))
 					return true
 				}
 				return false
@@ -350,7 +408,7 @@ func (c *coordinator) execute(ctx context.Context, a *assignment, parallel bool,
 			continue
 		}
 		if (parallel || a.review) && len(a.children) > 0 {
-			a.children = append(a.children, &stage{members: []*assignment{{name: a.name, origin: a.name, review: true}}})
+			a.returnDue = true
 		}
 		a.done = true
 		delete(c.turnInputs, a.name)

@@ -606,7 +606,7 @@ func (o *Orchestrator) dispatchAgents(ctx context.Context, sm *session.SessionMa
 			o.turnLock.Unlock()
 			return
 		}
-		for _, q := range o.queueLocked() {
+		for _, q := range o.queueLocked(false) {
 			for _, name := range q.Names {
 				engaged[name] = true
 			}

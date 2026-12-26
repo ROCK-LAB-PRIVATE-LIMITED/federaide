@@ -388,7 +388,7 @@ func formatSubagentProgress(progress map[uint64]react.SubagentProgress) string {
 }
 
 func (m *Model) renderAgentStatus(width int) []string {
-	running, queued, paused, busy := m.orch.QueueStatus()
+	running, queued, paused, busy := m.orch.QueueDisplay()
 	slices.Sort(running)
 	var lines []string
 	agentStyle := func(name string) lipgloss.Style {
@@ -425,6 +425,7 @@ func (m *Model) renderAgentStatus(width int) []string {
 		lines = append(lines, ansi.Truncate(prefix, width, "")+m.rollLine("active-status."+name, strings.TrimPrefix(label, " "), width-ansi.StringWidth(prefix), false))
 	}
 	if len(queued) > 0 {
+		current := ""
 		names := make([]string, 0, len(queued))
 		for _, step := range queued {
 			var group []string
@@ -444,13 +445,33 @@ func (m *Model) renderAgentStatus(width int) []string {
 			if len(step.Path) > 0 {
 				label = m.sty.HeaderMeta.Render(oneLine(safeChatText(strings.Join(step.Path, " › ")))+" › ") + label
 			}
+			if step.Active {
+				current = label
+				continue
+			}
 			names = append(names, label)
 		}
 		title := uiText("queued_agents")
 		if paused {
 			title = uiText("paused_agents")
 		}
-		lines = append(lines, m.rollLine("agent-queue", m.sty.HeaderMeta.Render(title)+" "+strings.Join(names, " → "), width, false))
+		prefix := m.sty.HeaderMeta.Render(title) + " "
+		if current != "" && !paused {
+			prefix = m.sty.DialogTitle.Render("▶ "+uiText("queue_now")) + " "
+			// Pin the marker and current branch while the remaining queue scrolls.
+			available := width - ansi.StringWidth(prefix)
+			if len(names) > 0 {
+				available -= min(available/3, ansi.StringWidth(strings.Join(names, " → "))+3)
+			}
+			if n := ansi.StringWidth(current); n > available {
+				current = ansi.TruncateLeft(current, n-max(1, available)+1, "…")
+			}
+			prefix += current
+			if len(names) > 0 {
+				prefix += " → "
+			}
+		}
+		lines = append(lines, ansi.Truncate(prefix, width, "")+m.rollLine("agent-queue", strings.Join(names, " → "), width-ansi.StringWidth(prefix), false))
 	}
 	return lines
 }
