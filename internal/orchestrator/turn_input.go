@@ -3,8 +3,8 @@ package orchestrator
 import (
 	"context"
 	"slices"
+	"strings"
 
-	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/react"
 	"github.com/rock-lab/fedlite/internal/tools"
 	"github.com/rock-lab/fedlite/internal/video"
@@ -20,10 +20,6 @@ type turnInput struct {
 	started, handlingTool bool
 	beforeTurn            []turnPrompt
 	followUps             []turnPrompt
-}
-
-func hasQueuedAgent(queue []config.AgentConfig, name string) bool {
-	return slices.ContainsFunc(queue, func(agent config.AgentConfig) bool { return agent.Name == name })
 }
 
 func (o *Orchestrator) inputForLocked(name string) *turnInput {
@@ -42,7 +38,7 @@ func (o *Orchestrator) queuePromptLocked(destinations []string, prompt turnPromp
 	}
 	seen := make(map[string]bool, len(destinations))
 	for _, name := range destinations {
-		if !o.runningAgents[name] && !hasQueuedAgent(o.turnQueue, name) && !hasQueuedAgent(o.pausedQueue, name) {
+		if !o.runningAgents[name] && !o.queuedLocked(name) {
 			return false
 		}
 		seen[name] = true
@@ -162,20 +158,19 @@ func (o *Orchestrator) SendSteeringNow() bool {
 	o.turnLock.Lock()
 	o.batchCancel = cancel
 	batchID := o.currentBatchID
-	o.pausedQueue = nil
+
 	clear(o.turnInputs)
-	var agents []config.AgentConfig
+	s := &stage{parallel: len(pending) > 1}
 	for name, messages := range pending {
 		if agent, ok := o.Agents.GetAgent(name); ok {
-			agents = append(agents, agent)
+			s.members = append(s.members, &assignment{name: agent.Name, follow: messages[0]})
 			o.runningAgents[name] = true
 			o.inputForLocked(name).beforeTurn = messages[1:]
 		}
 	}
+	slices.SortFunc(s.members, func(a, b *assignment) int { return strings.Compare(a.name, b.name) })
+	o.flow = &workflow{stages: []*stage{s}}
 	o.turnLock.Unlock()
-	for _, agent := range agents {
-		first := pending[agent.Name][0]
-		go o.runAgentTask(ctx, sm, hooks, agent, first.text, batchID, first)
-	}
+	o.startFlow(ctx, sm, hooks, batchID, "")
 	return true
 }

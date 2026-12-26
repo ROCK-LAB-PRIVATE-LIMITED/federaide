@@ -743,7 +743,7 @@ CONVERSATION TO SUMMARIZE:
 	}
 	finalTokens := EstimateHistoryTokens(newHist, agent)
 
-	threadID := fmt.Sprintf("%s_%s", sm.CurrentSessionID(), agent.Name)
+	threadID := fmt.Sprintf("%s_%s", sm.ToolSessionID(), agent.Name)
 	if err := sm.WhileCurrent(func() error { return db.DeleteThreadCheckpoints(threadID) }); err != nil && logFn != nil {
 		logFn(fmt.Sprintf("Checkpointer sync error: %v", err))
 	}

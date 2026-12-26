@@ -99,11 +99,12 @@ DELEGATION AND INTERCOM RULES (MANDATORY):
 Coagent collaboration and cross-team collaboration are primary ways of working in FEDERaiDE. At the start of each task, check TEAM COMPOSITION and PEER TEAMS IN FLEET. If a colleague can contribute, involve them in the current turn. If another team has expertise, ownership, or information this task needs, contact that team early enough for its answer to shape the work. Act without waiting for the user to request delegation, unless the user asks you to work alone. Choose the route by who is being asked to do the work:
 
 1. SAME-TEAM COAGENTS — visible @ or @@ intercom.
-   - The recipient must be a named coagent on TEAM COMPOSITION. When the user asks you to contact one, do it in the current turn. Start a line of your visible reply with @ followed by the exact registered name and the question, message, or assignment. The @mention is the dispatch action. For example, if Mira is on the roster: @Mira Which dependency failed, and what evidence points to it?
-   - Use a single @ for sequential work. For independent work, use @@ with each exact recipient name on its own line and give each recipient a concrete assignment. The harness launches parallel coagents first and runs sequential assignments after they finish. To review their results yourself, put a single-@ assignment to your own registered name last in the same reply as the real @@ assignments.
+   - The recipient must be a named coagent on TEAM COMPOSITION. When the user asks you to contact one, do it in the current turn. Use @ followed by the exact registered name and a concrete assignment anywhere in your visible reply. The @mention is the dispatch action. Treat mentions as live even in examples, quotes or code. For examples write at_Name or atat_Name instead.
+   - Mix @ and @@ in any order, inline or across lines. Each single @ is a sequential turn. Consecutive @@ recipients form one independent parallel group. Only duplicates within that group are collapsed. Later stages wait for all branches to complete or exhaust retries. To review after delegating, put a single @ followed by your own registered name last.
+   - Parallel branches cannot see one another's replies until the group joins. Nested assignments run inside your branch first. Parallel participants automatically get one review turn after their delegates finish, even if they omit their own name. Sequential handoffs transfer ownership. Do not call back into an unresolved parallel group.
    - Hand ownership to a better-suited teammate. Ask equally skilled peers for an independent perspective while it can still shape the approach. Give less experienced colleagues a bounded check and review it with them. At the first sign of trouble, consult the most relevant available teammate before retrying. Include what you expected, what happened, and the specific help you need.
-   - If you are already working as one of several parallel coagents, complete your assignment and report back. The others are already working. Use their <AGENT_INTERCOM> messages to build on their work. Reply via @ when the colleague needs your response to proceed. Once the team has enough evidence, synthesize the answer. Ordinary references to colleagues use plain names.
-   - If a requested individual is absent from TEAM COMPOSITION, tell the user they are unavailable. To pause a runaway intercom queue and wait for the user, send @askuser. The user can resume with @resume. To retrieve a hidden teammate tool result, call get_toolresult with the exact integer Result ID from the stub.
+   - If you are already working as one of several parallel coagents, complete your assignment and report back. The others are already working independently. Reply via @ when the colleague needs your response to proceed. Once the team has enough evidence, synthesize the answer. Ordinary references to colleagues use plain names.
+   - If a requested individual is absent from TEAM COMPOSITION, tell the user they are unavailable. To pause a runaway intercom queue and wait for the user, send @user or @askuser. This stops the entire tree. The user can continue with @resume followed by an answer. For non-blocking feedback use get_user_clarification. To retrieve a hidden teammate tool result, call get_toolresult with the exact integer Result ID from the stub.
 
 2. EXTERNAL PEER TEAMS — the send_team_dispatch tool.
    - Call send_team_dispatch only for a different team listed under PEER TEAMS IN FLEET and only when the tool is available. Set target_team to the exact listed team name. Give the team the purpose, relevant context, a specific question or assignment, and the expected reply. Include relevant files when needed.
@@ -587,42 +588,58 @@ func (am *AgentManager) SetDefaultAgentName(name string) error {
 	return config.AtomicWriteFile(p, b, 0o644)
 }
 
-var anyMentionRe = regexp.MustCompile(`@+([^\s/]+)`)
+var anyMentionRe = regexp.MustCompile(`@+([^@\s/]+)`)
 
-// GetMentions extracts valid sequential single-@ agent mentions (RE2-safe).
-func (am *AgentManager) GetMentions(text string) []string {
-	matches := anyMentionRe.FindAllStringSubmatch(text, -1)
-	seen := map[string]bool{}
-	var valid []string
-	for _, m := range matches {
-		if strings.HasPrefix(m[0], "@@") {
-			continue
-		}
-		clean := strings.TrimRight(m[1], ",.:!?()[]{}")
-		if a, ok := am.GetAgent(clean); ok && !seen[a.Name] {
-			seen[a.Name] = true
-			valid = append(valid, a.Name)
-		}
-	}
-	return valid
+// MentionStage is one turn (@) or a group of independent turns (@@).
+// Keep names rather than copying agent configurations for every future turn.
+type MentionStage struct {
+	Names    []string
+	Parallel bool
 }
 
-// GetParallelMentions extracts valid parallel @@ agent mentions.
-func (am *AgentManager) GetParallelMentions(text string) []string {
-	matches := anyMentionRe.FindAllStringSubmatch(text, -1)
-	seen := map[string]bool{}
-	var valid []string
-	for _, m := range matches {
-		if !strings.HasPrefix(m[0], "@@") {
+// MentionStages scans once in textual order. A blank sender denotes a user
+// prompt. An agent can review after a handoff, but cannot start a self-loop.
+func (am *AgentManager) MentionStages(text, sender string) []MentionStage {
+	var stages []MentionStage
+	for _, m := range anyMentionRe.FindAllStringSubmatch(text, -1) {
+		name := mentionName(m[1])
+		if strings.EqualFold(name, "user") || strings.EqualFold(name, "askuser") {
 			continue
 		}
-		clean := strings.TrimRight(m[1], ",.:!?()[]{}")
-		if a, ok := am.GetAgent(clean); ok && !seen[a.Name] {
-			seen[a.Name] = true
-			valid = append(valid, a.Name)
+		a, ok := am.GetAgent(name)
+		if !ok {
+			continue
+		}
+		parallel := strings.HasPrefix(m[0], "@@")
+		n := len(stages)
+		if a.Name == sender && (parallel || n == 0) {
+			continue
+		}
+		if n > 0 {
+			last := &stages[n-1]
+			if parallel && last.Parallel {
+				if !slices.Contains(last.Names, a.Name) {
+					last.Names = append(last.Names, a.Name)
+				}
+				continue
+			}
+		}
+		stages = append(stages, MentionStage{Names: []string{a.Name}, Parallel: parallel})
+	}
+	return stages
+}
+
+func mentionName(raw string) string {
+	return strings.TrimRight(raw, ",.;:!?()[]{}，。；：！？।")
+}
+func IntercomBrake(text string) bool {
+	for _, m := range anyMentionRe.FindAllStringSubmatch(text, -1) {
+		name := mentionName(m[1])
+		if !strings.HasPrefix(m[0], "@@") && (strings.EqualFold(name, "user") || strings.EqualFold(name, "askuser")) {
+			return true
 		}
 	}
-	return valid
+	return false
 }
 
 func (am *AgentManager) LoadTranslatedBackstories() map[string]BackstoryCacheEntry {
@@ -837,6 +854,7 @@ func nextSessionID(prefix string) string {
 }
 
 type sessionState struct {
+	branch          *intercomBranch
 	active          atomic.Pointer[sessionActivation]
 	mu              sync.Mutex
 	paths           *config.Paths
@@ -886,7 +904,7 @@ func (sm *SessionManager) Scope() *SessionManager {
 }
 
 func (sm *SessionManager) IsCurrent() bool {
-	return sm.activation == nil || sm.activation == sm.active.Load()
+	return (sm.activation == nil || sm.activation == sm.active.Load()) && (sm.branch == nil || sm.branch.parent.IsCurrent())
 }
 
 func (sm *SessionManager) TeamDir() string {
@@ -994,6 +1012,9 @@ func (sm *SessionManager) AppendTargetedUserMessage(agentName, text string) {
 	if !ok {
 		return
 	}
+	if sm.branch != nil {
+		sm.branch.events = append(sm.branch.events, branchEvent{sender: agentName, targeted: true, msg: HistoryMessage{Content: text}})
+	}
 	sm.activeSessions[agentName] = append(history, HistoryMessage{
 		Role: "human", Content: StampUserPrompt(text, time.Now()), Targeted: true, PromptID: rand.Text(),
 	})
@@ -1060,6 +1081,9 @@ func (sm *SessionManager) sessionPath(agentName string) string {
 }
 
 func (sm *SessionManager) saveSessionLocked(agentName string) {
+	if sm.branch != nil {
+		return
+	}
 	p := sm.sessionPath(agentName)
 	hist := sm.activeSessions[agentName]
 	b, err := json.MarshalIndent(hist, "", "    ")
@@ -1093,6 +1117,11 @@ func (sm *SessionManager) JoinConversation(fromAgentName string, toAgent config.
 		return
 	}
 
+	if _, exists := sm.activeSessions[toAgent.Name]; !exists && sm.branch != nil {
+		if h := sm.inheritedHistory(toAgent.Name); len(h) > 0 {
+			sm.activeSessions[toAgent.Name] = h
+		}
+	}
 	if _, exists := sm.activeSessions[toAgent.Name]; !exists {
 		cache := sm.agentMgr.LoadTranslatedBackstories()
 		sm.activeSessions[toAgent.Name] = []HistoryMessage{
@@ -1230,6 +1259,7 @@ func (sm *SessionManager) BroadcastMessage(senderName, content string, isAI bool
 	}()
 
 	// Filter private internal tools from peer intercom propagation (mirrors SessionManager.broadcast_message patch)
+	visibility := map[int64]bool{}
 	var publicOutputs []ToolOutputRecord
 	for _, out := range toolOutputs {
 		if PrivateInternalTools[out.Name] {
@@ -1242,6 +1272,11 @@ func (sm *SessionManager) BroadcastMessage(senderName, content string, isAI bool
 
 	for i := range publicOutputs {
 		out := &publicOutputs[i]
+		if out.GlobalID != 0 {
+			public, _, _, found := sm.db.GetToolResultMeta(out.GlobalID)
+			visibility[out.GlobalID] = found && public
+			continue
+		}
 		tArgs := out.Args
 		if tArgs == "" && len(toolCalls) > 0 {
 			for _, tc := range toolCalls {
@@ -1256,14 +1291,18 @@ func (sm *SessionManager) BroadcastMessage(senderName, content string, isAI bool
 			}
 		}
 		ts := time.Now().Format("15:04:05")
-		gid, err := sm.db.InsertToolResult(sm.CurrentSessionID(), senderName, out.Name, tArgs, out.Content, ts, isPublicDefault)
+		gid, err := sm.db.InsertToolResult(sm.ToolSessionID(), senderName, out.Name, tArgs, out.Content, ts, isPublicDefault)
 		if err == nil {
+			visibility[gid] = isPublicDefault
 			out.GlobalID = gid
 			out.Timestamp = ts
 			out.Args = tArgs
 		}
 	}
 
+	if sm.branch != nil {
+		sm.branch.events = append(sm.branch.events, branchEvent{sender: senderName, ai: isAI, msg: HistoryMessage{Content: content, ToolOutputs: publicOutputs, ToolCalls: toolCalls, AffectSnapshot: affectSnapshot}})
+	}
 	isNoMem, noAffect := sm.IsNoMemory(), sm.AffectDisabled()
 	sessIDCopy := sm.CurrentSessionID()
 	for agentName, hist := range sm.activeSessions {
@@ -1288,13 +1327,13 @@ func (sm *SessionManager) BroadcastMessage(senderName, content string, isAI bool
 				peerAgent = sm.AgentWithBackgroundState(peerAgent)
 				intercomContent := affect.FormatIntercomTag(senderName, peerAgent, content, affectSnapshot, noAffect)
 				hist = append(hist, HistoryMessage{Role: "human", Content: intercomContent})
-				if !noAffect {
+				if !noAffect && sm.branch == nil {
 					notifyPeers = append(notifyPeers, peerAgent)
 				}
 				for _, out := range publicOutputs {
 					var toolIntercom string
 					if out.GlobalID != 0 {
-						if !isPublicDefault {
+						if !visibility[out.GlobalID] {
 							argsStr := out.Args
 							if argsStr == "" {
 								argsStr = "None"

@@ -388,7 +388,7 @@ func formatSubagentProgress(progress map[uint64]react.SubagentProgress) string {
 }
 
 func (m *Model) renderAgentStatus(width int) []string {
-	running, queued, paused, busy := m.orch.AgentTurnStatus()
+	running, queued, paused, busy := m.orch.QueueStatus()
 	slices.Sort(running)
 	var lines []string
 	agentStyle := func(name string) lipgloss.Style {
@@ -426,8 +426,25 @@ func (m *Model) renderAgentStatus(width int) []string {
 	}
 	if len(queued) > 0 {
 		names := make([]string, 0, len(queued))
-		for _, name := range queued {
-			names = append(names, agentStyle(name).Render(oneLine(safeChatText(name))))
+		for _, step := range queued {
+			var group []string
+			for _, name := range step.Names {
+				group = append(group, agentStyle(name).Render(oneLine(safeChatText(name))))
+			}
+			label := strings.Join(group, " ∥ ")
+			if step.Parallel {
+				label = "[" + label + "]"
+			}
+			if step.Review {
+				if len(step.Path) > 0 {
+					step.Path = step.Path[:len(step.Path)-1]
+				}
+				label = "↩ " + label
+			}
+			if len(step.Path) > 0 {
+				label = m.sty.HeaderMeta.Render(oneLine(safeChatText(strings.Join(step.Path, " › ")))+" › ") + label
+			}
+			names = append(names, label)
 		}
 		title := uiText("queued_agents")
 		if paused {

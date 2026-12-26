@@ -731,7 +731,7 @@ func completeAmpersandOrMention(raw string, ctx CompletionContext) (int, []Compl
 		specials := []CompletionCandidate{
 			{Insert: "@team ", Label: "@team", Desc: uiText("broadcast_to_all_team_agents")},
 			{Insert: "@room ", Label: "@room", Desc: uiText("broadcast_to_active_session_agents")},
-			{Insert: "@resume", Label: "@resume", Desc: uiText("resume_paused_agent_queue"), AutoGo: true},
+			{Insert: "@resume ", Label: "@resume", Desc: uiText("resume_paused_agent_queue")},
 		}
 		for _, sp := range specials {
 			if strings.Contains(strings.ToLower(sp.Label), q) {

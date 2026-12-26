@@ -362,3 +362,16 @@ func (d *DB) ToggleToolResultVisibility(id int64, sessionID string) (ToolResultR
 	rec.IsPublic = newPub == 1
 	return rec, true, nil
 }
+
+func (d *DB) MoveBranchResults(from, to string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	_, err := d.conn.Exec("UPDATE global_tool_results SET session_id = ? WHERE session_id = ?", to, from)
+	return err
+}
+
+func (d *DB) DiscardBranchResults(id string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	_, _ = d.conn.Exec("DELETE FROM global_tool_results WHERE session_id = ? AND substr(session_id,1,7) = 'branch_'", id)
+}

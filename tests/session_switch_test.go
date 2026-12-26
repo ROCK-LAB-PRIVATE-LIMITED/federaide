@@ -280,7 +280,7 @@ func TestSwitchDiscardsPausedHandoff(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitForChatIdle(t, o)
-	if _, queued, paused, _ := o.AgentTurnStatus(); !paused || len(queued) != 1 || queued[0] != mira.Name {
+	if _, queued, paused, _ := o.AgentTurnStatus(); !paused || len(queued) != 2 || queued[0] != "Rita" || queued[1] != mira.Name {
 		t.Fatalf("expected paused Mira handoff, got %v (paused %v)", queued, paused)
 	}
 	o.Abort()

@@ -50,7 +50,7 @@ func (o *Orchestrator) dispatchJobFollowUps() {
 	o.chatLock.Lock()
 	defer o.chatLock.Unlock()
 	o.turnLock.Lock()
-	if len(o.jobFollowUps) == 0 || len(o.runningAgents) > 0 || o.isCompressing || len(o.turnQueue) > 0 || len(o.pausedQueue) > 0 {
+	if len(o.jobFollowUps) == 0 || len(o.runningAgents) > 0 || o.isCompressing || o.flow != nil {
 		o.turnLock.Unlock()
 		return
 	}
@@ -82,6 +82,7 @@ func (o *Orchestrator) dispatchJobFollowUps() {
 	o.currentBatchID++
 	batch := o.currentBatchID
 	o.runningAgents[agent.Name] = true
+	o.flow = &workflow{stages: []*stage{{members: []*assignment{{name: agent.Name, follow: turnPrompt{text: next.prompt}}}}}}
 	o.turnLock.Unlock()
-	go o.runAgentTask(ctx, next.chat, react.ScopeHooks(o.Hooks, next.chat), agent, "", batch, turnPrompt{text: next.prompt})
+	o.startFlow(ctx, next.chat, react.ScopeHooks(o.Hooks, next.chat), batch, "")
 }

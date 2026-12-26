@@ -1060,7 +1060,6 @@ func BuildToolRegistry(
 }
 
 func execGetToolResult(db *store.DB, sm *session.SessionManager, args map[string]any) string {
-	sessID := sm.CurrentSessionID()
 	var ids []int64
 	switch raw := args["ids"].(type) {
 	case []any:
@@ -1084,7 +1083,7 @@ func execGetToolResult(db *store.DB, sm *session.SessionManager, args map[string
 	}
 	var out []string
 	for _, idVal := range ids {
-		rec, found, err := db.GetToolResult(idVal, sessID)
+		rec, found, err := sm.LookupToolResult(db, idVal)
 		if err != nil {
 			out = append(out, fmt.Sprintf("Error retrieving tool result ID %d: %v", idVal, err))
 		} else if !found {
@@ -1109,8 +1108,7 @@ func execSetToolResult(db *store.DB, sm *session.SessionManager, callerAgent str
 	if idVal == 0 {
 		return "Error: valid integer 'id' required."
 	}
-	sessID := sm.CurrentSessionID()
-	rec, found, err := db.GetToolResult(idVal, sessID)
+	rec, found, err := sm.LookupToolResult(db, idVal)
 	if err != nil {
 		return fmt.Sprintf("Error: %v", err)
 	}
@@ -1126,7 +1124,7 @@ func execSetToolResult(db *store.DB, sm *session.SessionManager, callerAgent str
 	var ok bool
 	err = sm.WhileCurrent(func() error {
 		var err error
-		updated, ok, err = db.ToggleToolResultVisibility(idVal, sessID)
+		updated, ok, err = db.ToggleToolResultVisibility(idVal, rec.SessionID)
 		return err
 	})
 	if err != nil || !ok {
@@ -1161,6 +1159,7 @@ type RunResult struct {
 }
 
 type Runner struct {
+	intercomBrake    func()
 	paths            *config.Paths
 	db               *store.DB
 	keystore         *config.Keystore
@@ -1213,6 +1212,14 @@ func (r *Runner) ForSession(sm *session.SessionManager) *Runner {
 	return &scoped
 }
 
+// WithIntercomBrake lets the scheduler cancel sibling turns before this
+// response can start tools. Tool arguments never enter the dispatch parser.
+func (r *Runner) WithIntercomBrake(stop func()) *Runner {
+	scoped := *r
+	scoped.intercomBrake = stop
+	return &scoped
+}
+
 func (r *Runner) WithTerminalRuntime(runtime TerminalRuntime) *Runner {
 	scoped := *r
 	scoped.terminalRuntime = runtime
@@ -1252,7 +1259,10 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 
 	threadID := overrideThreadID
 	if threadID == "" {
-		threadID = fmt.Sprintf("%s_%s", r.sm.CurrentSessionID(), agent.Name)
+		threadID = fmt.Sprintf("%s_%s", r.sm.ToolSessionID(), agent.Name)
+		if r.sm.IsBranch() {
+			defer r.db.DeleteThreadCheckpoints(threadID)
+		}
 	}
 	if r.hooks != nil && !strings.Contains(overrideThreadID, "_rst_") {
 		r.hooks.OnTurnStart(agent.Name)
@@ -1568,7 +1578,14 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 					}
 					return streamErr
 				}
+				if fullAIResponse.Len() > 0 && visibleText != "" {
+					fullAIResponse.WriteByte('\n')
+				}
 				fullAIResponse.WriteString(visibleText)
+				if r.intercomBrake != nil && session.IntercomBrake(visibleText) {
+					r.intercomBrake()
+					resp.ToolCalls = nil
+				}
 				providerFailures = 0
 				if len(resp.ToolCalls) == 0 && strings.TrimSpace(currentAIText.String()) == "" {
 					return llm.ErrEmptyResponse

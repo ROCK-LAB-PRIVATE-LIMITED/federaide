@@ -26,7 +26,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -78,8 +77,7 @@ type Orchestrator struct {
 	turnInputs        map[string]*turnInput
 	jobFollowUps      []jobFollowUp
 	jobEventEpoch     uint64
-	turnQueue         []config.AgentConfig
-	pausedQueue       []config.AgentConfig
+	flow              *workflow
 	isCompressing     bool
 	videoDictation    func(team, agent string) video.Transcriber
 	backstoryLock     sync.Mutex
@@ -273,27 +271,10 @@ func (o *Orchestrator) CycleMode() react.OperatingMode {
 	return newMode
 }
 
-// AgentTurnStatus snapshots active agents and the ordered queue together.
-func (o *Orchestrator) AgentTurnStatus() (running, queued []string, paused, busy bool) {
-	o.turnLock.Lock()
-	defer o.turnLock.Unlock()
-	for name := range o.runningAgents {
-		running = append(running, name)
-	}
-	queue := o.turnQueue
-	if len(queue) == 0 && len(o.pausedQueue) > 0 {
-		queue, paused = o.pausedQueue, true
-	}
-	for _, agent := range queue {
-		queued = append(queued, agent.Name)
-	}
-	return running, queued, paused, len(running) > 0 || o.isCompressing
-}
-
 func (o *Orchestrator) IsBusy() bool {
 	o.turnLock.Lock()
 	defer o.turnLock.Unlock()
-	return len(o.runningAgents) > 0 || o.isCompressing
+	return o.busyLocked()
 }
 
 func (o *Orchestrator) Abort() {
@@ -308,7 +289,7 @@ func (o *Orchestrator) AbortIfActive() bool {
 	o.chatLock.Lock()
 	defer o.chatLock.Unlock()
 	o.turnLock.Lock()
-	active := len(o.runningAgents) > 0 || o.isCompressing || len(o.jobFollowUps) > 0
+	active := o.flow != nil || o.busyLocked() || len(o.jobFollowUps) > 0
 	o.turnLock.Unlock()
 	if !active && !tools.HasActiveTerminalSessions() {
 		return false
@@ -318,11 +299,11 @@ func (o *Orchestrator) AbortIfActive() bool {
 }
 
 func (o *Orchestrator) abort(switchingChat, stopBackgroundJobs bool) {
+	o.finishPaused()
 	scope := o.Sessions.Scope()
 	o.turnLock.Lock()
 	if switchingChat {
 		o.Sessions.Invalidate()
-		o.pausedQueue = nil
 		o.currentBatchID++
 	}
 	if stopBackgroundJobs {
@@ -333,14 +314,8 @@ func (o *Orchestrator) abort(switchingChat, stopBackgroundJobs bool) {
 		o.batchCancel()
 		o.batchCancel = nil
 	}
-	for name, input := range o.turnInputs {
-		if !hasQueuedAgent(o.pausedQueue, name) {
-			delete(o.turnInputs, name)
-		} else {
-			*input = turnInput{beforeTurn: input.beforeTurn}
-		}
-	}
-	o.turnQueue = nil
+	clear(o.turnInputs)
+	o.flow = nil
 	o.runningAgents = map[string]bool{}
 	o.isCompressing = false
 	o.turnLock.Unlock()
@@ -406,13 +381,14 @@ func (o *Orchestrator) submitPrompt(prompt string, files *tools.TextSelection, o
 	allAgents := o.Agents.AllAgents()
 	lower := strings.ToLower(trimmed)
 	isGroup := strings.HasPrefix(lower, "@team") || strings.HasPrefix(lower, "@room")
-	resuming := lower == "@resume"
+	resuming := strings.EqualFold(strings.Fields(trimmed)[0], "@resume")
 	const interruptPrefix = "the User interrupted to say this: "
 	if isGroup && onDisplay != nil {
 		report := onDisplay
 		onDisplay = func(text string) { report(trimmed[:5] + " " + text) }
 	}
-	var destinations, seqMentions, parMentions []string
+	var destinations []string
+	var plan []session.MentionStage
 	switch {
 	case resuming:
 	case isGroup:
@@ -425,24 +401,45 @@ func (o *Orchestrator) submitPrompt(prompt string, files *tools.TextSelection, o
 			}
 		} else {
 			destinations = sm.ActiveAgentNames()
+			sort.Strings(destinations)
 		}
 	default:
-		seqMentions = o.Agents.GetMentions(prompt)
-		parMentions = o.Agents.GetParallelMentions(prompt)
-		destinations = slices.Concat(seqMentions, parMentions)
+		plan = o.Agents.MentionStages(prompt, "")
+		for _, p := range plan {
+			destinations = append(destinations, p.Names...)
+		}
 	}
-
 	o.turnLock.Lock()
-	if strings.EqualFold(trimmed, "@resume") && len(o.pausedQueue) == 0 {
+	if resuming {
+		if o.flow == nil || !o.flow.paused {
+			o.turnLock.Unlock()
+			return errors.New(i18n.T("no_paused_queue_to_resume", "no paused queue to resume"))
+		}
+		f := o.flow
+		f.paused = false
+		f.stopping = false
+		answer := strings.TrimSpace(trimmed[len("@resume"):])
+		if answer == "" {
+			answer = "[Queue Resumed by User]"
+		}
+		f.asker.follow = turnPrompt{text: answer, onDisplay: onDisplay}
+		if o.batchCancel != nil {
+			o.batchCancel()
+		}
+		o.currentBatchID++
+		batch := o.currentBatchID
+		ctx, cancel := context.WithCancel(context.Background())
+		o.batchCancel = cancel
 		o.turnLock.Unlock()
-		return errors.New(i18n.T("no_paused_queue_to_resume", "no paused queue to resume"))
+		o.startFlow(ctx, sm, hooks, batch, f.prompt)
+		return nil
 	}
 	if o.isCompressing {
 		o.turnLock.Unlock()
 		return errors.New("compression is currently in progress; try again once complete")
 	}
-	hard := immediate && !resuming && files == nil && len(o.runningAgents) > 0
-	if files == nil && !resuming && !hard {
+	hard := immediate && files == nil && o.busyLocked()
+	if files == nil && !hard {
 		if len(destinations) == 0 && !isGroup {
 			destinations = []string{o.activeAgent.Name}
 		}
@@ -455,7 +452,7 @@ func (o *Orchestrator) submitPrompt(prompt string, files *tools.TextSelection, o
 			return nil
 		}
 	}
-	isInterrupt := len(o.runningAgents) > 0
+	isInterrupt := o.busyLocked()
 	o.turnLock.Unlock()
 
 	if files != nil && isInterrupt {
@@ -477,33 +474,21 @@ func (o *Orchestrator) submitPrompt(prompt string, files *tools.TextSelection, o
 		}
 	}
 
+	o.finishPaused()
 	o.turnLock.Lock()
 	o.currentBatchID++
 	batchID := o.currentBatchID
 	ctx, cancel := context.WithCancel(context.Background())
 	o.batchCancel = cancel
 	hostAgent := o.activeAgent
-	if !resuming {
-		o.pausedQueue = nil
-		clear(o.turnInputs)
-	}
+	o.flow = nil
+	clear(o.turnInputs)
 	o.turnLock.Unlock()
 
 	var actingAgents []config.AgentConfig
 	cleanPrompt := prompt
 
 	switch {
-	case lower == "@resume":
-		o.turnLock.Lock()
-		o.turnQueue = append([]config.AgentConfig(nil), o.pausedQueue[1:]...)
-		first := o.pausedQueue[0]
-		o.pausedQueue = nil
-		o.turnLock.Unlock()
-
-		sm.JoinConversation(hostAgent.Name, first, allAgents)
-		actingAgents = []config.AgentConfig{first}
-		cleanPrompt = "[Queue Resumed by User]"
-
 	case strings.HasPrefix(lower, "@team") || strings.HasPrefix(lower, "@room"):
 		isTeam := strings.HasPrefix(lower, "@team")
 		cleanPrompt = strings.TrimSpace(trimmed[5:])
@@ -517,97 +502,50 @@ func (o *Orchestrator) submitPrompt(prompt string, files *tools.TextSelection, o
 			}
 			actingAgents = allAgents
 		} else {
-			for _, name := range sm.ActiveAgentNames() {
+			for _, name := range destinations {
 				if a, ok := o.Agents.GetAgent(name); ok {
 					sm.JoinConversation(hostAgent.Name, a, allAgents)
 					actingAgents = append(actingAgents, a)
 				}
 			}
 		}
-		o.turnLock.Lock()
-		o.turnQueue = nil
-		o.turnLock.Unlock()
-
+		plan = []session.MentionStage{{Names: destinations, Parallel: true}}
 	default:
 		if isInterrupt {
 			cleanPrompt = interruptPrefix + cleanPrompt
 		}
-
-		actingSet := map[string]bool{}
-		if len(seqMentions) > 0 {
-			var seqTargets []config.AgentConfig
-			for _, name := range seqMentions {
-				if a, ok := o.Agents.GetAgent(name); ok {
-					seqTargets = append(seqTargets, a)
-				}
-			}
-			if len(seqTargets) > 0 {
-				if len(parMentions) > 0 {
-					o.turnLock.Lock()
-					o.turnQueue = seqTargets
-					o.turnLock.Unlock()
-				} else {
-					first := seqTargets[0]
-					o.turnLock.Lock()
-					o.turnQueue = append([]config.AgentConfig(nil), seqTargets[1:]...)
-					o.turnLock.Unlock()
-					actingAgents = append(actingAgents, first)
-					actingSet[first.Name] = true
-					sm.JoinConversation(hostAgent.Name, first, allAgents)
-				}
-			} else if len(parMentions) == 0 {
-				actingAgents = append(actingAgents, hostAgent)
-				actingSet[hostAgent.Name] = true
-				sm.InitAgentSession(hostAgent, allAgents)
-				o.turnLock.Lock()
-				o.turnQueue = nil
-				o.turnLock.Unlock()
-			}
-		} else if len(parMentions) == 0 {
-			actingAgents = append(actingAgents, hostAgent)
-			actingSet[hostAgent.Name] = true
-			sm.InitAgentSession(hostAgent, allAgents)
-			o.turnLock.Lock()
-			o.turnQueue = nil
-			o.turnLock.Unlock()
+		if len(plan) == 0 {
+			plan = []session.MentionStage{{Names: []string{hostAgent.Name}}}
 		}
-
-		for _, name := range parMentions {
-			if a, ok := o.Agents.GetAgent(name); ok && !actingSet[a.Name] {
-				actingSet[a.Name] = true
+		for _, name := range plan[0].Names {
+			if a, ok := o.Agents.GetAgent(name); ok {
 				actingAgents = append(actingAgents, a)
 				sm.JoinConversation(hostAgent.Name, a, allAgents)
 			}
 		}
 	}
-
 	if len(actingAgents) == 0 {
 		cancel()
 		return errors.New(i18n.T("error_no_chat_recipients", "No agents are available to receive this message. Select an agent or invite one into the chat."))
 	}
 
+	o.turnLock.Lock()
+	o.flow = &workflow{stages: stagesFor(plan, "")}
+	for _, a := range o.flow.stages[0].members {
+		a.running = true
+		o.runningAgents[a.name] = true
+	}
+	o.turnLock.Unlock()
 	if files != nil || tools.HasPromptReferences(cleanPrompt) || o.Keystore.ManagedSecretsConfigured() {
-		var toLaunch []config.AgentConfig
-		var skipped []string
-		o.turnLock.Lock()
-		for _, a := range actingAgents {
-			if o.runningAgents[a.Name] {
-				skipped = append(skipped, a.Name)
-			} else {
-				o.runningAgents[a.Name] = true
-				toLaunch = append(toLaunch, a)
-			}
-		}
-		o.turnLock.Unlock()
 		go func(rawPrompt string) {
 			defer worker.Recover(func() {
 				o.turnLock.Lock()
 				current := batchID == o.currentBatchID && ctx.Err() == nil
 				if current {
-					for _, a := range toLaunch {
+					for _, a := range actingAgents {
 						delete(o.runningAgents, a.Name)
 					}
-					o.turnQueue = nil
+					o.flow = nil
 					cancel()
 				}
 				o.turnLock.Unlock()
@@ -626,7 +564,7 @@ func (o *Orchestrator) submitPrompt(prompt string, files *tools.TextSelection, o
 			aborted := ctx.Err() != nil || batchID != o.currentBatchID
 			if aborted {
 				if batchID == o.currentBatchID {
-					for _, a := range toLaunch {
+					for _, a := range actingAgents {
 						delete(o.runningAgents, a.Name)
 					}
 				}
@@ -640,7 +578,7 @@ func (o *Orchestrator) submitPrompt(prompt string, files *tools.TextSelection, o
 			}
 			processedPrompt := session.StampUserPrompt(expanded, time.Now())
 			sm.BroadcastMessage(userName, processedPrompt, false, nil, nil, nil)
-			o.launchReservedAgents(ctx, sm, hooks, toLaunch, actingAgents, skipped, processedPrompt, batchID)
+			o.dispatchAgents(ctx, sm, hooks, actingAgents, processedPrompt, batchID)
 		}(cleanPrompt)
 		return nil
 	}
@@ -657,33 +595,7 @@ func (o *Orchestrator) submitPrompt(prompt string, files *tools.TextSelection, o
 }
 
 func (o *Orchestrator) dispatchAgents(ctx context.Context, sm *session.SessionManager, hooks react.Hooks, agents []config.AgentConfig, prompt string, batchID int64) {
-	if len(agents) == 0 {
-		return
-	}
-	var toLaunch []config.AgentConfig
-	var skipped []string
-
-	o.turnLock.Lock()
-	for _, a := range agents {
-		if o.runningAgents[a.Name] {
-			skipped = append(skipped, a.Name)
-		} else {
-			o.runningAgents[a.Name] = true
-			toLaunch = append(toLaunch, a)
-		}
-	}
-	o.turnLock.Unlock()
-	o.launchReservedAgents(ctx, sm, hooks, toLaunch, agents, skipped, prompt, batchID)
-}
-
-func (o *Orchestrator) launchReservedAgents(ctx context.Context, sm *session.SessionManager, hooks react.Hooks, toLaunch, agents []config.AgentConfig, skipped []string, prompt string, batchID int64) {
-	for _, name := range skipped {
-		logTo(hooks, name, i18n.Tf("log_agent_already_working", "Agent %s is already working on a task.", name))
-	}
-	for _, a := range toLaunch {
-		agent := a
-		go o.runAgentTask(ctx, sm, hooks, agent, prompt, batchID, turnPrompt{})
-	}
+	o.startFlow(ctx, sm, hooks, batchID, prompt)
 	if !sm.IsNoMemory() {
 		engaged := map[string]bool{}
 		for _, a := range agents {
@@ -694,8 +606,10 @@ func (o *Orchestrator) launchReservedAgents(ctx context.Context, sm *session.Ses
 			o.turnLock.Unlock()
 			return
 		}
-		for _, q := range o.turnQueue {
-			engaged[q.Name] = true
+		for _, q := range o.queueLocked() {
+			for _, name := range q.Names {
+				engaged[name] = true
+			}
 		}
 		for rName := range o.runningAgents {
 			engaged[rName] = true
@@ -717,8 +631,8 @@ func logTurnFailure(hooks react.Hooks, agent string, reason any) {
 	logTo(hooks, agent, i18n.Tf("log_exec_error", "Execution Error (%s): %v", agent, reason))
 }
 
-func (o *Orchestrator) runAgentTask(ctx context.Context, sm *session.SessionManager, hooks react.Hooks, agent config.AgentConfig, prompt string, batchID int64, followUp turnPrompt) {
-	defer func() { go o.dispatchJobFollowUps() }()
+func (c *coordinator) runAgentTask(ctx context.Context, sm *session.SessionManager, agent config.AgentConfig, followUp turnPrompt, hint string, brake func()) (response string) {
+	o, hooks, prompt, batchID := c.Orchestrator, c.hooks, c.prompt, c.batch
 	defer worker.Recover(func() {
 		if ctx.Err() == nil {
 			logTurnFailure(hooks, agent.Name, i18n.T("error_turn_worker_stopped", "The turn stopped unexpectedly."))
@@ -737,94 +651,6 @@ func (o *Orchestrator) runAgentTask(ctx context.Context, sm *session.SessionMana
 	input.beforeTurn = nil
 	o.turnLock.Unlock()
 
-	var newParCandidates []config.AgentConfig
-	var newSeqCandidates []config.AgentConfig
-	pauseForAskUser := false
-
-	defer func() {
-		var parToDispatch []config.AgentConfig
-		var skippedPar []string
-		var seqToDispatch *config.AgentConfig
-		didPauseAskUser := false
-		var nextPrompt turnPrompt
-
-		o.turnLock.Lock()
-		isAborted := ctx.Err() != nil
-		isCurrent := batchID == o.currentBatchID
-		if isCurrent {
-			delete(o.runningAgents, agent.Name)
-			if isAborted {
-				o.turnQueue = nil
-			} else {
-				input.started = false
-				input.handlingTool = false
-				if len(input.followUps) > 0 {
-					nextPrompt = input.followUps[0]
-					input.followUps[0] = turnPrompt{}
-					input.followUps = input.followUps[1:]
-					o.runningAgents[agent.Name] = true
-				} else {
-					delete(o.turnInputs, agent.Name)
-				}
-				inQueue := map[string]bool{}
-				for _, q := range o.turnQueue {
-					inQueue[q.Name] = true
-				}
-				for _, cand := range newSeqCandidates {
-					if !inQueue[cand.Name] {
-						inQueue[cand.Name] = true
-						o.turnQueue = append(o.turnQueue, cand)
-					}
-				}
-				if pauseForAskUser && len(o.turnQueue) > 0 {
-					o.pausedQueue = append([]config.AgentConfig(nil), o.turnQueue...)
-					o.turnQueue = nil
-					didPauseAskUser = true
-				}
-				for _, cand := range newParCandidates {
-					if o.runningAgents[cand.Name] {
-						skippedPar = append(skippedPar, cand.Name)
-					} else {
-						o.runningAgents[cand.Name] = true
-						parToDispatch = append(parToDispatch, cand)
-					}
-				}
-				if len(o.runningAgents) == 0 && len(o.turnQueue) > 0 {
-					next := o.turnQueue[0]
-					o.turnQueue = o.turnQueue[1:]
-					o.runningAgents[next.Name] = true
-					seqToDispatch = &next
-				}
-			}
-		}
-		o.turnLock.Unlock()
-
-		if !isCurrent || isAborted {
-			return
-		}
-		if nextPrompt.text != "" {
-			go o.runAgentTask(ctx, sm, hooks, agent, prompt, batchID, nextPrompt)
-		}
-		if didPauseAskUser {
-			logTo(hooks, i18n.T("system", "System"), i18n.T("log_queue_paused_askuser", "Queue paused by agent (@askuser). Waiting for user input. Type @resume to continue."))
-		}
-		for _, sName := range skippedPar {
-			logTo(hooks, sName, i18n.Tf("log_agent_already_working", "Agent %s is already working on a task.", sName))
-		}
-		allAgents := o.Agents.AllAgents()
-		for _, mAgent := range parToDispatch {
-			logTo(hooks, mAgent.Name, i18n.Tf("log_parallel_handoff", ">> Parallel hand-off to %s...", mAgent.Name))
-			sm.JoinConversation(agent.Name, mAgent, allAgents)
-			a := mAgent
-			go o.runAgentTask(ctx, sm, hooks, a, prompt, batchID, turnPrompt{})
-		}
-		if seqToDispatch != nil {
-			logTo(hooks, seqToDispatch.Name, i18n.Tf("log_sequential_handoff", ">> Sequential hand-off to %s...", seqToDispatch.Name))
-			sm.JoinConversation(agent.Name, *seqToDispatch, allAgents)
-			go o.runAgentTask(ctx, sm, hooks, *seqToDispatch, prompt, batchID, turnPrompt{})
-		}
-	}()
-
 	if current, ok := o.Agents.GetAgent(agent.Name); ok {
 		agent = current
 	}
@@ -840,7 +666,11 @@ func (o *Orchestrator) runAgentTask(ctx context.Context, sm *session.SessionMana
 
 	allAgents := o.Agents.AllAgents()
 	cache := o.Agents.LoadTranslatedBackstories()
-	sm.UpdateSystemPrompt(agent.Name, session.BuildFullSystemPrompt(o.Paths, agent, allAgents, cache, sm.IsNoMemory()))
+	sys := session.BuildFullSystemPrompt(o.Paths, agent, allAgents, cache, sm.IsNoMemory())
+	if hint != "" {
+		sys += "\n" + hint
+	}
+	sm.UpdateSystemPrompt(agent.Name, sys)
 
 	incoming := prompt
 	if followUp.text != "" {
@@ -868,14 +698,13 @@ func (o *Orchestrator) runAgentTask(ctx context.Context, sm *session.SessionMana
 	compress.CheckAndRunPrecompress(ctx, o.Paths, o.DB, sm, o.Agents, o.LLMClient, o.Pacer, agent, incoming, func(m string) {
 		logTo(hooks, agent.Name, m)
 	})
-
-	runtime := react.TerminalRuntime{Mode: o.Mode, Notify: func(event tools.BackgroundJobEvent) { o.enqueueJobFollowUp(sm, agent.Name, jobEpoch, event) },
+	runtime := react.TerminalRuntime{Mode: o.Mode, Notify: func(event tools.BackgroundJobEvent) { o.enqueueJobFollowUp(sm.Root(), agent.Name, jobEpoch, event) },
 		ContractorNotify: func(tool string, event contractor.Event) {
-			if event.State != "started" && o.enqueueToolFollowUp(sm, agent.Name, jobEpoch, contractorFollowUp(tool, event)) {
+			if event.State != "started" && o.enqueueToolFollowUp(sm.Root(), agent.Name, jobEpoch, contractorFollowUp(tool, event)) {
 				go o.dispatchJobFollowUps()
 			}
 		}}
-	res, err := o.Runner.ForSession(sm).WithTerminalRuntime(runtime).RunWithToolInput(o.videoContext(ctx, agent.Name), agent, mode, "", incoming, o.toolInput(ctx, batchID, agent.Name, hooks))
+	res, err := o.Runner.ForSession(sm).WithTerminalRuntime(runtime).WithIntercomBrake(brake).RunWithToolInput(o.videoContext(ctx, agent.Name), agent, mode, "", incoming, o.toolInput(ctx, batchID, agent.Name, hooks))
 	if err != nil {
 		o.turnLock.Lock()
 		isStaleNow := batchID != o.currentBatchID
@@ -901,7 +730,14 @@ func (o *Orchestrator) runAgentTask(ctx context.Context, sm *session.SessionMana
 			return
 		}
 		emitVoiceReply(hooks, agent, aiResp, res.AffectSnapshot)
-		go o.triggerBackgroundNaming(ctx, sm, hooks, agent, prompt, aiResp)
+		response = aiResp
+		if session.IntercomBrake(aiResp) {
+			brake()
+			return
+		}
+		if !sm.IsBranch() {
+			go o.triggerBackgroundNaming(c.ctx, sm, hooks, agent, prompt, aiResp)
+		}
 
 		o.turnLock.Lock()
 		hasFollowUp := len(input.followUps) > 0
@@ -921,36 +757,14 @@ func (o *Orchestrator) runAgentTask(ctx context.Context, sm *session.SessionMana
 			}
 		}
 		o.turnLock.Unlock()
-		if !hasFollowUp {
+		if !hasFollowUp && !sm.IsBranch() {
 			compress.CheckAndRunAutocompress(ctx, o.Paths, o.DB, sm, o.LLMClient, o.Pacer, agent, func(m string) {
 				logTo(hooks, agent.Name, m)
 			})
 		}
 
-		newSeqMentions := o.Agents.GetMentions(aiResp)
-		newParMentions := o.Agents.GetParallelMentions(aiResp)
-
-		parSeen := map[string]bool{}
-		for _, mName := range newParMentions {
-			if mAgent, ok := o.Agents.GetAgent(mName); ok && mAgent.Name != agent.Name && !parSeen[mAgent.Name] {
-				parSeen[mAgent.Name] = true
-				newParCandidates = append(newParCandidates, mAgent)
-			}
-		}
-
-		seqSeen := map[string]bool{}
-		for _, mName := range newSeqMentions {
-			if mAgent, ok := o.Agents.GetAgent(mName); ok && !seqSeen[mAgent.Name] {
-				// Self-mention allowed only when parallel workers were also dispatched.
-				if mAgent.Name != agent.Name || len(newParMentions) > 0 {
-					seqSeen[mAgent.Name] = true
-					newSeqCandidates = append(newSeqCandidates, mAgent)
-				}
-			}
-		}
-
-		pauseForAskUser = strings.Contains(strings.ToLower(res.FullAIResponse), "@askuser")
 	}
+	return
 }
 
 func (o *Orchestrator) CompressActiveAgent(ctx context.Context) error {
@@ -961,7 +775,7 @@ func (o *Orchestrator) CompressActiveAgent(ctx context.Context) error {
 		o.chatLock.Unlock()
 		return errors.New("compression is already in progress")
 	}
-	if len(o.runningAgents) > 0 {
+	if o.busyLocked() {
 		o.turnLock.Unlock()
 		o.chatLock.Unlock()
 		return errors.New("compression refused: an agent task is currently running")
