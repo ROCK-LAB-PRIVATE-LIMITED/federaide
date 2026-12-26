@@ -47,7 +47,7 @@
           "@type": "SoftwareApplication",
           "@id": "https://federaide.rocklab.in/#software",
           "name": "FEDERaiDE",
-          "softwareVersion": "3.0.9",
+          "softwareVersion": "3.0.37",
           "url": "https://federaide.rocklab.in/",
           "image": "https://federaide.rocklab.in/assets/federaide_logo.png",
           "operatingSystem": [
@@ -89,6 +89,8 @@
             "Version-Controlled Active Skills (Executable Programs)",
             "Passive Skills & Repository URL Skill Fetching",
             "Multimodal Image, PDF, Video and Audio Attachments",
+            "Serial and parallel delegation with nested reviews and live steering",
+            "DOCX, XLSX and PPTX editing with structural verification",
             "Deep research with cited Markdown and PDF reports",
             "Hybrid ElevenLabs and VoxFederaide STT/TTS per Agent",
             "Persistent Cross-Session Memory",
@@ -162,11 +164,7 @@
             "@type": "Organization",
             "@id": "https://www.rocklab.in/#organization"
           },
-          "downloadUrl": [
-            "https://github.com/ROCK-LAB-PRIVATE-LIMITED/FederaideDesktop/releases/download/v2.0.24/FEDERaiDE-2.0.24-arm64.dmg",
-            "https://github.com/ROCK-LAB-PRIVATE-LIMITED/FederaideDesktop/releases/download/v2.0.29/FEDERaiDE-Setup-2.0.29.exe",
-            "https://github.com/ROCK-LAB-PRIVATE-LIMITED/FederaideDesktop/releases/download/v2.0.29/FEDERaiDE-2.0.29.AppImage"
-          ]
+          "downloadUrl": "https://github.com/ROCK-LAB-PRIVATE-LIMITED/FederaideDesktop/releases/latest"
         },
         {
           "@type": "SoftwareApplication",
@@ -187,7 +185,7 @@
             "@type": "Organization",
             "@id": "https://www.rocklab.in/#organization"
           },
-          "downloadUrl": "https://github.com/ROCK-LAB-PRIVATE-LIMITED/FederaideMobile/releases/download/v1.1.29/FEDERaiDE-v1.1.29.apk"
+          "downloadUrl": "https://github.com/ROCK-LAB-PRIVATE-LIMITED/FederaideMobile/releases/latest"
         },
         {
           "@type": "SoftwareApplication",
@@ -661,9 +659,9 @@
 
                     <div class="terminal-block hero-terminal-reveal">
                         <div class="code-content" style="white-space: nowrap; overflow-x: auto;">
-                            <span id="hero-cmd-text" style="color:#d4d4d4; font-size: clamp(0.65rem, 1.35vw, 0.8rem);">curl -fsSL https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install-curl.sh | sh</span>
+                            <span id="hero-cmd-text" style="color:#d4d4d4; font-size: clamp(0.65rem, 1.35vw, 0.8rem);"></span>
                         </div>
-                        <button id="hero-copy-btn" class="copy-btn" aria-label="Copy install command" style="padding: 0.6rem; align-self: center;" data-cmd="curl -fsSL https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install-curl.sh | sh" onclick="copyCommand(this)">
+                        <button id="hero-copy-btn" class="copy-btn" aria-label="Copy install command" style="padding: 0.6rem; align-self: center;" onclick="copyCommand(this)">
                             <svg aria-hidden="true" focusable="false" viewBox="0 0 448 512"><path d="M208 0H332.1c12.7 0 24.9 5.1 33.9 14.1l67.9 67.9c9 9 14.1 21.2 14.1 33.9V336c0 26.5-21.5 48-48 48H208c-26.5 0-48-21.5-48-48V48c0-26.5 21.5-48 48-48zM48 128h80v64H64V448H256V416h64v40c0 30.9-25.1 56-56 56H48c-26.5 0-48-21.5-48-48V176c0-26.5 21.5-48 48-48z"/></svg>
                         </button>
                     </div>
@@ -682,16 +680,16 @@
                         <h3>FEDERaiDE Desktop</h3>
                         <p>Adds inline image/PDF display and a YouTube player on top of the IDE and full Git UI. Installs inside a Lima VM on macOS, Windows and Linux—never sharing the host kernel (even on Linux) and needing no WSL on Windows.</p>
                         <div class="downloads">
-                            <a id="get-mac" href="https://github.com/ROCK-LAB-PRIVATE-LIMITED/FederaideDesktop/releases/download/v2.0.24/FEDERaiDE-2.0.24-arm64.dmg">↓ macOS · Apple Silicon</a>
-                            <a id="get-win" href="https://github.com/ROCK-LAB-PRIVATE-LIMITED/FederaideDesktop/releases/download/v2.0.29/FEDERaiDE-Setup-2.0.29.exe">↓ Windows · x64</a>
-                            <a id="get-linux" href="https://github.com/ROCK-LAB-PRIVATE-LIMITED/FederaideDesktop/releases/download/v2.0.29/FEDERaiDE-2.0.29.AppImage">↓ Linux · x64</a>
+                            <a id="get-mac" href="https://github.com/ROCK-LAB-PRIVATE-LIMITED/FederaideDesktop/releases">↓ macOS · Apple Silicon</a>
+                            <a id="get-win" href="https://github.com/ROCK-LAB-PRIVATE-LIMITED/FederaideDesktop/releases/latest">↓ Windows · x64</a>
+                            <a id="get-linux" href="https://github.com/ROCK-LAB-PRIVATE-LIMITED/FederaideDesktop/releases/latest">↓ Linux · x64</a>
                         </div>
                     </article>
                     <article id="mobile" class="card reveal-up delay-2">
                         <h3>Any Phone, Natively</h3>
                         <p>The full TUI—editor, file browser, runner and full Git UI—runs natively in Android Termux and iOS iSH. Or grab FEDERaiDE Mobile on Android for inline image/PDF display, a YouTube player and dictation.</p>
                         <div class="downloads">
-                            <a id="get-apk" href="https://github.com/ROCK-LAB-PRIVATE-LIMITED/FederaideMobile/releases/download/v1.1.29/FEDERaiDE-v1.1.29.apk">↓ Android APK</a>
+                            <a id="get-apk" href="https://github.com/ROCK-LAB-PRIVATE-LIMITED/FederaideMobile/releases/latest">↓ Android APK</a>
                             <a href="#install">Termux &amp; iOS (iSH) CLI →</a>
                         </div>
                     </article>
@@ -710,8 +708,8 @@
                 <article class="slide" id="coding">
                     <div class="slide-header reveal-up">
                         <p class="eyebrow">Multi-Agent Coding &amp; Review</p>
-                        <h2>Parallel code review, live edits, and tool approval.</h2>
-                        <p>Put multiple agents to work in the same repo with per-command tool approval before edits or shell commands run. Hand off turns inline with <code>@Agent</code>, or run parallel checks across files with <code>@@Agent</code> before merging a fix. Or switch to YOLO and watch them do all these by themselves.</p>
+                        <h2>Two independent reviews. One fix.</h2>
+                        <p>Ask <code>@@Maya</code> to trace a bug and <code>@@Omar</code> to check the tests. They work independently. Then <code>@Leila</code> can use both findings to patch the code. <a href="manual.html#steering">Steer a running review</a> without losing the queue. With <code>/semi</code> you approve edits and shell commands. Choose <code>/yolo</code> to let agents run them automatically.</p>
                     </div>
                     <figure class="replay reveal-up delay-1">
                         <iframe title="Autonomous multi-agent coding session in FEDERaiDE" name="coding-screen"
@@ -750,7 +748,7 @@
                     <div class="slide-header reveal-up">
                         <p class="eyebrow">Parallel Deep Research</p>
                         <h2>Explore complex topics from every angle at once.</h2>
-                        <p>Spawn parallel sub-agents to gather primary sources, verify technical claims and compile cited reports—saved automatically as Markdown and PDF inside your workspace’s <code>research/</code> folder.</p>
+                        <p>Ask for deep research on a question. Agents investigate in parallel, compare public sources and save a cited Markdown report and PDF in <code>research/</code>. <a href="manual.html#research">Try a research prompt</a>.</p>
                     </div>
                     <figure class="replay reveal-up delay-1">
                         <iframe title="Parallel deep research and cited PDF generation in FEDERaiDE"
@@ -764,7 +762,7 @@
                         <p class="eyebrow">Cross-Device &amp; Multi-Team</p>
                         <h2>Multiple teams. Multiple devices. One encrypted relay.</h2>
                         <p>Run independent teams per project or per device with <code>/team create</code> and <code>/team switch</code>—keeping team state in its own Git history (<code>/team git</code>) separate from your code (<code>/team workspace</code>).</p>
-                        <p>Link teams across your phone, laptop, workstation or teammates’ machines via <code>/team relay</code>, find peers with <code>/team peers</code>, and dispatch requests with files using <code>/send_team</code> while each team enforces its own tool permissions.</p>
+                        <p>Link teams across your phone, laptop, workstation or teammates’ machines via <code>/team relay</code>, find peers with <code>/team peers</code>, and dispatch requests with files using <code>/send_team</code>. Set peer access with <code>/dispatch_permissions</code>.</p>
                     </div>
                 </article>
 
@@ -798,8 +796,8 @@
                         <p>Agents can call and direct external agentic harnesses (tested with, but not limited to, Claude Code and Codex) to delegate specialized work right from your team session. The contractors use their own tools and own models.</p>
                     </div>
                     <div class="card reveal-up delay-3">
-                        <h3>Multimodal Files &amp; Media</h3>
-                        <p>Attach PDFs and screenshots in the same conversation. Context compression preserves visual information both directly and semantically. You can even attach videos and audio files!</p>
+                        <h3>Documents &amp; Media</h3>
+                        <p>Share images, PDFs, audio and video in chat. Agents can <a href="manual.html#office">edit Word, Excel and PowerPoint files</a> and reopen them to check captions, formulas and slide layouts.</p>
                     </div>
                 </div>
             </section>
@@ -808,44 +806,18 @@
             <section id="install" class="slide reveal-up">
                 <div class="slide-header">
                     <h2>Install FEDERaiDE</h2>
-                    <p>Copy the command for your shell. On Linux, choose curl or wget depending on your system. Omarchy has its own installer.</p>
+                    <p>Use PowerShell on Windows. On macOS, Linux, Termux or iSH, the <a href="manual.html#linux-install">automatic installer</a> checks for curl, wget and Omarchy in your terminal.</p>
                 </div>
 
                 <div style="width: 100%; max-width: 1040px; margin: 0 auto;">
                     <div class="install-grid">
                         <div class="install-item">
-                            <h3 style="color:var(--text-main);">macOS / Linux (curl) / Android (Termux) / iOS (iSH)</h3>
+                            <h3 style="color:var(--text-main);">macOS / Linux / Android (Termux) / iOS (iSH)</h3>
                             <div class="terminal-block">
                                 <div class="code-content">
-                                    <span style="color:#d4d4d4;">curl -fsSL https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install-curl.sh | sh</span>
+                                    <span style="color:#d4d4d4;">sh -c 'u=https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install.sh; if command -v curl &gt;/dev/null; then s=$(curl -fsSL "$u"); elif command -v wget &gt;/dev/null; then s=$(wget -qO- "$u"); else echo "Install curl or wget first" &gt;&amp;2; exit 1; fi &amp;&amp; exec sh -c "$s"'</span>
                                 </div>
-                                <button id="copy-curl" class="copy-btn" aria-label="Copy macOS, Linux, Termux and iSH install command" data-cmd="curl -fsSL https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install-curl.sh | sh" onclick="copyCommand(this)">
-                                    <svg aria-hidden="true" focusable="false" viewBox="0 0 448 512"><path d="M208 0H332.1c12.7 0 24.9 5.1 33.9 14.1l67.9 67.9c9 9 14.1 21.2 14.1 33.9V336c0 26.5-21.5 48-48 48H208c-26.5 0-48-21.5-48-48V48c0-26.5 21.5-48 48-48zM48 128h80v64H64V448H256V416h64v40c0 30.9-25.1 56-56 56H48c-26.5 0-48-21.5-48-48V176c0-26.5 21.5-48 48-48z"/></svg>
-                                    <span>Copy</span>
-                                </button>
-                            </div>
-                        </div>
-
-                        <div class="install-item">
-                            <h3 style="color:var(--text-main);">Linux (wget)</h3>
-                            <div class="terminal-block">
-                                <div class="code-content">
-                                    <span style="color:#d4d4d4;">wget -qO- https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install-wget.sh | sh</span>
-                                </div>
-                                <button id="copy-linux" class="copy-btn" aria-label="Copy Linux install command" data-cmd="wget -qO- https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install-wget.sh | sh" onclick="copyCommand(this)">
-                                    <svg aria-hidden="true" focusable="false" viewBox="0 0 448 512"><path d="M208 0H332.1c12.7 0 24.9 5.1 33.9 14.1l67.9 67.9c9 9 14.1 21.2 14.1 33.9V336c0 26.5-21.5 48-48 48H208c-26.5 0-48-21.5-48-48V48c0-26.5 21.5-48 48-48zM48 128h80v64H64V448H256V416h64v40c0 30.9-25.1 56-56 56H48c-26.5 0-48-21.5-48-48V176c0-26.5 21.5-48 48-48z"/></svg>
-                                    <span>Copy</span>
-                                </button>
-                            </div>
-                        </div>
-
-                        <div class="install-item">
-                            <h3 style="color:var(--text-main);">Omarchy (Bash) · requires Omarchy agent launcher</h3>
-                            <div class="terminal-block">
-                                <div class="code-content">
-                                    <span style="color:#d4d4d4;">curl -fsSL https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install-omarchy.sh | bash</span>
-                                </div>
-                                <button id="copy-omarchy" class="copy-btn" aria-label="Copy Omarchy install command" data-cmd="curl -fsSL https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install-omarchy.sh | bash" onclick="copyCommand(this)">
+                                <button id="copy-unix" class="copy-btn" aria-label="Copy macOS, Linux, Termux and iSH install command" onclick="copyCommand(this)">
                                     <svg aria-hidden="true" focusable="false" viewBox="0 0 448 512"><path d="M208 0H332.1c12.7 0 24.9 5.1 33.9 14.1l67.9 67.9c9 9 14.1 21.2 14.1 33.9V336c0 26.5-21.5 48-48 48H208c-26.5 0-48-21.5-48-48V48c0-26.5 21.5-48 48-48zM48 128h80v64H64V448H256V416h64v40c0 30.9-25.1 56-56 56H48c-26.5 0-48-21.5-48-48V176c0-26.5 21.5-48 48-48z"/></svg>
                                     <span>Copy</span>
                                 </button>
@@ -858,7 +830,7 @@
                                 <div class="code-content">
                                     <span style="color:#d4d4d4;">irm https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install-windows.ps1 | iex</span>
                                 </div>
-                                <button id="copy-windows" class="copy-btn" aria-label="Copy Windows PowerShell install command" data-cmd="irm https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install-windows.ps1 | iex" onclick="copyCommand(this)">
+                                <button id="copy-windows" class="copy-btn" aria-label="Copy Windows PowerShell install command" onclick="copyCommand(this)">
                                     <svg aria-hidden="true" focusable="false" viewBox="0 0 448 512"><path d="M208 0H332.1c12.7 0 24.9 5.1 33.9 14.1l67.9 67.9c9 9 14.1 21.2 14.1 33.9V336c0 26.5-21.5 48-48 48H208c-26.5 0-48-21.5-48-48V48c0-26.5 21.5-48 48-48zM48 128h80v64H64V448H256V416h64v40c0 30.9-25.1 56-56 56H48c-26.5 0-48-21.5-48-48V176c0-26.5 21.5-48 48-48z"/></svg>
                                     <span>Copy</span>
                                 </button>
@@ -877,7 +849,7 @@
                     </div>
 
                     <p style="text-align: center; font-size: 0.92rem; margin-bottom: 0.5rem;">
-                        This is just scratching the surface. Contractors, schedulers, affect engine, cross-session memory, themes, and a lot more. To experience it, try it today! 
+                        This is just scratching the surface. Contractors, schedulers, affect engine, cross-session memory, themes, and a lot more. To experience it, try it today!
                     </p>
                     <p style="font-family: var(--font-display); text-align: center; margin-bottom: 0; font-size: 1rem; line-height: 1.6;"><a href="manual.html" style="color: var(--brand-yellow); text-decoration: none; font-weight: bold; text-shadow: 0 0 10px rgba(242, 168, 19, 0.4);">Read the <span style="border-bottom: 2px solid var(--brand-orange); padding-bottom: 3px;">FEDERaiDE USER MANUAL &rarr;</span></a></p>
                 </div>
@@ -944,7 +916,7 @@
 
         async function releasePage(url) {
             const controller = new AbortController();
-            const timer = setTimeout(() => controller.abort(), 2000);
+            const timer = setTimeout(() => controller.abort(), 5000);
             try {
                 const response = await fetch(url, { signal: controller.signal });
                 if (!response.ok) throw new Error(response.status);
@@ -972,54 +944,45 @@
                 linux: /[.]AppImage$/i,
                 apk: /[.]apk$/i
             };
-            for (const [key, pattern] of Object.entries(formats)) {
-                const link = document.getElementById('get-' + key);
-                link.addEventListener('click', async event => {
-                    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                    event.preventDefault();
-                    if (link.hasAttribute('aria-busy')) return;
-                    link.setAttribute('aria-busy', 'true');
-                    const prevLabel = link.textContent;
-                    link.textContent = 'Checking latest…';
-                    const repo = key === 'apk' ? 'FederaideMobile' : 'FederaideDesktop';
-                    const path = 'ROCK-LAB-PRIVATE-LIMITED/' + repo + '/releases';
-                    try {
-                        const pageSize = 15;
-                        for (let page = 1; ; page++) {
-                            const url = 'https://api.github.com/repos/' + path +
-                                '?per_page=' + pageSize + '&page=' + page;
-                            const releases = await releasePage(url);
-                            for (const release of releases) {
-                                if (release.draft || release.prerelease) continue;
-                                const file = release.assets.find(asset => asset.state === 'uploaded' &&
-                                    pattern.test(asset.name) && asset.browser_download_url.startsWith(
-                                        'https://github.com/' + path + '/download/'));
-                                if (file) {
-                                    link.href = file.browser_download_url;
-                                    return;
-                                }
-                            }
-                            if (releases.length < pageSize) break;
+            // Resolve before interaction so normal clicks, new tabs and copied
+            // links all use the same asset. Some releases omit the macOS build.
+            async function resolveAssets(repo, keys) {
+                const path = 'ROCK-LAB-PRIVATE-LIMITED/' + repo + '/releases';
+                const pending = new Set(keys);
+                for (let page = 1; pending.size && page <= 4; page++) {
+                    const releases = await releasePage('https://api.github.com/repos/' + path +
+                        '?per_page=25&page=' + page);
+                    for (const release of releases) {
+                        if (release.draft || release.prerelease) continue;
+                        for (const key of pending) {
+                            const file = release.assets.find(asset => asset.state === 'uploaded' &&
+                                formats[key].test(asset.name) && asset.browser_download_url.startsWith(
+                                    'https://github.com/' + path + '/download/'));
+                            if (!file) continue;
+                            const link = document.getElementById('get-' + key);
+                            link.href = file.browser_download_url;
+                            link.title = file.name;
+                            pending.delete(key);
                         }
-                    } catch {
-                        // Timeouts and rate limits leave the bundled download intact.
-                    } finally {
-                        link.textContent = prevLabel;
-                        link.removeAttribute('aria-busy');
-                        window.location.assign(link.href);
                     }
-                });
+                    if (releases.length < 25) break;
+                }
             }
+            // The static links go to GitHub if JavaScript or its API is unavailable.
+            Promise.allSettled([
+                resolveAssets('FederaideDesktop', ['mac', 'win', 'linux']),
+                resolveAssets('FederaideMobile', ['apk'])
+            ]);
         }
 
         function initOSDetection() {
+            // Use the visible install commands as the single source for all copy buttons.
+            for (const button of document.querySelectorAll('.install-grid .copy-btn')) {
+                button.dataset.cmd = button.closest('.terminal-block').querySelector('.code-content').textContent.trim();
+            }
             const device = navigator.platform + ' ' + navigator.userAgent;
-            let installer = 'curl';
-            if (/Windows|Win32|Win64/i.test(device)) installer = 'windows';
-            else if (/omarchy/i.test(device)) installer = 'omarchy';
-            else if (/linux/i.test(device) && !/android/i.test(device)) installer = 'linux';
-
-            const command = document.getElementById('copy-' + installer).dataset.cmd;
+            const windows = /Windows|Win32|Win64/i.test(device);
+            const command = document.getElementById(windows ? 'copy-windows' : 'copy-unix').dataset.cmd;
             document.getElementById('hero-cmd-text').textContent = command;
             document.getElementById('hero-copy-btn').dataset.cmd = command;
         }

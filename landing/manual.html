@@ -3,8 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>FEDERaiDE User Manual — Universal Multi-Agent Harness & IDE Guide</title>
-    <meta name="description" content="Complete operational guide and documentation for FEDERaiDE — the peer-to-peer multi-agent orchestration harness, terminal IDE, voice system, and automation engine.">
+    <title>FEDERaiDE User Manual — Multiplayer Swarm Harness & IDE Guide</title>
+    <meta name="description" content="Install FEDERaiDE, delegate tasks, steer agents, edit Office files, run deep research and configure team Git and relay access.">
     <meta name="keywords" content="FEDERaiDE manual, FEDERaiDE documentation, multi-agent harness guide, peer-to-peer AI agents, terminal IDE manual, autonomous agent setup">
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
     <meta name="author" content="Rock Lab Private Limited">
@@ -18,7 +18,7 @@
     <!-- Open Graph / Social Media Metadata -->
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="FEDERaiDE Documentation">
-    <meta property="og:title" content="FEDERaiDE User Manual — Multi-Agent Harness & IDE Guide">
+    <meta property="og:title" content="FEDERaiDE User Manual — Multiplayer Swarm Harness & IDE Guide">
     <meta property="og:description" content="Complete operational guide and documentation for FEDERaiDE. Learn how to configure P2P agent networks, active skills, deep research, voice dictation, and scheduled routines.">
     <meta property="og:url" content="https://federaide.rocklab.in/manual.html">
     <meta property="og:image" content="https://federaide.rocklab.in/assets/federaide_logo.png">
@@ -26,11 +26,11 @@
 
     <!-- Twitter Card Metadata -->
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="FEDERaiDE User Manual & Technical Guide">
+    <meta name="twitter:title" content="FEDERaiDE User Manual — Multiplayer Swarm Harness & IDE Guide">
     <meta name="twitter:description" content="Complete documentation for FEDERaiDE multi-agent harness, terminal IDE, active skills, and automation routines.">
     <meta name="twitter:image" content="https://federaide.rocklab.in/assets/federaide_logo.png">
 
-    <!-- Structured Data (JSON-LD: TechArticle + FAQPage Schema) -->
+    <!-- Structured data for the manual -->
     <script type="application/ld+json">
     {
       "@context": "https://schema.org",
@@ -38,8 +38,8 @@
         {
           "@type": "TechArticle",
           "@id": "https://federaide.rocklab.in/manual.html#article",
-          "headline": "FEDERaiDE User Manual — Universal Multi-Agent Harness & IDE Guide",
-          "description": "Complete operational guide for FEDERaiDE multi-agent orchestration harness and universal automation IDE.",
+          "headline": "FEDERaiDE User Manual — Multiplayer Swarm Harness & IDE Guide",
+          "description": "Set up a team, delegate work, steer agents and manage Git in the FEDERaiDE Multiplayer Swarm Harness.",
           "url": "https://federaide.rocklab.in/manual.html",
           "inLanguage": "en",
           "author": {
@@ -57,52 +57,6 @@
             }
           },
           "mainEntityOfPage": "https://federaide.rocklab.in/manual.html"
-        },
-        {
-          "@type": "FAQPage",
-          "@id": "https://federaide.rocklab.in/manual.html#faq",
-          "mainEntity": [
-            {
-              "@type": "Question",
-              "name": "My agent says 'Tool is unauthorized' when trying to run a script.",
-              "acceptedAnswer": {
-                "@type": "Answer",
-                "text": "FEDERaiDE is currently in SAFE permission mode. Press Ctrl+T to cycle safety modes to SEMI-AUTO or FULL-AUTO, or open the Agent Editor (F4) and check the tool permissions under Agent Abilities."
-              }
-            },
-            {
-              "@type": "Question",
-              "name": "How do I stop a runaway agent conversation or loop?",
-              "acceptedAnswer": {
-                "@type": "Answer",
-                "text": "Press Ctrl+A at any time to execute an instant emergency stop. This halts all background agent threads, loops, and terminal scripts immediately."
-              }
-            },
-            {
-              "@type": "Question",
-              "name": "Microphone hotwords are not detecting my voice.",
-              "acceptedAnswer": {
-                "@type": "Answer",
-                "text": "Type /mictest to open the microphone testing sandbox. Check your energy threshold setting in /speech (try lowering it to 0.002 if your room is quiet, or raising it if your background environment is noisy), and verify that your microphone index is correct."
-              }
-            },
-            {
-              "@type": "Question",
-              "name": "My API key is asking for a password when saving on Linux or Termux.",
-              "acceptedAnswer": {
-                "@type": "Answer",
-                "text": "Some encrypted keyrings require a master password. Enter your password when prompted by the unlock modal, or click Set New / Reset to establish a new password for storing your API keys securely."
-              }
-            },
-            {
-              "@type": "Question",
-              "name": "How do I run FEDERaiDE in chat-only mode without the code editor panels?",
-              "acceptedAnswer": {
-                "@type": "Answer",
-                "text": "Launch the application using the federate command instead of federaide."
-              }
-            }
-          ]
         }
       ]
     }
@@ -488,13 +442,19 @@
         <ul>
             <li><a href="#installation">Quick Install</a></li>
             <li><a href="#navigation">Getting Started</a></li>
+            <li><a href="#dispatch">Delegation and the live queue</a></li>
+            <li><a href="#steering">Steering and permissions</a></li>
             <li><a href="#chatting">Images and PDFs in chat</a></li>
+            <li><a href="#office">Word, Excel and PowerPoint</a></li>
+            <li><a href="#research">Deep research</a></li>
             <li><a href="#credentials">Credential storage</a></li>
             <li><a href="#voice">VoxFederaide</a></li>
             <li><a href="#mcp">Add MCP servers</a></li>
             <li><a href="#language">Interface language</a></li>
             <li><a href="#themes">Themes</a></li>
             <li><a href="#skills">Use a skill for one turn</a></li>
+            <li><a href="#team-setup">Team setup and Git conflicts</a></li>
+            <li><a href="#relay">Relay and peer permissions</a></li>
             <li><a href="#teams">Team workspaces</a></li>
             <li><a href="#git">Manage Git from the IDE</a></li>
             <li><a href="#ide">Edit and run a file</a></li>
@@ -509,7 +469,7 @@
 
         <div class="doc-header">
             <h1><span>FEDERaiDE</span> User Manual</h1>
-            <p class="subtitle">Complete Operational Guide for the Peer-to-Peer Multi-Agent Harness & Universal Automation IDE</p>
+            <p class="subtitle">Multiplayer Swarm Harness &amp; IDE Guide</p>
         </div>
 
 
@@ -517,13 +477,23 @@
 <h2>Quick Install</h2>
 <p>After running any of these commands, you can immediately launch <code>federaide</code> from anywhere.</p>
 <h3>Linux / macOS / Android (Termux) / iOS (iSH)</h3>
-<p><strong>Using <code>curl</code>:</strong></p>
-<pre><code class="language-bash">curl -fsSL https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install-curl.sh | sh
-</code></pre>
-<p><strong>Using <code>wget</code>:</strong></p>
-<pre><code class="language-bash">wget -qO- https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install-wget.sh | sh
-</code></pre>
-<hr>
+<p>Paste this command into your terminal. It downloads <a href="https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install.sh">install.sh</a> using curl or wget, then selects the installer for your system. After installation, run <code>federaide</code>.</p>
+<pre><code class="language-bash">sh -c 'u=https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install.sh; if command -v curl &gt;/dev/null; then s=$(curl -fsSL "$u"); elif command -v wget &gt;/dev/null; then s=$(wget -qO- "$u"); else echo "Install curl or wget first" &gt;&amp;2; exit 1; fi &amp;&amp; exec sh -c "$s"'</code></pre>
+<h3 id="linux-install">Automatic Linux installation</h3>
+<p>The installer checks for Omarchy first, then reads the distribution ID from <code>os-release</code>. If the preferred downloader is missing, it uses the other one. On systems without a recognized distribution ID, it prefers curl.</p>
+<details><summary>Downloader preferences for 20 Linux distributions</summary>
+<p>Images and custom installations vary. These are starting points for a standard install. If both tools are available, either standard command works.</p>
+<ul>
+<li><strong>wget</strong> — Debian, Ubuntu, Kubuntu, Xubuntu, Ubuntu MATE and Linux Mint. Alpine Linux includes a BusyBox version of wget.</li>
+<li><strong>curl</strong> — Arch Linux, Manjaro, EndeavourOS, CachyOS, Garuda, Rocky Linux, AlmaLinux, NixOS and Raspberry Pi OS.</li>
+<li><strong>Both, curl preferred</strong> — Fedora Workstation, Kali Linux and Lubuntu.</li>
+<li><strong>curl with Bash</strong> — Omarchy uses its own installer.</li>
+</ul>
+<p>These preferences draw on the <a href="https://releases.ubuntu.com/24.04/">Ubuntu desktop manifest</a>, <a href="https://cdimage.ubuntu.com/lubuntu/releases/24.04/release/">Lubuntu image manifest</a>, <a href="https://archlinux.org/packages/core/x86_64/pacman/">Arch package dependencies</a> and <a href="https://github.com/alpinelinux/aports/blob/master/main/busybox/busyboxconfig">Alpine BusyBox configuration</a>.</p>
+</details>
+<h3>Omarchy</h3>
+<p>When the installer finds both <code>omarchy</code> and <code>omarchy-agent</code> under <code>$OMARCHY_PATH/bin</code> or <code>/usr/share/omarchy/bin</code>, it uses the Omarchy installer and selects FEDERaiDE as the default agent. This requires curl and Bash. To install only the CLI, use the standard command below.</p>
+<pre><code class="language-bash">curl -fsSL https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install-curl.sh | sh</code></pre>
 <h3>Windows (PowerShell)</h3>
 <p>Open PowerShell and run:</p>
 <pre><code class="language-powershell">irm https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install-windows.ps1 | iex
@@ -570,6 +540,34 @@ Each has an <strong>Off</strong> option and an <strong>RGB picker</strong>. User
 active theme. Open either picker directly with <code>/settings user_message_highlight_color</code> or <code>/settings agent_message_highlight_color</code>.</p>
         </section>
 
+        <section id="dispatch">
+<h2>Delegation and the live queue</h2>
+<p>Use the registered names of your teammates. A single <code>@</code> schedules a turn. Consecutive <code>@@</code> assignments run as one parallel stage, even across paragraphs. Insert a single <code>@</code> turn to separate parallel stages.</p>
+<pre><code>@@Maya trace the crash. @@Omar write a failing test.
+@Leila use both findings to fix it.
+@@Maya check the patch. @@Omar rerun the tests.
+@Leila summarize the result.</code></pre>
+<p>The queue highlights agents as they work and expands when they delegate. Each parallel branch sees its own conversation until the group finishes. Later stages wait for every branch to finish or exhaust its retries, then use the available results.</p>
+<h3>Who gets the next turn?</h3>
+<p>Nested work runs before the enclosing queue continues. Even a lone <code>@@Maya</code> starts a parallel stage. If Maya delegates, she automatically gets a review turn after her delegates finish. A serial handoff has no automatic return. A dispatching agent can put its own name later in the serial queue to review the result.</p>
+<p>Agents cannot call an ancestor dispatcher or another member of an open parallel group back into their branch. Mentions in examples and code can trigger real turns. Write <code>at_Maya</code> or <code>atat_Maya</code> when discussing the syntax.</p>
+<p>An agent can send <code>@user</code> or <code>@askuser</code> to stop the whole tree. Send <code>@resume</code> followed by your answer to continue the paused queue. For a question that can wait, an agent can use the clarification tool.</p>
+        </section>
+
+        <section id="steering">
+<h2>Steering and permissions</h2>
+<p>With <code>/settings interrupt_mode steer</code>, the default, a message goes to the selected agent. Mention another agent to redirect it. A running agent gets the message at a tool or response boundary. A scheduled agent gets it on its next turn. An agent with no remaining turn gets one at the end.</p>
+<p>The spinner beside your message becomes a timestamp once all recipients have received it. Check the queue for the pending turn or tool. In chat, press <strong>Ctrl+S</strong> to send outstanding messages now. Your draft stays in place and agents that already received a message do not get it twice. In the IDE, <strong>Ctrl+S</strong> still saves the file.</p>
+<p><code>/settings interrupt_mode immediate</code> interrupts on submission. Like Send Now, this stops the current batch, including parallel work and background terminal jobs, and clears the remaining handoffs. Completed edits stay in place.</p>
+<h3>Tool permissions</h3>
+<p>Run <code>/mode</code> to see the current mode. These controls apply to privileged tools such as file edits and shell commands.</p>
+<ul>
+<li><code>/safe</code> restricts privileged tools to the agent’s allowed set and asks for approval.</li>
+<li><code>/semi</code> makes the full set available and asks for approval.</li>
+<li><code>/yolo</code> allows automatic execution without those prompts.</li>
+</ul>
+        </section>
+
         <section id="chatting">
 <h2>Images and PDFs in chat</h2>
 <p>Use <code>&amp;photo.jpg</code> or paste a workspace file path into chat. Paths with spaces can
@@ -578,8 +576,28 @@ converted image or PDF shows as <code>[image pasted]</code>. Missing or unreadab
 keep their original text in the message.</p>
         </section>
 
+        <section id="office">
+<h2>Word, Excel and PowerPoint</h2>
+<p>Attach a workspace file with <code>&amp;report.docx</code>, <code>&amp;sales.xlsx</code> or <code>&amp;briefing.pptx</code>. Ask the agent to read the file first and save a new copy if you need the original.</p>
+<ul>
+<li><strong>Word</strong> — “Center each image, add a numbered caption below it, then verify the alignment and caption text.”</li>
+<li><strong>Excel</strong> — “Add monthly totals and a sales chart. Check the formulas and chart location.”</li>
+<li><strong>PowerPoint</strong> — “Move the summary slide first, add speaker notes and check the image positions.”</li>
+</ul>
+<p>The tools reopen saved files and return a structural preview. This can verify paragraph alignment, styles, formulas and shape coordinates. Check pagination and text wrapping in your Office viewer. Agents can set <code>feedback: false</code> for intermediate saves.</p>
+<p>By default, long previews show the first and last 20 lines. Change this with <code>/settings tool_output_context_lines &lt;lines&gt;</code>. Ask for specific paragraphs or rows using <code>start_line</code> and <code>end_line</code>, or sheets or slides using <code>start_page</code> and <code>end_page</code>. Ranges start at 1.</p>
+        </section>
+
+        <section id="research">
+<h2>Deep research</h2>
+<p>Explicitly ask for deep research or a comprehensive research report. Give the agent a question, scope, date range and preferred sources.</p>
+<blockquote>Do deep research on battery recycling in India since 2023. Compare three approaches using primary sources. Separate measured results from projections and cite each figure.</blockquote>
+<p>The research tool breaks the question into independent investigations, searches public sources and reads the evidence. A run can use many model calls. Follow progress in chat, then open the cited Markdown report and any generated PDF under <code>research/</code> in your workspace. Check the linked sources for important claims.</p>
+        </section>
+
         <section id="credentials">
 <h2>Credential storage</h2>
+<p>Save an online embedding key in the keystore. FEDERaiDE no longer falls back to host API key variables for embeddings. Local models and unauthenticated local endpoints can run without a key.</p>
 <p>In <code>/settings</code>, choose <strong>Credential Storage → Encrypted File</strong> or run
 <code>/settings use_os_keychain no</code> to use FEDERaiDE&#39;s password-protected keystore at
 <code>~/.fedlite/keystore.enc.json</code>, even when the OS keychain is available.
@@ -697,6 +715,26 @@ Markdown references. The repository must contain <code>SKILL.md</code> files. Us
 <code>/settings skill_repositories none</code> to remove all configured sources.
 Upgrading clears every previously saved skill repository. Add the repositories
 you want to use again with <code>/settings skill_repositories</code>.</p>
+        </section>
+
+        <section id="team-setup">
+<h2>Team setup and Git conflicts</h2>
+<p>Run <code>/team create</code> or open <code>/team</code> and press <strong>N</strong>. Enter the team name and accept the suggested folder or supply a path. An optional identity statement becomes the team’s <code>README.md</code>. Leave it blank to preserve an existing README.</p>
+<p>The team folder and workspace have separate optional HTTPS Git remotes. Press Enter on an empty URL to skip its username and personal access token (PAT). You can add credentials later with <code>/team git</code> and <code>/team workspace</code>. Check the review screen and press Enter to start first-agent setup. Mobile and Desktop use the Teams editor.</p>
+<h3>When team sync finds a conflict</h3>
+<p>Team Git tries an automatic merge during pull, sync or push when the remote is ahead. If the merge conflicts, the attempted merge is aborted. A background conflict waits until chat is available. Check the team, branch and revisions before choosing a side.</p>
+<ul>
+<li><strong>Keep Local</strong> replaces the remote branch and can discard remote commits.</li>
+<li><strong>Keep Remote</strong> resets local team files and can discard local commits.</li>
+</ul>
+<p>Neither option is preselected. In the terminal, use the arrow keys and Enter to review a choice. Press <strong>Y</strong> to confirm or <strong>N</strong> or <strong>Esc</strong> to return to the choices. You must decide to continue in chat. <strong>Ctrl+Q</strong> quits. If the revisions change, run <code>/team sync</code> again. For project file conflicts, see <a href="#git">IDE Git</a>.</p>
+        </section>
+
+        <section id="relay">
+<h2>Relay and peer permissions</h2>
+<p>Switch to the team you want to connect. Run <code>/team relay</code> or press <strong>R</strong> in <code>/team</code>. Enter the HTTPS URL, optional username, PAT and channel pre-shared key (PSK). The PAT grants repository access. The PSK is shared by trusted peers. Both secret fields are masked.</p>
+<p>A blank PAT reuses a saved token for the same repository. A blank PSK keeps the current key or generates one. To join peers, enter the same PSK on each device. Saved keys cannot be revealed. Use <code>/team psk</code> to replace a key locally. Keep mutually untrusted teams on separate keys and relays.</p>
+<p>Confirm the relay review to publish the team manifest. Open <code>/team peers</code>, highlight a peer and press Enter. Use Space to toggle its incoming tool, memory and affect permissions. Save with <strong>Ctrl+S</strong> and your master password. <code>/dispatch_permissions</code> opens the editor from the local roster.</p>
         </section>
 
         <section id="teams">

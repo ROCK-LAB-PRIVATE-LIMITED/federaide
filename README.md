@@ -14,14 +14,10 @@ After running any of these commands, you can immediately launch `federaide` from
 
 ### Linux / macOS / Android (Termux) / iOS (iSH)
 
-**Using `curl`:**
-```bash
-curl -fsSL https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install-curl.sh | sh
-```
+The installer uses curl or wget and detects Omarchy automatically. On Omarchy it selects FEDERaiDE as the default agent. To install only the CLI there, use [install-curl.sh](install-curl.sh) directly.
 
-**Using `wget`:**
-```bash
-wget -qO- https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install-wget.sh | sh
+```sh
+sh -c 'u=https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install.sh; if command -v curl >/dev/null; then s=$(curl -fsSL "$u"); elif command -v wget >/dev/null; then s=$(wget -qO- "$u"); else echo "Install curl or wget first" >&2; exit 1; fi && exec sh -c "$s"'
 ```
 
 ---
