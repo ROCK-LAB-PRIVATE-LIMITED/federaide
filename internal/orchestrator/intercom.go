@@ -290,6 +290,9 @@ func (c *coordinator) walk(parent *session.SessionManager, stages []*stage, bloc
 					logTurnFailure(c.hooks, a.name, err)
 				}
 			}
+			if !parent.IsBranch() {
+				c.syncPublishedTurn("Completed parallel response turns")
+			}
 		}
 		c.turnLock.Lock()
 		s.joined = true

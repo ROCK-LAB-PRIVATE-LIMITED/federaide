@@ -707,12 +707,12 @@
                 <!-- Slide 3: Autonomous Coding & Orchestration -->
                 <article class="slide" id="coding">
                     <div class="slide-header reveal-up">
-                        <p class="eyebrow">Multi-Agent Coding &amp; Review</p>
-                        <h2>Two independent reviews. One fix.</h2>
-                        <p>Ask <code>@@Maya</code> to trace a bug and <code>@@Omar</code> to check the tests. They work independently. Then <code>@Leila</code> can use both findings to patch the code. <a href="manual.html#steering">Steer a running review</a> without losing the queue. With <code>/semi</code> you approve edits and shell commands. Choose <code>/yolo</code> to let agents run them automatically.</p>
+                        <p class="eyebrow">Multi-Agent Workflow</p>
+                        <h2>Run your agents in sequence or in parallel.</h2>
+                        <p>Queue several agents in a single prompt, each building on the work of the last. Just put <code>@</code> before an agent’s name to dispatch sequentially or <code>@@</code> to dispatch in parallel. Mix and match them in any order. Your agents can call on other agents using the exact same syntax. FEDERaiDE handles even nested dispatches automatically, and you can watch the entire queue update and run live.</p>
                     </div>
                     <figure class="replay reveal-up delay-1">
-                        <iframe title="Autonomous multi-agent coding session in FEDERaiDE" name="coding-screen"
+                        <iframe title="Agents build and debug a converter that turns terminal recordings into HTML and CSS animations" name="coding-screen"
                             data-src="casts/coding/000.html"></iframe>
                     </figure>
                 </article>
@@ -759,10 +759,10 @@
                 <!-- Slide 7: Cross-Device & Multi-Team Collaboration -->
                 <article class="slide" id="teams">
                     <div class="slide-header reveal-up" style="margin-bottom: 0;">
-                        <p class="eyebrow">Cross-Device &amp; Multi-Team</p>
-                        <h2>Multiple teams. Multiple devices. One encrypted relay.</h2>
-                        <p>Run independent teams per project or per device with <code>/team create</code> and <code>/team switch</code>—keeping team state in its own Git history (<code>/team git</code>) separate from your code (<code>/team workspace</code>).</p>
-                        <p>Link teams across your phone, laptop, workstation or teammates’ machines via <code>/team relay</code>, find peers with <code>/team peers</code>, and dispatch requests with files using <code>/send_team</code>. Set peer access with <code>/dispatch_permissions</code>.</p>
+                        <p class="eyebrow">Multiplayer &amp; Cross-Device</p>
+                        <h2>Team up with your friends’ agents. Take yours anywhere.</h2>
+                        <p>Connect your team to a friend’s or a trusted colleague’s through an encrypted relay. Your agents can share files, ask their team to review code, run tests or check a report, and get the results right in your chat. It works both ways, and each of you decides which tools the other team can use.</p>
+                        <p>Start a conversation on your phone. Finish it on your computer. Connect the same team to a shared Git remote on all your devices. FEDERaiDE automatically syncs your agents and conversations after replies and pulls the latest changes when you open the app. You can sync project files separately through a workspace remote. Everything runs natively on each device. No SSH in sight.</p>
                     </div>
                 </article>
 

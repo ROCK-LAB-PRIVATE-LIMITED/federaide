@@ -765,6 +765,9 @@ func (c *coordinator) runAgentTask(ctx context.Context, sm *session.SessionManag
 		if !sm.IsCurrent() {
 			return
 		}
+		if !sm.IsBranch() {
+			c.syncPublishedTurn(agent.Name + ": Completed response turn")
+		}
 		emitVoiceReply(hooks, agent, aiResp, res.AffectSnapshot)
 		response = aiResp
 		if session.IntercomBrake(aiResp) {
@@ -779,12 +782,6 @@ func (c *coordinator) runAgentTask(ctx context.Context, sm *session.SessionManag
 		hasFollowUp := len(input.followUps) > 0
 		if !hasFollowUp && batchID == o.currentBatchID && ctx.Err() == nil {
 			teamDir := o.Paths.TeamDir()
-			o.runTeamGitLocked(func(gitCtx context.Context) {
-				conflict := teamgit.AutoCommitState(gitCtx, o.Paths, o.Keystore, o.DB, teamDir, agent.Name+": Completed response turn", func(alert string) {
-					logTo(hooks, "SECURITY", alert)
-				})
-				o.notifyTeamConflict(gitCtx, conflict)
-			})
 			if gitrepo.ManagedWorkspaceContains(o.Paths, o.Paths.WorkspaceDir()) {
 				o.runTeamGitLocked(func(gitCtx context.Context) {
 					if err := gitrepo.WorkspaceOperation(gitCtx, o.Paths, o.Keystore, teamDir, "checkpoint", agent.Name+": Completed response turn", nil); err != nil && gitCtx.Err() == nil {

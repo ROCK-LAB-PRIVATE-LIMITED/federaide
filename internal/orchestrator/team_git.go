@@ -46,8 +46,43 @@ func (o *Orchestrator) initTeamGit() {
 	o.turnLock.Lock()
 	defer o.turnLock.Unlock()
 	o.runTeamGitLocked(func(ctx context.Context) {
-		_, _, conflict := teamgit.SyncWithConflict(ctx, o.Paths, o.Keystore, o.DB, "pull", teamDir, o.alertFn(), nil)
+		// Both the TUI and bridge construct the engine before asking for
+		// a password. Never hold a Git or orchestrator lock while waiting.
+		if o.Keystore.WaitForUnlock(ctx) != nil {
+			return
+		}
+		ok, _, conflict := teamgit.SyncWithConflict(ctx, o.Paths, o.Keystore, o.DB, "pull", teamDir, o.alertFn(), nil)
+		if ok && ctx.Err() == nil {
+			o.refreshTeamAfterPull()
+		}
 		o.notifyTeamConflict(ctx, conflict)
+	})
+}
+
+func (o *Orchestrator) refreshTeamAfterPull() {
+	o.Agents.LoadAgents()
+	o.turnLock.Lock()
+	if _, ok := o.Agents.GetAgent(o.activeAgent.Name); !ok {
+		o.activeAgent = defaultAgent(o.Agents)
+	}
+	o.turnLock.Unlock()
+	o.Sessions.SyncAllSessions()
+}
+
+// Only published turns belong in the team snapshot. Private branches
+// become visible together when their outermost parallel stage joins.
+func (c *coordinator) syncPublishedTurn(message string) {
+	c.turnLock.Lock()
+	defer c.turnLock.Unlock()
+	if c.batch != c.currentBatchID || c.ctx.Err() != nil {
+		return
+	}
+	dir := c.Paths.TeamDir()
+	c.runTeamGitLocked(func(ctx context.Context) {
+		conflict := teamgit.AutoCommitState(ctx, c.Paths, c.Keystore, c.DB, dir, message, func(alert string) {
+			logTo(c.hooks, "SECURITY", alert)
+		})
+		c.notifyTeamConflict(ctx, conflict)
 	})
 }
 
@@ -74,8 +109,7 @@ func (o *Orchestrator) TeamGitAction(dir, action string, expected *teamgit.Confl
 	defer o.teamGitWorkers.Done()
 	ok, detail, c := teamgit.SyncWithConflict(ctx, o.Paths, o.Keystore, o.DB, action, dir, o.alertFn(), expected)
 	if ok && action != "force-push" && ctx.Err() == nil {
-		o.Agents.LoadAgents()
-		o.Sessions.SyncAllSessions()
+		o.refreshTeamAfterPull()
 	}
 	return ok, detail, c
 }

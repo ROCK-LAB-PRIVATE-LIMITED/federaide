@@ -20,6 +20,7 @@ package config
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
@@ -71,6 +72,7 @@ type Keystore struct {
 	fallbackPath     string
 	masterPass       string
 	unlocked         bool
+	unlockReady      chan struct{}
 	fallbackCache    []byte
 	fallbackLoaded   bool
 	cachedSalt       []byte
@@ -135,6 +137,37 @@ func (k *Keystore) activeKDFParams() (mem uint32, iter uint32, threads uint8) {
 	return 64 * 1024, 3, 4
 }
 
+// WaitForUnlock lets startup workers wait without blocking the password UI.
+// The OS keychain may already be usable without a password prompt.
+func (k *Keystore) WaitForUnlock(ctx context.Context) error {
+	if !k.NeedsUnlock() {
+		return ctx.Err()
+	}
+	k.mu.Lock()
+	if k.unlocked {
+		k.mu.Unlock()
+		return ctx.Err()
+	}
+	if k.unlockReady == nil {
+		k.unlockReady = make(chan struct{})
+	}
+	ready := k.unlockReady
+	k.mu.Unlock()
+	select {
+	case <-ready:
+		return ctx.Err()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (k *Keystore) notifyUnlockedLocked() {
+	if k.unlockReady != nil {
+		close(k.unlockReady)
+		k.unlockReady = nil
+	}
+}
+
 func (k *Keystore) Unlock(password string) error {
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -166,6 +199,7 @@ func (k *Keystore) Unlock(password string) error {
 	k.unlocked = true
 	k.fallbackCache = raw
 	k.fallbackLoaded = true
+	k.notifyUnlockedLocked()
 	return nil
 }
 
@@ -183,7 +217,12 @@ func (k *Keystore) ResetFallbackKeystore(newPassword string) error {
 	k.cachedSalt = nil
 	clear(k.cachedKey)
 	k.cachedKey = nil
-	return k.writeFallbackMapLocked(nil, newPassword)
+	if err := k.writeFallbackMapLocked(nil, newPassword); err != nil {
+		k.unlocked = false
+		return err
+	}
+	k.notifyUnlockedLocked()
+	return nil
 }
 
 func (k *Keystore) deriveKeyParams(password string, salt []byte, mem, iter uint32, threads uint8) []byte {
