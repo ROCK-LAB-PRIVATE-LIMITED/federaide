@@ -1233,13 +1233,17 @@ func (r *Runner) putCheckpoint(threadID string, step int, messages []llm.Message
 	})
 }
 
+// ToolInput returns messages and an optional acknowledgement. Acknowledge
+// only after the complete tool block and user input are in the model history.
+type ToolInput func(before bool) ([]string, func())
+
 // RunWithToolInput accepts user steering before and after each tool. Finish
 // the protocol's tool result block before emitting any user messages.
-func (r *Runner) RunWithToolInput(ctx context.Context, agent config.AgentConfig, mode OperatingMode, overrideThreadID, incomingPrompt string, toolInput func(bool) []string) (RunResult, error) {
+func (r *Runner) RunWithToolInput(ctx context.Context, agent config.AgentConfig, mode OperatingMode, overrideThreadID, incomingPrompt string, toolInput ToolInput) (RunResult, error) {
 	return r.ForSession(r.sm.Scope()).run(ctx, agent, mode, overrideThreadID, incomingPrompt, "", toolInput)
 }
 
-func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode OperatingMode, overrideThreadID string, incomingPrompt string, firstProviderFailure string, toolInput func(bool) []string) (RunResult, error) {
+func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode OperatingMode, overrideThreadID string, incomingPrompt string, firstProviderFailure string, toolInput ToolInput) (RunResult, error) {
 	if err := ctx.Err(); err != nil {
 		return RunResult{Aborted: true}, err
 	}
@@ -1628,13 +1632,14 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 				// Steering supersedes unstarted calls. Return a matching result
 				// for every call so providers can accept the next user input.
 				var steering []string
+				var acknowledge func()
 				batchStart := len(collectedOutputs)
 				for _, tc := range resp.ToolCalls {
 					tName := tc.Function.Name
 					parsedArgs, parseErr := tc.ParseArgsStrict()
 					parsedArgs = secrets.RedactArguments(parsedArgs)
 					if toolInput != nil && len(steering) == 0 {
-						steering = toolInput(true)
+						steering, acknowledge = toolInput(true)
 					}
 					if len(steering) > 0 {
 						const skipped = "[Skipped because the user sent new instructions.]"
@@ -1694,7 +1699,7 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 					}
 					if tName == commonSkillsTool {
 						if toolInput != nil {
-							steering = toolInput(false)
+							steering, acknowledge = toolInput(false)
 						}
 						activeMessages = append(activeMessages, toolMsg)
 						if r.hooks != nil {
@@ -1736,7 +1741,7 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 					}
 
 					if toolInput != nil {
-						steering = toolInput(false)
+						steering, acknowledge = toolInput(false)
 					}
 					outRec := session.ToolOutputRecord{
 						Name:              tName,
@@ -1803,6 +1808,9 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 				}
 				for _, text := range steering {
 					activeMessages = append(activeMessages, llm.Message{Role: llm.RoleUser, Content: text})
+				}
+				if acknowledge != nil {
+					acknowledge()
 				}
 
 				stepCounter++

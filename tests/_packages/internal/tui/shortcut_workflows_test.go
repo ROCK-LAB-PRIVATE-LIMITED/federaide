@@ -42,6 +42,10 @@ func TestTeamPickerWorkflow(t *testing.T) {
 	if m.teamPicker.step != 2 || m.orch.Paths.TeamDir() != original {
 		t.Fatal("created before review")
 	}
+	regPress(m, tea.KeyEnter, tea.KeyEnter, tea.KeyEnter)
+	if m.teamPicker.step != setupReview {
+		t.Fatal("missing review")
+	}
 	shortcutStep(t, m, tea.KeyEnter)
 	created := m.orch.Paths.TeamDir()
 	if m.mode != modeOnboarding || m.onb == nil || m.onb.step != onbStepProvider || m.overlay != overlayNone || created == original {

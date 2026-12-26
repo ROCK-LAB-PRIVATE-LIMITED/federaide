@@ -883,20 +883,7 @@ func (m *Model) handleTeamCmd(args []string) tea.Cmd {
 		if act == "reset-remote" {
 			act = "hard-reset-remote"
 		}
-		return func() tea.Msg {
-			ok, msg := teamgit.SyncTeamRemote(m.orch.Paths, m.orch.Keystore, m.orch.DB, act, "", alertFn)
-			if ok {
-				if act == "pull" || act == "sync" || act == "hard-reset-remote" {
-					m.orch.Agents.LoadAgents()
-					go m.orch.Sessions.SyncAllSessions()
-				}
-				return cmdOutputMsg{title: "Git", text: act + ": " + msg}
-			}
-			if msg == "CONFLICT" {
-				return cmdOutputMsg{title: "Git", text: uiText("conflict_detected_resolve_via_team_auto_merge")}
-			}
-			return cmdOutputMsg{title: uiText("git"), text: act + uiText("failed_suffix") + msg}
-		}
+		return m.teamGitCmd(act, nil)
 
 	case "psk":
 		if len(rest) != 0 {

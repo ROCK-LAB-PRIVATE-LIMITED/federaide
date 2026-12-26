@@ -21,6 +21,7 @@ type workflow struct {
 	stopping, paused bool
 	asker            *assignment
 	prompt, lead     string
+	originalStages   int
 }
 type stage struct {
 	parallel, joined bool
@@ -155,6 +156,9 @@ func (o *Orchestrator) startFlow(ctx context.Context, sm *session.SessionManager
 	}
 	f := o.flow
 	f.prompt = prompt
+	if f.originalStages == 0 {
+		f.originalStages = len(f.stages)
+	}
 	if f.lead == "" && len(f.stages) > 0 && len(f.stages[0].members) > 0 {
 		f.lead = f.stages[0].members[0].name
 	}
@@ -172,6 +176,7 @@ func (c *coordinator) run(sm *session.SessionManager) {
 				c.paused = true
 				paused = true
 			} else {
+				c.cancelSteeringLocked()
 				c.flow = nil
 			}
 		}
@@ -184,8 +189,29 @@ func (c *coordinator) run(sm *session.SessionManager) {
 	defer worker.Recover(func() {
 		logTurnFailure(c.hooks, "System", i18n.T("error_turn_worker_stopped", "The turn stopped unexpectedly."))
 	})
-	if !c.walk(sm, c.stages, nil) && c.ctx.Err() != nil {
-		visitOpenBranches(c.stages, func(a *assignment) { a.view.DiscardBranch() })
+	// Snapshot the root slice under the same lock used to append new
+	// recipients. Check for late submissions atomically with going idle.
+	for start := 0; ; {
+		c.turnLock.Lock()
+		if c.flow != c.workflow || c.currentBatchID != c.batch {
+			c.turnLock.Unlock()
+			return
+		}
+		stages := c.stages
+		if start == len(stages) {
+			c.cancelSteeringLocked()
+			c.flow = nil
+			c.turnLock.Unlock()
+			return
+		}
+		c.turnLock.Unlock()
+		if !c.walk(sm, stages[start:], nil) {
+			if c.ctx.Err() != nil {
+				visitOpenBranches(stages, func(a *assignment) { a.view.DiscardBranch() })
+			}
+			return
+		}
+		start = len(stages)
 	}
 }
 
@@ -354,7 +380,7 @@ func (c *coordinator) execute(ctx context.Context, a *assignment, parallel bool,
 		}
 	}
 	hint := ""
-	if a.index > 0 && a.origin == "" && len(c.stages) > 1 {
+	if a.index > 0 && a.origin == "" && c.originalStages > 1 {
 		hint = fmt.Sprintf("Your current assignment is stage %d of the user’s original dispatch.", a.index)
 	}
 	if a.review {

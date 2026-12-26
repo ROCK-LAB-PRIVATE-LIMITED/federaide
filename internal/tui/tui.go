@@ -53,6 +53,7 @@ import (
 	"github.com/rock-lab/fedlite/internal/orchestrator"
 	"github.com/rock-lab/fedlite/internal/react"
 	"github.com/rock-lab/fedlite/internal/session"
+	"github.com/rock-lab/fedlite/internal/teamgit"
 	"github.com/rock-lab/fedlite/internal/tools"
 	"github.com/rock-lab/fedlite/internal/worker"
 )
@@ -262,6 +263,7 @@ type Model struct {
 	customThemes  map[string]ThemePalette
 	themeRefresh  uint64
 	teamPicker    teamPicker
+	teamConflict  *teamConflictDialog
 	agentList     []config.AgentConfig
 	agentDefault  string
 	sessionList   []SessionEntry
@@ -722,6 +724,8 @@ func (m *Model) syncLayout() {
 
 func isChatItemFinalized(it ChatItem) bool {
 	switch x := it.(type) {
+	case *UserMsgItem:
+		return !x.IsSpinning()
 	case *AIMsgItem:
 		return !x.Streaming
 	case *ToolCallItem:
@@ -956,6 +960,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	previousIDEView := m.iphoneIDEView()
 	previousPrimaryView := m.iphonePrimaryView()
 	_, cmd := m.updateInner(msg)
+	m.showTeamConflict()
 	if m.mic.scope != nil && m.mic.agent != "" && m.mic.agent != m.orch.ActiveAgent().Name {
 		m.stopMic()
 		m.mic.paused = false
@@ -1077,6 +1082,11 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.teamPicker.pending = false
 		if msg.err != nil {
 			m.teamPicker.problem = msg.err.Error()
+			for _, f := range m.teamPicker.remotes {
+				f.token = make([]byte, 0, 4096)
+			}
+			m.teamPicker.step = setupIdentity
+			m.teamPicker.identity.Focus()
 			return m, nil
 		}
 		m.overlay = overlayNone
@@ -1625,6 +1635,11 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case reindexDoneMsg:
 		return m, m.finishReindex(msg)
 
+	case teamgit.Conflict:
+		if msg.Dir == m.orch.Paths.TeamDir() && (m.teamConflict == nil || m.teamConflict.conflict != msg) {
+			m.teamConflict = &teamConflictDialog{conflict: msg}
+		}
+		return m, nil
 	case cmdOutputMsg:
 		m.appendLog(msg.title, msg.text)
 		m.syncLayout()
@@ -2038,6 +2053,12 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.overlay == overlaySecrets {
 			return m, m.handleSecretsKey(msg)
+		}
+		if m.overlay == overlayTeamConflict {
+			return m, m.teamConflictKey(msg)
+		}
+		if m.overlay == overlayTeams && m.teamPicker.adding {
+			return m, m.teamPickerKey(msg)
 		}
 		if cmd, handled := m.desktopFunctionKey(msg); handled {
 			return m, cmd
@@ -3144,10 +3165,15 @@ func (m *Model) handleChatSubmit(displayRaw string, pasted []pasteBlock) (tea.Cm
 			})
 		}
 	}
-	if err := m.orch.SubmitChatPrompt(actualPrompt, onDisplay, m.finishInterruptedTurn); err != nil {
+	receipt, err := m.orch.SubmitTrackedChatPrompt(actualPrompt, onDisplay, m.finishInterruptedTurn)
+	item.Timestamp = time.Time{}
+	item.receipt = receipt
+	if err != nil {
+		item.cancelled = true
 		m.appendLog(uiText("system"), uiText("error_214")+err.Error())
 		return m.showToast(toastError, err.Error()), false
 	}
+	item.Advance()
 	m.flashBanner(item.Color)
 	m.wasBusy = true
 	m.idleTicks = 0
@@ -3538,12 +3564,15 @@ func (m *Model) renderBottomArea() string {
 	}
 	prefix := modeBadge + m.voiceStatus() + "  "
 	shortcuts := strings.Join(hStr, m.sty.StatusHelpSep.Render(" · "))
-	if count, tool := m.orch.PendingSteering(); count > 0 && m.mode == modeChat {
+	if count, tool, scheduled := m.orch.SteeringStatus(); count > 0 && m.mode == modeChat {
 		key := "steering_response"
 		if tool {
 			key = "steering_tool"
 		}
-		line := brailleFrames[m.statusFrame] + " " + uiText(key)
+		line := uiText(key)
+		if scheduled != "" {
+			line = fmt.Sprintf(uiText("steering_scheduled"), oneLine(safeChatText(scheduled)))
+		}
 		parts = append(parts, m.sty.StatusHelpKey.Render(ansi.Truncate(line, min(w, m.width), "…")))
 	} else {
 		parts = append(parts, prefix+m.rollShortcuts(shortcuts, min(w, m.width)-ansi.StringWidth(prefix)))
@@ -3637,6 +3666,8 @@ func (m *Model) renderActiveOverlay(w, h int) string {
 
 	case overlayRunSetup:
 		return lipgloss.Place(w, h, lipgloss.Center, lipgloss.Center, m.renderRunWizard(w, h))
+	case overlayTeamConflict:
+		return lipgloss.Place(w, h, lipgloss.Center, lipgloss.Center, m.renderTeamConflict(w, h))
 	case overlayTeams:
 		return lipgloss.Place(w, h, lipgloss.Center, lipgloss.Center, m.renderTeamPicker(w, h))
 	case overlayAgents:

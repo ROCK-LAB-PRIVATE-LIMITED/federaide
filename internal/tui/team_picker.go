@@ -9,19 +9,37 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/gitauth"
+	"github.com/rock-lab/fedlite/internal/gitrepo"
+	"github.com/rock-lab/fedlite/internal/orchestrator"
+)
+
+const (
+	setupName = iota
+	setupFolder
+	setupIdentity
+	setupTeamURL
+	setupTeamUser
+	setupTeamPAT
+	setupWorkspaceURL
+	setupWorkspaceUser
+	setupWorkspacePAT
+	setupReview
 )
 
 type teamPicker struct {
-	previous         overlayKind
-	teams            []config.TeamEntry
-	name, folder     textinput.Model
-	step             int
-	direct, pending  bool
-	adding, deleting bool
-	problem          string
+	previous               overlayKind
+	teams                  []config.TeamEntry
+	name, folder, identity textinput.Model
+	remotes                [2]*ideGitForm
+	step                   int
+	direct, pending        bool
+	adding, deleting       bool
+	problem                string
 }
 
 func (m *Model) openTeamPicker() {
+	m.teamPicker.clearTokens()
 	m.teamPicker = teamPicker{previous: m.overlay, teams: config.LoadGlobalSettings().RegisteredTeams}
 	m.overlay, m.overlayCursor = overlayTeams, 0
 	for i, team := range m.teamPicker.teams {
@@ -39,6 +57,7 @@ func (m *Model) teamPickerKey(key tea.KeyMsg) tea.Cmd {
 	}
 	p.problem = ""
 	if key.Type == tea.KeyEsc {
+		p.clearTokens()
 		if p.adding && p.direct {
 			m.overlay = p.previous
 		} else if p.adding || p.deleting {
@@ -114,20 +133,47 @@ func (m *Model) renderTeamPicker(w, h int) string {
 		cursor = -1
 		footer = uiText("setup_nav")
 		switch p.step {
-		case 0:
+		case setupName:
 			title, subtitle = uiText("display_name_for_new_team"), uiText("team_setup_hint")
 			rows = []string{m.modalInputView(&p.name, w)}
-		case 1:
+		case setupFolder:
 			title, subtitle = uiText("team_directory"), uiText("team_directory_hint")
 			rows = []string{m.modalInputView(&p.folder, w)}
-		case 2:
+		case setupIdentity:
+			title, subtitle = uiText("team_identity_title"), uiText("team_optional")
+			rows = []string{oneLine(p.name.Value()), m.modalInputView(&p.identity, w)}
+		case setupReview:
 			title, subtitle, footer = uiText("team_review"), uiText("team_review_hint"), uiText("team_confirm")
 			rows = []string{oneLine(strings.TrimSpace(p.name.Value())), oneLine(p.path()), oneLine(config.WorkspaceForTeam(p.path()))}
+			if identity := strings.TrimSpace(p.identity.Value()); identity != "" {
+				rows = append(rows, oneLine(identity))
+			}
+			for i, f := range p.remotes {
+				if url := strings.TrimSpace(f.fields[0].Value()); url != "" {
+					rows = append(rows, remoteLabel(i)+" · "+oneLine(url))
+					if user := strings.TrimSpace(f.fields[1].Value()); user != "" {
+						rows = append(rows, oneLine(user))
+					}
+				}
+			}
 			if p.pending {
 				subtitle, footer = uiText("team_creating"), ""
 			}
+		default:
+			repo, field := p.remoteField()
+			title = remoteLabel(repo) + " · " + uiText([]string{"team_setup_url", "team_setup_username", "team_setup_pat"}[field])
+			subtitle = uiText("team_optional")
+			if field == 0 {
+				subtitle = uiText("team_optional_remote")
+			}
+			if field == 2 {
+				subtitle = uiText("team_optional_pat")
+				rows = []string{strings.Repeat("•", min(len(p.remotes[repo].token), max(1, w-12)))}
+			} else {
+				rows = []string{m.modalInputView(p.input(), w)}
+			}
 		}
-		title = fmt.Sprintf("%d/3  %s", p.step+1, title)
+		title = fmt.Sprintf("%d/%d  %s", p.step+1, setupReview+1, title)
 	case p.deleting:
 		team := p.teams[cursor]
 		title, subtitle, footer = fmt.Sprintf(uiText("team_remove_title"), oneLine(team.Name)), uiText("team_keep_files"), uiText("team_remove_keys")
@@ -149,10 +195,46 @@ func (m *Model) renderTeamPicker(w, h int) string {
 
 type teamSetupResult struct{ err error }
 
+func remoteLabel(i int) string {
+	if i == 0 {
+		return uiText("team_directory")
+	}
+	return uiText("team_workspace_folder")
+}
+
+func (p *teamPicker) clearTokens() {
+	for _, f := range p.remotes {
+		if f != nil {
+			clear(f.token)
+			f.token = nil
+		}
+	}
+}
+
+func (p *teamPicker) remoteField() (int, int) {
+	offset := p.step - setupTeamURL
+	return offset / 3, offset % 3
+}
+
+func (p *teamPicker) focus() tea.Cmd {
+	if input := p.input(); input != nil {
+		return input.Focus()
+	}
+	return nil
+}
+
 func (m *Model) beginTeamSetup() tea.Cmd {
 	p := &m.teamPicker
 	p.adding, p.step, p.problem = true, 0, ""
-	p.name, p.folder = textinput.New(), textinput.New()
+	p.clearTokens()
+	p.name, p.folder, p.identity = textinput.New(), textinput.New(), textinput.New()
+	p.identity.CharLimit = 4096
+	for i, kind := range []string{"git", "workspace"} {
+		f := newGitCredentialForm(kind, "", "")
+		f.fields[0].Prompt = ""
+		f.fields[1].Prompt = ""
+		p.remotes[i] = f
+	}
 	p.name.CharLimit = 80
 	p.folder.CharLimit = 4096
 	return p.name.Focus()
@@ -160,10 +242,19 @@ func (m *Model) beginTeamSetup() tea.Cmd {
 
 func (p *teamPicker) input() *textinput.Model {
 	switch p.step {
-	case 0:
+	case setupName:
 		return &p.name
-	case 1:
+	case setupFolder:
 		return &p.folder
+	case setupIdentity:
+		return &p.identity
+	default:
+		if p.step < setupReview {
+			repo, field := p.remoteField()
+			if field < 2 {
+				return &p.remotes[repo].fields[field]
+			}
+		}
 	}
 	return nil
 }
@@ -184,25 +275,43 @@ func (m *Model) teamSetupKey(key tea.KeyMsg) tea.Cmd {
 	field := p.input()
 	switch key.Type {
 	case tea.KeyShiftTab, tea.KeyCtrlB:
-		if p.step == 0 {
+		if p.step == setupName {
 			return nil
 		}
 		if field != nil {
 			field.Blur()
 		}
 		p.step--
-		return p.input().Focus()
+		if p.step == setupWorkspacePAT || p.step == setupTeamPAT {
+			repo, _ := p.remoteField()
+			if strings.TrimSpace(p.remotes[repo].fields[0].Value()) == "" {
+				p.step -= 2
+			}
+		}
+		return p.focus()
 	case tea.KeyTab, tea.KeyEnter:
 	default:
 		if field == nil {
+			if p.step == setupTeamPAT || p.step == setupWorkspacePAT {
+				repo, _ := p.remoteField()
+				f := p.remotes[repo]
+				f.token = editCredential(f.token, key)
+			}
 			return nil
 		}
 		var cmd tea.Cmd
+		old := field.Value()
 		*field, cmd = field.Update(key)
+		if (p.step == setupTeamURL || p.step == setupWorkspaceURL) && field.Value() != old {
+			repo, _ := p.remoteField()
+			f := p.remotes[repo]
+			clear(f.token)
+			f.token = f.token[:0]
+		}
 		return cmd
 	}
 	name := strings.TrimSpace(p.name.Value())
-	if p.step == 0 {
+	if p.step == setupName {
 		if !filepath.IsLocal(name) || name == "." || strings.ContainsAny(name, "/\\") || strings.ContainsFunc(name, unicode.IsControl) {
 			p.problem = uiText("enter_a_name_without_path")
 			return nil
@@ -219,7 +328,7 @@ func (m *Model) teamSetupKey(key tea.KeyMsg) tea.Cmd {
 		return p.folder.Focus()
 	}
 	dir := p.path()
-	if p.step == 1 {
+	if p.step == setupFolder {
 		raw := strings.TrimSpace(p.folder.Value())
 		if raw != "" && (raw == "." || strings.ContainsFunc(raw, unicode.IsControl) || (!filepath.IsAbs(raw) && !strings.HasPrefix(raw, "~/") && !strings.HasPrefix(raw, `~\`) && !filepath.IsLocal(raw))) {
 			p.problem = uiText("team_directory_invalid")
@@ -229,14 +338,48 @@ func (m *Model) teamSetupKey(key tea.KeyMsg) tea.Cmd {
 			p.problem = uiText("team_name_conflict")
 			return nil
 		}
-		p.folder.Blur()
+	}
+	if p.step < setupReview {
+		if p.step == setupTeamURL || p.step == setupWorkspaceURL {
+			repo, _ := p.remoteField()
+			f := p.remotes[repo]
+			raw := strings.TrimSpace(field.Value())
+			if raw == "" {
+				clear(f.token)
+				f.token = f.token[:0]
+				f.fields[1].SetValue("")
+				p.step += 2
+			} else {
+				url, err := gitauth.ValidateRemoteURL(raw)
+				if err != nil {
+					p.problem = err.Error()
+					return nil
+				}
+				if repo == 1 && gitrepo.SameRemote(url, p.remotes[0].fields[0].Value()) {
+					p.problem = uiText("workspace_git_separate_remote")
+					return nil
+				}
+				field.SetValue(url)
+			}
+		}
+		if field != nil {
+			field.Blur()
+		}
 		p.step++
-		return nil
+		return p.focus()
 	}
 	if key.Type != tea.KeyEnter {
 		return nil
 	}
 	p.pending = true
 	orch := m.orch
-	return func() tea.Msg { return teamSetupResult{orch.CreateTeam(dir, name)} }
+	setup := orchestrator.TeamSetup{Identity: strings.TrimSpace(p.identity.Value())}
+	for i, remote := range []*orchestrator.TeamRemote{&setup.Team, &setup.Workspace} {
+		f := p.remotes[i]
+		remote.URL = strings.TrimSpace(f.fields[0].Value())
+		remote.Username = strings.TrimSpace(f.fields[1].Value())
+		remote.PAT = f.token
+		f.token = nil
+	}
+	return func() tea.Msg { return teamSetupResult{orch.CreateTeamWithSetup(dir, name, setup)} }
 }

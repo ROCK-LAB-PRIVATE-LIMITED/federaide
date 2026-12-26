@@ -232,11 +232,11 @@ func (o *Orchestrator) runBackgroundChat(ctx context.Context, previous <-chan st
 	}
 	for text := prompt; text != "" && runCtx.Err() == nil; text = next(runCtx) {
 		sm.AppendTargetedUserMessage(agent.Name, text)
-		result, err := runner.RunWithToolInput(runCtx, agent, react.ModeSafe, "", text, func(before bool) []string {
+		result, err := runner.RunWithToolInput(runCtx, agent, react.ModeSafe, "", text, func(before bool) ([]string, func()) {
 			if before {
-				return nil
+				return nil, nil
 			}
-			return take()
+			return take(), nil
 		})
 		if err != nil {
 			if ctx.Err() == nil {

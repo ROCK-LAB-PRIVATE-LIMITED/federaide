@@ -101,7 +101,25 @@ func workspaceRepo(ctx context.Context, team string) (Repository, error) {
 	return repo, nil
 }
 
+// SameRemote compares repository URLs using the workspace separation rules.
+func SameRemote(a, b string) bool {
+	normalize := func(remote string) string {
+		return strings.TrimSuffix(strings.TrimSuffix(strings.ToLower(remote), "/"), ".git")
+	}
+	return normalize(a) == normalize(b)
+}
+
 func SaveWorkspaceRemote(ctx context.Context, paths *config.Paths, keys *config.Keystore, team, url, username string, token []byte) error {
+	return saveWorkspaceRemote(ctx, paths, keys, team, url, username, token, false)
+}
+
+// SetupWorkspaceRemote permits deferring credentials for a new team's first
+// remote. Changing an existing managed remote still requires credentials.
+func SetupWorkspaceRemote(ctx context.Context, paths *config.Paths, keys *config.Keystore, team, url, username string, token []byte) error {
+	return saveWorkspaceRemote(ctx, paths, keys, team, url, username, token, true)
+}
+
+func saveWorkspaceRemote(ctx context.Context, paths *config.Paths, keys *config.Keystore, team, url, username string, token []byte, setup bool) error {
 	defer clear(token)
 	workspaceGitMu.Lock()
 	defer workspaceGitMu.Unlock()
@@ -125,9 +143,6 @@ func SaveWorkspaceRemote(ctx context.Context, paths *config.Paths, keys *config.
 	if err != nil {
 		return err
 	}
-	normalize := func(remote string) string {
-		return strings.TrimSuffix(strings.TrimSuffix(strings.ToLower(remote), "/"), ".git")
-	}
 	teamRemote := settings.RemoteURL
 	if teamRemote == "" {
 		if teamRepo, err := Open(ctx, team, false); err == nil && teamRepo.Root != "" {
@@ -140,15 +155,15 @@ func SaveWorkspaceRemote(ctx context.Context, paths *config.Paths, keys *config.
 	if relay == "" {
 		relay = config.LoadGlobalSettings().MeshRelayURL
 	}
-	if normalize(target) == normalize(teamRemote) || normalize(target) == normalize(relay) {
+	if SameRemote(target, teamRemote) || SameRemote(target, relay) {
 		return errors.New(i18n.T("workspace_git_separate_remote", "Choose a repository separate from the team and relay repositories."))
 	}
 	for _, other := range config.LoadGlobalSettings().RegisteredTeams {
-		if config.ExpandPath(other.Path) != team && normalize(target) == normalize(paths.LoadTeamSettingsAt(other.Path).WorkspaceRemote) {
+		if config.ExpandPath(other.Path) != team && SameRemote(target, paths.LoadTeamSettingsAt(other.Path).WorkspaceRemote) {
 			return errors.New(i18n.T("workspace_git_separate_remote", "Choose a repository separate from the team and relay repositories."))
 		}
 	}
-	if settings.WorkspaceRemote != target && (strings.TrimSpace(username) == "" || len(bytes.TrimSpace(token)) == 0) {
+	if !(setup && settings.WorkspaceRemote == "") && settings.WorkspaceRemote != target && (strings.TrimSpace(username) == "" || len(bytes.TrimSpace(token)) == 0) {
 		return errors.New(i18n.T("workspace_git_credentials", "Enter the workspace repository username and PAT."))
 	}
 	dir := config.WorkspaceForTeam(team)

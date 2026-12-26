@@ -66,6 +66,19 @@ func TestRegressionFirstPullAndConflict(t *testing.T) {
 	verify(config.WorkspaceForTeam(second), "workspace")
 	syncTeam(second, "hard-reset-remote", true)
 	verify(second, "initial")
+	// Real divergence on separate files should merge without intervention.
+	if err := os.WriteFile(filepath.Join(first, "session_names.json"), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	syncTeam(first, "push", true)
+	write(second, "clean local")
+	syncTeam(second, "push", true)
+	verify(second, "clean local")
+	if _, err := os.Stat(filepath.Join(second, "session_names.json")); err != nil {
+		t.Fatal(err)
+	}
+	syncTeam(first, "pull", true)
+	verify(first, "clean local")
 	write(first, "remote")
 	syncTeam(first, "push", true)
 	write(second, "local")

@@ -217,14 +217,65 @@ func SyncTeamRemote(paths *config.Paths, ks *config.Keystore, db *store.DB, acti
 }
 
 func SyncTeamRemoteContext(ctx context.Context, paths *config.Paths, ks *config.Keystore, db *store.DB, action, teamDir string, onAlert func(string)) (bool, string) {
+	ok, msg, _ := SyncWithConflict(ctx, paths, ks, db, action, teamDir, onAlert, nil)
+	return ok, msg
+}
+
+// Conflict binds a choice to the exact team, branch and two revisions seen
+// by the failed merge. Never use a later selection or an unchecked FETCH_HEAD.
+type Conflict struct {
+	Dir, Branch, Local, Remote string
+	url                        string
+}
+
+func snapshotConflict(dir, url string) *Conflict {
+	read := func(args ...string) string {
+		out, err := runGit(dir, nil, args...)
+		if err != nil {
+			return ""
+		}
+		return strings.TrimSpace(out)
+	}
+	branch := read("symbolic-ref", "--quiet", "--short", "HEAD")
+	local := read("rev-parse", "--verify", "HEAD")
+	remote := read("rev-parse", "--verify", "FETCH_HEAD")
+	if branch == "" || local == "" || remote == "" {
+		return nil
+	}
+	return &Conflict{Dir: dir, Branch: branch, Local: local, Remote: remote, url: url}
+}
+
+func (c *Conflict) unchanged() bool {
+	current := snapshotConflict(c.Dir, c.url)
+	status, err := runGit(c.Dir, nil, "status", "--porcelain")
+	return current != nil && *current == *c && err == nil && strings.TrimSpace(status) == ""
+}
+
+func staleConflict() string {
+	return i18n.T("team_git_stale", "Team Git state changed. Run /team sync again.")
+}
+
+func SyncWithConflict(ctx context.Context, paths *config.Paths, ks *config.Keystore, db *store.DB, action, teamDir string, onAlert func(string), expected *Conflict) (bool, string, *Conflict) {
 	commitMu.Lock()
 	defer commitMu.Unlock()
-	return syncTeamRemote(ctx, paths, ks, db, action, teamDir, onAlert)
+	if teamDir == "" {
+		teamDir = paths.TeamDir()
+	}
+	return syncWithConflictLocked(ctx, paths, ks, db, action, teamDir, onAlert, expected)
+}
+
+func syncWithConflictLocked(ctx context.Context, paths *config.Paths, ks *config.Keystore, db *store.DB, action, dir string, onAlert func(string), expected *Conflict) (bool, string, *Conflict) {
+	ok, detail := syncTeamRemote(ctx, paths, ks, db, action, dir, onAlert, expected)
+	if !ok && detail == "CONFLICT" && !hasUnmergedIndex(dir) {
+		url, _ := TeamGitRemote(paths, ks, dir)
+		return false, detail, snapshotConflict(dir, url)
+	}
+	return ok, detail, nil
 }
 
 // syncTeamRemote runs under commitMu. Cancellation stops remote transfers
 // while any local Git operation already in progress is allowed to finish.
-func syncTeamRemote(ctx context.Context, paths *config.Paths, ks *config.Keystore, db *store.DB, action, teamDir string, onAlert func(string)) (bool, string) {
+func syncTeamRemote(ctx context.Context, paths *config.Paths, ks *config.Keystore, db *store.DB, action, teamDir string, onAlert func(string), expected *Conflict) (bool, string) {
 	if err := ctx.Err(); err != nil {
 		return false, err.Error()
 	}
@@ -242,6 +293,10 @@ func syncTeamRemote(ctx context.Context, paths *config.Paths, ks *config.Keystor
 	if ks == nil || ks.NeedsUnlock() {
 		return false, config.ErrKeystoreLocked.Error()
 	}
+	resolving := expected != nil && (action == "force-push" || action == "hard-reset-remote")
+	if expected != nil && (expected.Dir != teamDir || expected.url != remoteURL || (resolving && !expected.unchanged())) {
+		return false, staleConflict()
+	}
 	if hasUnmergedIndex(teamDir) {
 		return false, "CONFLICT"
 	}
@@ -249,7 +304,12 @@ func syncTeamRemote(ctx context.Context, paths *config.Paths, ks *config.Keystor
 	if db != nil {
 		_ = db.FlushWAL()
 	}
-	if st, err := runGit(teamDir, nil, "status", "--porcelain"); err == nil && strings.TrimSpace(st) != "" && !hasUnmergedIndex(teamDir) {
+	if st, err := runGit(teamDir, nil, "status", "--porcelain"); err != nil {
+		return false, err.Error()
+	} else if strings.TrimSpace(st) != "" {
+		if resolving {
+			return false, staleConflict()
+		}
 		if _, err := runGit(teamDir, nil, "add", "."); err != nil {
 			return false, err.Error()
 		}
@@ -280,6 +340,7 @@ func syncTeamRemote(ctx context.Context, paths *config.Paths, ks *config.Keystor
 		}, args, refspec)
 	}
 	fetch := func() (string, error) { return runRemote([]string{"fetch"}, branch) }
+	pushAttempted := false
 	push := func(force bool) (string, error) {
 		head, err := runGit(teamDir, nil, "rev-parse", "--verify", "HEAD")
 		if err != nil {
@@ -293,14 +354,16 @@ func syncTeamRemote(ctx context.Context, paths *config.Paths, ks *config.Keystor
 			return "", err
 		}
 		args := []string{"push", "--no-follow-tags", "--recurse-submodules=no"}
-		if force {
+		if force && expected != nil {
+			if head != expected.Local || branch != expected.Branch {
+				return "", fmt.Errorf("%s", staleConflict())
+			}
+			args = append(args, "--force-with-lease=refs/heads/"+branch+":"+expected.Remote)
+		} else if force {
 			args = append(args, "--force")
 		}
+		pushAttempted = true
 		return runRemote(args, head+":refs/heads/"+branch)
-	}
-	merge := func() bool {
-		_, err := runGit(teamDir, nil, "-c", "user.name=FED-LITE", "-c", "user.email=harness@local", "merge", "--no-edit", "FETCH_HEAD")
-		return err == nil && !hasUnmergedIndex(teamDir)
 	}
 	failure := func(out string, err error) (bool, string) {
 		if out == "" {
@@ -309,19 +372,59 @@ func syncTeamRemote(ctx context.Context, paths *config.Paths, ks *config.Keystor
 		return false, out
 	}
 
+	// Merge only after a successful fetch. A transport or policy failure
+	// is not evidence of divergent history and must never suggest a reset.
+	merge := func() (bool, string) {
+		out, err := runGit(teamDir, nil, "-c", "user.name=FED-LITE", "-c", "user.email=harness@local", "merge", "--no-edit", "FETCH_HEAD")
+		if hasUnmergedIndex(teamDir) {
+			if detail, abortErr := runGit(teamDir, nil, "merge", "--abort"); abortErr != nil {
+				return failure(detail, abortErr)
+			}
+			return false, "CONFLICT"
+		}
+		if err != nil {
+			// Two independently initialized teams have no merge base. Git
+			// refuses the merge without leaving unmerged index entries.
+			_, baseErr := runGit(teamDir, nil, "merge-base", "HEAD", "FETCH_HEAD")
+			if status, ok := baseErr.(*exec.ExitError); ok && status.ExitCode() == 1 {
+				return false, "CONFLICT"
+			}
+			return failure(out, err)
+		}
+		return true, "Merged successfully."
+	}
 	switch action {
 	case "pull", "auto-merge":
 		if out, err := fetch(); err != nil {
 			return failure(out, err)
 		}
-		if merge() {
-			return true, "Merged successfully."
+		return merge()
+	case "push", "sync":
+		out, err := push(false)
+		if err == nil {
+			if action == "push" {
+				return true, "Pushed successfully."
+			}
+			return true, "Synchronized successfully."
 		}
-		_, _ = runGit(teamDir, nil, "merge", "--abort")
-	case "push":
-		if _, err := push(false); err == nil {
-			return true, "Pushed successfully."
+		if !pushAttempted || ctx.Err() != nil {
+			return failure(out, err)
 		}
+		if detail, fetchErr := fetch(); fetchErr != nil {
+			return failure(detail, fetchErr)
+		}
+		_, ancestorErr := runGit(teamDir, nil, "merge-base", "--is-ancestor", "FETCH_HEAD", "HEAD")
+		// Git returns 1 only when the remote contains commits we lack.
+		if status, ok := ancestorErr.(*exec.ExitError); !ok || status.ExitCode() != 1 {
+			return failure(out, err)
+		}
+		if ok, detail := merge(); !ok {
+			return false, detail
+		}
+		if detail, pushErr := push(false); pushErr != nil {
+			return failure(detail, pushErr)
+		}
+		return true, "Synchronized successfully."
 	case "force-push":
 		if out, err := push(true); err != nil {
 			return failure(out, err)
@@ -331,32 +434,25 @@ func syncTeamRemote(ctx context.Context, paths *config.Paths, ks *config.Keystor
 		if out, err := fetch(); err != nil {
 			return failure(out, err)
 		}
-		if out, err := runGit(teamDir, nil, "reset", "--hard", "FETCH_HEAD"); err != nil {
+		target := "FETCH_HEAD"
+		if expected != nil {
+			if ctx.Err() != nil || !expected.unchanged() {
+				return false, staleConflict()
+			}
+			target = expected.Remote
+		}
+		if out, err := runGit(teamDir, nil, "reset", "--hard", target); err != nil {
 			return failure(out, err)
 		}
 		return true, "Reset to remote state successfully."
-	case "sync":
-		if _, err := push(false); err == nil {
-			return true, "Synchronized successfully."
-		}
-		if out, err := fetch(); err != nil {
-			return failure(out, err)
-		}
-		if merge() {
-			if _, err := push(false); err == nil {
-				return true, "Synchronized successfully."
-			}
-		}
-		_, _ = runGit(teamDir, nil, "merge", "--abort")
 	default:
 		return false, "Unknown action: " + action
 	}
-	return false, "CONFLICT"
 }
 
 // AutoCommitState saves completed work locally even if shutdown has cancelled
 // the subsequent remote sync. The caller owns the lifetime of this operation.
-func AutoCommitState(ctx context.Context, paths *config.Paths, ks *config.Keystore, db *store.DB, teamDir, message string, onAlert func(string)) {
+func AutoCommitState(ctx context.Context, paths *config.Paths, ks *config.Keystore, db *store.DB, teamDir, message string, onAlert func(string)) (conflict *Conflict) {
 	commitMu.Lock()
 	defer commitMu.Unlock()
 
@@ -367,7 +463,7 @@ func AutoCommitState(ctx context.Context, paths *config.Paths, ks *config.Keysto
 		_ = db.FlushWAL()
 	}
 	st, err := runGit(teamDir, nil, "status", "--porcelain")
-	if err != nil || strings.TrimSpace(st) == "" {
+	if err != nil || strings.TrimSpace(st) == "" || hasUnmergedIndex(teamDir) {
 		return
 	}
 	if _, err := runGit(teamDir, nil, "add", "."); err != nil {
@@ -379,7 +475,8 @@ func AutoCommitState(ctx context.Context, paths *config.Paths, ks *config.Keysto
 		}
 		return
 	}
-	_, _ = syncTeamRemote(ctx, paths, ks, db, "sync", teamDir, onAlert)
+	_, _, conflict = syncWithConflictLocked(ctx, paths, ks, db, "sync", teamDir, onAlert, nil)
+	return
 }
 
 func Rollback(paths *config.Paths, ks *config.Keystore, db *store.DB, stepsOrTarget string, onAlert func(string)) (string, error) {
@@ -411,6 +508,6 @@ func Rollback(paths *config.Paths, ks *config.Keystore, db *store.DB, stepsOrTar
 	if out, err := runGit(teamDir, nil, "reset", "--hard", target); err != nil {
 		return "", fmt.Errorf("rollback failed: %s (%v)", strings.TrimSpace(out), err)
 	}
-	_, _ = syncTeamRemote(context.Background(), paths, ks, db, "force-push", teamDir, onAlert)
+	_, _ = syncTeamRemote(context.Background(), paths, ks, db, "force-push", teamDir, onAlert, nil)
 	return target, nil
 }

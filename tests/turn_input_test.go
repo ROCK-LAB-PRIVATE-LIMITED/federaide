@@ -151,12 +151,12 @@ func TestPromptQueueFollowsToolThenResponseThenQueuedAgent(t *testing.T) {
 	waitForChatIdle(t, o)
 }
 
-func TestPromptToIdleAgentStillInterrupts(t *testing.T) {
+func TestPromptToIdleAgentWaitsForQueue(t *testing.T) {
 	hooks := tui.NewHooks()
 	t.Cleanup(hooks.Close)
 	o := promptQueueTestOrchestrator(t, hooks)
 	ritaStarted := make(chan struct{}, 1)
-	ritaCancelled := make(chan struct{}, 1)
+	releaseRita := make(chan struct{})
 	mira := make(chan []llm.Message, 1)
 	transport := http.DefaultTransport
 	t.Cleanup(func() { http.DefaultTransport = transport })
@@ -172,9 +172,12 @@ func TestPromptToIdleAgentStillInterrupts(t *testing.T) {
 		switch body.Model {
 		case "Rita":
 			ritaStarted <- struct{}{}
-			<-req.Context().Done()
-			ritaCancelled <- struct{}{}
-			return nil, req.Context().Err()
+			select {
+			case <-req.Context().Done():
+				return nil, req.Context().Err()
+			case <-releaseRita:
+				return chatResponse("Rita finished")
+			}
 		case "Mira":
 			mira <- body.Messages
 			return chatResponse("Mira answered the interruption.")
@@ -189,8 +192,11 @@ func TestPromptToIdleAgentStillInterrupts(t *testing.T) {
 	if err := o.SubmitPrompt("@Mira handle the new task"); err != nil {
 		t.Fatal(err)
 	}
-	receiveChatEvent(t, ritaCancelled)
-	assertChatMarkers(t, receiveChatEvent(t, mira), []string{"the User interrupted to say this: @Mira handle the new task"}, nil)
+	if n, _, name := o.SteeringStatus(); n != 1 || name != "Mira" {
+		t.Fatal(n, name)
+	}
+	close(releaseRita)
+	assertChatMarkers(t, receiveChatEvent(t, mira), []string{"@Mira handle the new task"}, nil)
 	waitForChatIdle(t, o)
 }
 
@@ -305,5 +311,148 @@ func TestInterruptModeAndSendNow(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestSteeringMixedQueueReceipt(t *testing.T) {
+	for _, override := range []bool{false, true} {
+		t.Run(fmt.Sprintf("override=%v", override), func(t *testing.T) {
+			o, calls := intercomFixture(t)
+			if err := o.SubmitPrompt("@@Ada @@Ben then @Rita"); err != nil {
+				t.Fatal(err)
+			}
+			pair := intercomGroup(t, calls, "Ada", "Ben")
+			receipt, err := o.SubmitTrackedChatPrompt("new-guidance", nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n, _, target := o.SteeringStatus(); n != 1 || target != "Rita" {
+				t.Fatal(n, target)
+			}
+			select {
+			case <-receipt:
+				t.Fatal("registered before delivery")
+			default:
+			}
+			if override {
+				if !o.SendSteeringNow() {
+					t.Fatal("no override")
+				}
+			} else {
+				pair["Ada"].reply <- "@Cal inspect"
+				pair["Ben"].reply <- "Ben done"
+				intercomGroup(t, calls, "Cal")["Cal"].reply <- "checked"
+				review := intercomGroup(t, calls, "Ada")["Ada"]
+				select {
+				case <-receipt:
+					t.Fatal("registered during nested review")
+				default:
+				}
+				review.reply <- "Ada done"
+			}
+			r := intercomGroup(t, calls, "Rita")["Rita"]
+			assertChatMarkers(t, r.Messages, []string{"new-guidance"}, nil)
+			if stamp := receiveChatEvent(t, receipt); stamp.IsZero() {
+				t.Fatal("no delivery time")
+			}
+			if n, _ := o.PendingSteering(); n != 0 {
+				t.Fatal(n)
+			}
+			r.reply <- "ok"
+			waitForChatIdle(t, o)
+		})
+	}
+}
+
+func TestSteeringPartialDelivery(t *testing.T) {
+	o, calls := intercomFixture(t)
+	if err := o.SubmitPrompt("@Ada then @Ben then @Cal"); err != nil {
+		t.Fatal(err)
+	}
+	first := intercomGroup(t, calls, "Ada")["Ada"]
+	receipt, err := o.SubmitTrackedChatPrompt("@Ada @Cal check-this", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.reply <- "first"
+	second := intercomGroup(t, calls, "Ada")["Ada"]
+	assertChatMarkers(t, second.Messages, []string{"check-this"}, nil)
+	select {
+	case <-receipt:
+		t.Fatal("premature completion")
+	default:
+	}
+	if !o.SendSteeringNow() {
+		t.Fatal("partial delivery lost")
+	}
+	last := intercomGroup(t, calls, "Cal")["Cal"]
+	assertChatMarkers(t, last.Messages, []string{"check-this"}, nil)
+	if stamp := receiveChatEvent(t, receipt); stamp.IsZero() {
+		t.Fatal("no receipt")
+	}
+	last.reply <- "done"
+	waitForChatIdle(t, o)
+}
+
+func TestSteeringScheduledUI(t *testing.T) {
+	hooks := tui.NewHooks()
+	t.Cleanup(hooks.Close)
+	o, calls := intercomWithHooks(t, hooks)
+	m := tui.NewModel(o, hooks)
+	m.Update(tea.WindowSizeMsg{Width: 110, Height: 30})
+	submit := func(text string) {
+		m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(text)})
+		m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	}
+	submit("@@Ada @@Ben then @Rita")
+	intercomGroup(t, calls, "Ada", "Ben")
+	submit("change plans")
+	view := ansi.Strip(m.View())
+	if !strings.Contains(view, "Ctrl+S send now · Waiting for Rita") {
+		t.Fatal(view)
+	}
+	m.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
+	r := intercomGroup(t, calls, "Rita")["Rita"]
+	assertChatMarkers(t, r.Messages, []string{"change plans"}, nil)
+	r.reply <- "finished"
+	waitForChatIdle(t, o)
+}
+
+func TestSteeringAbortAndSelection(t *testing.T) {
+	for _, abort := range []bool{false, true} {
+		t.Run(fmt.Sprintf("abort=%v", abort), func(t *testing.T) {
+			o, calls := intercomFixture(t)
+			if err := o.SubmitPrompt("@Ada then @Rita"); err != nil {
+				t.Fatal(err)
+			}
+			intercomGroup(t, calls, "Ada")
+			receipt, err := o.SubmitTrackedChatPrompt("Rita-only correction", nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !o.SelectAgent("Ben") {
+				t.Fatal("missing Ben")
+			}
+			if abort {
+				o.Abort()
+				if stamp, ok := <-receipt; ok || !stamp.IsZero() {
+					t.Fatalf("cancelled message was timestamped: %v", stamp)
+				}
+				if o.SendSteeringNow() {
+					t.Fatal("aborted steering persisted")
+				}
+				return
+			}
+			if !o.SendSteeringNow() {
+				t.Fatal("expected pending message")
+			}
+			r := intercomGroup(t, calls, "Rita")["Rita"]
+			assertChatMarkers(t, r.Messages, []string{"Rita-only correction"}, nil)
+			if stamp := receiveChatEvent(t, receipt); stamp.IsZero() {
+				t.Fatal("no receipt")
+			}
+			r.reply <- "done"
+			waitForChatIdle(t, o)
+		})
 	}
 }

@@ -187,6 +187,9 @@ func responseHeading(sty Styles, name, color, badge string, onRight bool, width 
 // --- User Message Item ---
 
 type UserMsgItem struct {
+	receipt   <-chan time.Time
+	frame     int
+	cancelled bool
 	Author    string
 	Color     string
 	Text      string
@@ -200,8 +203,22 @@ type UserMsgItem struct {
 	cachedHighlight string
 }
 
-func (u *UserMsgItem) IsSpinning() bool { return false }
-func (u *UserMsgItem) Advance() bool    { return false }
+func (u *UserMsgItem) IsSpinning() bool { return u.receipt != nil }
+func (u *UserMsgItem) Advance() bool {
+	if u.receipt == nil {
+		return false
+	}
+	select {
+	case stamp, ok := <-u.receipt:
+		u.Timestamp = stamp
+		u.cancelled = !ok
+		u.receipt = nil
+	default:
+		u.frame = (u.frame + 1) % len(brailleFrames)
+	}
+	u.cachedOut = ""
+	return true
+}
 func (u *UserMsgItem) Restyle(_ Styles) { u.cachedOut = "" }
 func (u *UserMsgItem) Render(sty Styles, width int, _ bool) string {
 	align := GetChatAlignment()
@@ -225,7 +242,11 @@ func (u *UserMsgItem) Render(sty Styles, width int, _ bool) string {
 		Bold(true).
 		Render(u.Author)
 	tsPart := ""
-	if !u.Timestamp.IsZero() {
+	if u.IsSpinning() {
+		tsPart = " " + lipgloss.NewStyle().Foreground(lipgloss.Color(accent)).Render(brailleFrames[u.frame])
+	} else if u.cancelled {
+		tsPart = " " + uiText("steering_cancelled")
+	} else if !u.Timestamp.IsZero() {
 		tsPart = " " + lipgloss.NewStyle().Foreground(lipgloss.Color(accent)).Render(u.Timestamp.Format("15:04:05"))
 	}
 	ruleLen := maxInt(4, cw-lipgloss.Width(pill)-lipgloss.Width(tsPart)-5)

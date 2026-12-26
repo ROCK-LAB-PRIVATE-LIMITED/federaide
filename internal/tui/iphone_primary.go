@@ -29,6 +29,10 @@ func (m *Model) iphonePrimaryView() iphonePrimaryView {
 				view.step = 1
 			}
 		}
+	case overlayTeamConflict:
+		if m.teamConflict != nil && m.teamConflict.confirm {
+			view.step = 1
+		}
 	case overlayTeams:
 		if m.teamPicker.adding {
 			view.step = m.teamPicker.step + 1

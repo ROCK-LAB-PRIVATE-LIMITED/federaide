@@ -4,8 +4,10 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/rock-lab/fedlite/internal/react"
+	"github.com/rock-lab/fedlite/internal/session"
 	"github.com/rock-lab/fedlite/internal/tools"
 	"github.com/rock-lab/fedlite/internal/video"
 )
@@ -13,6 +15,7 @@ import (
 type turnPrompt struct {
 	text      string
 	onDisplay func(string)
+	request   *steeringRequest
 }
 
 // turnInput is owned by turnLock and belongs to the current chat and batch.
@@ -32,27 +35,93 @@ func (o *Orchestrator) inputForLocked(name string) *turnInput {
 	return o.turnInputs[name]
 }
 
-func (o *Orchestrator) queuePromptLocked(destinations []string, prompt turnPrompt) bool {
-	if len(destinations) == 0 {
+// A request can fan out across several turns. Only the coordinator that
+// owns the current batch may acknowledge a recipient. Protected by turnLock.
+type steeringRequest struct {
+	original   string
+	display    func(string)
+	waiting    map[string]bool
+	registered chan time.Time
+	implicit   bool
+	partial    bool
+	sending    bool
+}
+
+func (o *Orchestrator) queuePromptLocked(destinations []string, plan []session.MentionStage, prompt turnPrompt) bool {
+	if len(destinations) == 0 || o.flow == nil || o.flow.paused || o.flow.stopping {
 		return false
 	}
-	seen := make(map[string]bool, len(destinations))
+	req := prompt.request
+	req.waiting = make(map[string]bool)
+	o.steering = append(o.steering, req)
+	// A new recipient gets a turn at the end, never a cancellation of
+	// somebody else's in-flight work. Keep the submitted stage order.
+	extra := map[string]bool{}
 	for _, name := range destinations {
-		if !o.runningAgents[name] && !o.queuedLocked(name) {
-			return false
+		if req.waiting[name] {
+			continue
 		}
-		seen[name] = true
-	}
-	for name := range seen {
+		req.waiting[name] = true
+		if !o.runningAgents[name] && !o.queuedLocked(name) {
+			extra[name] = true
+			continue
+		}
 		input := o.inputForLocked(name)
-		switch {
-		case !o.runningAgents[name] || !input.started:
+		if !o.runningAgents[name] || !input.started {
 			input.beforeTurn = append(input.beforeTurn, prompt)
-		default:
+		} else {
 			input.followUps = append(input.followUps, prompt)
 		}
 	}
+	if len(extra) > 0 {
+		if len(plan) == 0 {
+			plan = []session.MentionStage{{Names: destinations, Parallel: len(destinations) > 1}}
+		}
+		for _, part := range plan {
+			s := &stage{parallel: part.Parallel}
+			for _, name := range part.Names {
+				if extra[name] {
+					s.members = append(s.members, &assignment{name: name, follow: prompt})
+					delete(extra, name)
+				}
+			}
+			if len(s.members) > 0 {
+				o.flow.stages = append(o.flow.stages, s)
+			}
+		}
+	}
 	return true
+}
+
+func (o *Orchestrator) registered(batch int64, name string, p turnPrompt) {
+	r := p.request
+	if r == nil {
+		return
+	}
+	o.turnLock.Lock()
+	defer o.turnLock.Unlock()
+	if batch != o.currentBatchID || !r.waiting[name] {
+		return
+	}
+	delete(r.waiting, name)
+	r.partial = true
+	if len(r.waiting) == 0 {
+		if r.registered != nil {
+			r.registered <- time.Now()
+		}
+		o.steering = slices.DeleteFunc(o.steering, func(x *steeringRequest) bool { return x == r })
+	}
+}
+
+func (o *Orchestrator) cancelSteeringLocked() {
+	for _, r := range o.steering {
+		clear(r.waiting)
+		if r.registered != nil {
+			close(r.registered)
+		}
+	}
+	o.steering = nil
+	clear(o.turnInputs)
 }
 
 func (o *Orchestrator) expandTurnInput(ctx context.Context, hooks react.Hooks, prompt turnPrompt) string {
@@ -79,23 +148,34 @@ func (o *Orchestrator) RedactChatText(text string) string {
 	return filter.Redact(text)
 }
 
-func (o *Orchestrator) toolInput(ctx context.Context, batchID int64, name string, hooks react.Hooks) func(bool) []string {
-	return func(active bool) []string {
+func (o *Orchestrator) toolInput(ctx context.Context, batchID int64, name string, hooks react.Hooks) react.ToolInput {
+	return func(active bool) ([]string, func()) {
 		o.turnLock.Lock()
 		if ctx.Err() != nil || batchID != o.currentBatchID || !o.runningAgents[name] {
 			o.turnLock.Unlock()
-			return nil
+			return nil, nil
 		}
 		input := o.inputForLocked(name)
 		input.handlingTool = active && len(input.followUps) == 0
 		remarks := input.followUps
 		input.followUps = nil
 		o.turnLock.Unlock()
+		if len(remarks) == 0 {
+			return nil, nil
+		}
 		var expanded []string
 		for _, remark := range remarks {
-			expanded = append(expanded, o.expandTurnInput(o.videoContext(ctx, name), hooks, remark))
+			text := o.expandTurnInput(o.videoContext(ctx, name), hooks, remark)
+			if ctx.Err() != nil {
+				return nil, nil
+			}
+			expanded = append(expanded, text)
 		}
-		return expanded
+		return expanded, func() {
+			for _, remark := range remarks {
+				o.registered(batchID, name, remark)
+			}
+		}
 	}
 }
 
@@ -117,41 +197,75 @@ func (o *Orchestrator) videoContext(ctx context.Context, agent string) context.C
 	return tools.WithVideoInput(ctx, transcribe)
 }
 
-// PendingSteering excludes instructions for agents awaiting a handoff.
-func (o *Orchestrator) PendingSteering() (count int, tool bool) {
+// SteeringStatus counts submissions once, even when addressed to a group.
+func (o *Orchestrator) SteeringStatus() (count int, tool bool, scheduled string) {
 	o.turnLock.Lock()
 	defer o.turnLock.Unlock()
-	for _, in := range o.turnInputs {
-		if len(in.followUps) == 0 || !in.started {
+	for _, r := range o.steering {
+		if r.sending {
 			continue
 		}
-		count += len(in.followUps)
-		tool = tool || in.handlingTool
+		count++
+		for name := range r.waiting {
+			in := o.turnInputs[name]
+			if !o.runningAgents[name] || in == nil || !in.started {
+				if scheduled == "" || name < scheduled {
+					scheduled = name
+				}
+			} else if in.handlingTool {
+				tool = true
+			}
+		}
 	}
-	return
+	return count, tool, scheduled
 }
 
-// SendSteeringNow takes queued messages before cancelling the batch. Keep
-// each recipient's input separate, including attachment display callbacks.
+func (o *Orchestrator) PendingSteering() (int, bool) {
+	n, tool, _ := o.SteeringStatus()
+	return n, tool
+}
+
+// Take all undelivered recipients atomically before cancelling the workflow.
 func (o *Orchestrator) SendSteeringNow() bool {
 	o.chatLock.Lock()
 	defer o.chatLock.Unlock()
 	o.turnLock.Lock()
-	pending := map[string][]turnPrompt{}
-	for name, in := range o.turnInputs {
-		if in.started && len(in.followUps) > 0 {
-			pending[name], in.followUps = in.followUps, nil
+	var requests []*steeringRequest
+	for _, r := range o.steering {
+		if !r.sending {
+			requests = append(requests, r)
 		}
 	}
-	if len(pending) > 0 {
-		// Invalidate the old workers before releasing the queue lock.
-		o.currentBatchID++
-	}
-	o.turnLock.Unlock()
-	if len(pending) == 0 {
+	if len(requests) == 0 {
+		o.turnLock.Unlock()
 		return false
 	}
+	o.steering = slices.DeleteFunc(o.steering, func(r *steeringRequest) bool { return !r.sending })
+	o.currentBatchID++
+	o.turnLock.Unlock()
 	o.abort(false, true)
+	// A single untouched submission follows the regular composer path,
+	// including the original serial/parallel plan and attachment handling.
+	if r := requests[0]; len(requests) == 1 && !r.partial && (!r.implicit || r.waiting[o.ActiveAgent().Name]) {
+		if err := o.submitLocked(r.original, nil, r.display, nil, r.registered); err != nil {
+			if r.registered != nil {
+				close(r.registered)
+			}
+			go logTurnFailure(o.Hooks, "System", err)
+			return false
+		}
+		return true
+	}
+	// Preserve separate recipients for multiple or partially delivered
+	// messages. Never replay a copy an agent already registered.
+	pending := map[string][]turnPrompt{}
+	for _, r := range requests {
+		r.sending = true
+		for name := range r.waiting {
+			pending[name] = append(pending[name], turnPrompt{text: r.original, onDisplay: r.display, request: r})
+		}
+	}
+
 	sm := o.Sessions.Scope()
 	hooks := react.ScopeHooks(o.Hooks, sm)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -159,7 +273,7 @@ func (o *Orchestrator) SendSteeringNow() bool {
 	o.batchCancel = cancel
 	batchID := o.currentBatchID
 
-	clear(o.turnInputs)
+	o.steering = requests
 	s := &stage{parallel: len(pending) > 1}
 	for name, messages := range pending {
 		if agent, ok := o.Agents.GetAgent(name); ok {

@@ -51,17 +51,21 @@ The change takes effect immediately and persists across sessions.
 or clears an unsent draft, and **Ctrl+C** copies the last agent reply.
 **Esc** jumps to the latest message in the desktop and Termux chat viewport.
 
-When you send another message to an active agent, `/settings interrupt_mode steer`
-(the default) waits for the current tool or model response. A spinner under the
-composer shows what is pending. Press **Ctrl+S** to cancel the current work and
-send all waiting messages now. This leaves your unsent draft alone.
+With `/settings interrupt_mode steer` (the default), a plain message goes to
+the selected agent. Use an explicit mention to steer someone else. A running
+agent receives it at the next tool or response boundary. A scheduled agent
+receives it on their next turn. If the recipient has no turn left, they get
+one at the end of the queue.
 
-Use `/settings interrupt_mode immediate` to do this automatically. Both hard
+A spinner occupies the message’s timestamp slot until all recipients have
+received it. The footer shows what is waiting. In chat, **Ctrl+S** cancels
+the current workflow and sends outstanding messages immediately, preserving
+your unsent draft. Recipients who already received a message won't get it twice.
+
+Use `/settings interrupt_mode immediate` to interrupt on submission. Both hard
 interrupts work like **Ctrl+A** followed by a new prompt. They stop the active
 batch, including parallel agents and background terminal jobs, and clear the
-old handoff queue. Ctrl+S keeps waiting messages with their original recipients.
-Completed actions stay in effect. In either mode, the agent receives your new
-instructions as user messages before running further tools from the old plan.
+old handoff queue. Completed actions stay in effect.
 
 Run `federaide -rec` to record from launch until you quit. With asciinema
 installed, FEDERaiDE saves `footage.cast` in the startup workspace and uses
@@ -368,7 +372,25 @@ Use `/team git` for team Git credentials. All three Git modes use HTTPS and pass
 
 ### Create a team
 
-Run `/team create` or press **N** in `/team`. Enter the display name, accept the suggested team folder or enter a path, then review the name, team folder and workspace. Press Enter to create the team and start first-agent onboarding. The direct command `/team create <name> [folder]` is still available.
+Run `/team create` or press **N** in `/team`. Enter the display name and accept
+the suggested team folder or enter a path. The optional identity statement
+becomes the team's `README.md`. Leave it blank to preserve an existing README.
+
+The team and workspace each have a separate optional HTTPS Git remote.
+Leave a URL blank to skip that repository's username and PAT. Both fields
+default to blank. Team sync needs a PAT, which you can add later with
+`/team git`. Use `/team workspace` for workspace credentials. Review the
+settings and press Enter to create the team and start first-agent onboarding.
+The direct command `/team create <name> [folder]` is still available.
+
+Team Git tries to merge remote changes automatically on pull, sync, and
+push when the remote is ahead. If edits conflict, Git aborts the attempted
+merge and opens a conflict dialog with no default selection. Use ↑/↓ to
+choose **Keep Local** to replace the remote branch or **Keep Remote** to reset
+local team files. Press Enter to review, then **Y** to confirm. **N** or **Esc**
+returns to the choices. The dialog requires a decision to continue in chat.
+**Ctrl+Q** still quits the application. If either revision changes, run `/team sync` to review the new state.
+A conflict from startup or background sync waits until chat is available.
 
 ### Set up a relay
 

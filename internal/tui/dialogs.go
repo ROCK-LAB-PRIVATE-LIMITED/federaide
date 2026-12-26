@@ -42,6 +42,7 @@ const (
 	overlayTheme
 	overlayAgents
 	overlayTeams
+	overlayTeamConflict
 	overlayRunSetup
 	overlaySessions
 	overlayInnerLife

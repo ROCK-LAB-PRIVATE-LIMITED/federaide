@@ -4,8 +4,10 @@ import (
 	"bytes"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/gitauth"
 	"github.com/rock-lab/fedlite/internal/gitrepo"
 	"github.com/rock-lab/fedlite/internal/mesh"
+	"github.com/rock-lab/fedlite/internal/teamgit"
 	"github.com/rock-lab/fedlite/tests/_fixtures"
 	"os"
 	"path/filepath"
@@ -142,6 +144,10 @@ func TestTeamSetupSteps(t *testing.T) {
 	}
 	m.handleSlashCommand("/team create")
 	regPress(m, "Field Lab", tea.KeyEnter, "custom", tea.KeyEnter)
+	regPress(m, tea.KeyEnter, tea.KeyEnter, tea.KeyEnter)
+	if m.teamPicker.step != setupReview {
+		t.Fatal("missing review")
+	}
 	shortcutStep(t, m, tea.KeyEnter)
 	if m.mode != modeOnboarding || filepath.Base(m.orch.Paths.TeamDir()) != "custom" {
 		t.Fatal("custom path not applied")
@@ -262,5 +268,100 @@ func TestTeamPSKWriteOnly(t *testing.T) {
 		if !bytes.Equal(buf, make([]byte, len(buf))) || m.gitCredentials != nil || len(m.history) != h || len(m.items) != n {
 			t.Fatal("secret form not cleared")
 		}
+	}
+}
+
+func TestTeamSetupIdentityAndRemotes(t *testing.T) {
+	m := regModel(t)
+	m.handleSlashCommand("/team")
+	regPress(m, "n", "Studio", tea.KeyEnter, tea.KeyEnter, "Independent design team", tea.KeyEnter, "https://user:secret@example.test/team", tea.KeyEnter)
+	if m.teamPicker.step != setupTeamURL || m.teamPicker.problem == "" {
+		t.Fatal("accepted embedded credential")
+	}
+	regPress(m, tea.KeyCtrlU, "https://example.test/team.git", tea.KeyEnter, "studio-user", tea.KeyEnter, "team-test-token")
+	if strings.Contains(m.renderTeamPicker(120, 40), "team-test-token") {
+		t.Fatal("unmasked PAT")
+	}
+	teamToken := m.teamPicker.remotes[0].token
+	regPress(m, tea.KeyEnter, "https://example.test/team", tea.KeyEnter)
+	if m.teamPicker.step != setupWorkspaceURL || m.teamPicker.problem == "" {
+		t.Fatal("accepted duplicate repository")
+	}
+	regPress(m, tea.KeyCtrlU, "https://example.test/work.git", tea.KeyEnter, "work-user", tea.KeyEnter, "work-test-token", tea.KeyEnter)
+	workspaceToken := m.teamPicker.remotes[1].token
+	review := m.renderTeamPicker(120, 40)
+	if m.teamPicker.step != setupReview || strings.Contains(review, "test-token") || !strings.Contains(review, "Independent design team") {
+		t.Fatal("unsafe or incomplete review")
+	}
+	shortcutStep(t, m, tea.KeyEnter)
+	if m.mode != modeOnboarding {
+		t.Fatal(m.teamPicker.problem)
+	}
+	paths, ks := m.orch.Paths, m.orch.Keystore
+	team := paths.TeamDir()
+	if b, err := os.ReadFile(filepath.Join(team, "README.md")); err != nil || string(b) != "Independent design team" {
+		t.Fatal(err, string(b))
+	}
+	url, user := teamgit.TeamGitRemote(paths, ks, team)
+	if user != "studio-user" || url != "https://example.test/team.git" {
+		t.Fatal(user, url)
+	}
+	pat, err := gitauth.GetToken(ks, "git_pat_"+config.TeamTagForDir(team), url)
+	defer clear(pat)
+	if err != nil || string(pat) != "team-test-token" {
+		t.Fatal("team token missing", err)
+	}
+	ws := gitrepo.WorkspaceRemoteSettings(t.Context(), paths, ks, team)
+	if !ws.HasPAT || ws.Username != "work-user" || ws.URL != "https://example.test/work.git" {
+		t.Fatal(ws)
+	}
+	for _, token := range [][]byte{teamToken, workspaceToken} {
+		if len(token) == 0 || !bytes.Equal(token, make([]byte, len(token))) {
+			t.Fatal("token buffer not cleared")
+		}
+	}
+}
+
+func TestTeamSetupSkipAndCancel(t *testing.T) {
+	m := regModel(t)
+	m.handleSlashCommand("/team")
+	regPress(m, "n", "Cancel", tea.KeyEnter, tea.KeyEnter, tea.KeyEnter, "https://example.test/team", tea.KeyEnter, tea.KeyEnter, "cancel-token")
+	token := m.teamPicker.remotes[0].token
+	regPress(m, tea.KeyEsc)
+	if len(token) == 0 || !bytes.Equal(token, make([]byte, len(token))) {
+		t.Fatal("cancel retained token")
+	}
+	regPress(m, "n", "Optional", tea.KeyEnter, tea.KeyEnter, tea.KeyEnter, tea.KeyEnter, "https://example.test/public.git", tea.KeyEnter, tea.KeyEnter, tea.KeyEnter)
+	shortcutStep(t, m, tea.KeyEnter)
+	if m.mode != modeOnboarding {
+		t.Fatal(m.teamPicker.problem)
+	}
+	ts := m.orch.Paths.LoadTeamSettings()
+	if ts.RemoteURL != "" || ts.WorkspaceRemote != "https://example.test/public.git" {
+		t.Fatal(ts.RemoteURL, ts.WorkspaceRemote)
+	}
+}
+
+func TestTeamSetupPreservesExistingIdentity(t *testing.T) {
+	m := regModel(t)
+	original := m.orch.Paths.TeamDir()
+	dir := t.TempDir()
+	file := filepath.Join(dir, "README.md")
+	if err := os.WriteFile(file, []byte("Original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	m.handleSlashCommand("/team")
+	regPress(m, "n", "Imported", tea.KeyEnter, dir, tea.KeyEnter, "Replacement", tea.KeyEnter, tea.KeyEnter, tea.KeyEnter)
+	shortcutStep(t, m, tea.KeyEnter)
+	if m.teamPicker.problem == "" || m.orch.Paths.TeamDir() != original {
+		t.Fatal("overwrite was not blocked")
+	}
+	regPress(m, tea.KeyCtrlU, tea.KeyEnter, tea.KeyEnter, tea.KeyEnter)
+	shortcutStep(t, m, tea.KeyEnter)
+	if m.mode != modeOnboarding {
+		t.Fatal(m.teamPicker.problem)
+	}
+	if got, err := os.ReadFile(file); err != nil || string(got) != "Original" {
+		t.Fatal(err, string(got))
 	}
 }

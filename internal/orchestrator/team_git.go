@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"context"
 
+	"github.com/rock-lab/fedlite/internal/i18n"
 	"github.com/rock-lab/fedlite/internal/teamgit"
 	"github.com/rock-lab/fedlite/internal/worker"
 )
@@ -45,6 +46,36 @@ func (o *Orchestrator) initTeamGit() {
 	o.turnLock.Lock()
 	defer o.turnLock.Unlock()
 	o.runTeamGitLocked(func(ctx context.Context) {
-		_, _ = teamgit.SyncTeamRemoteContext(ctx, o.Paths, o.Keystore, o.DB, "pull", teamDir, o.alertFn())
+		_, _, conflict := teamgit.SyncWithConflict(ctx, o.Paths, o.Keystore, o.DB, "pull", teamDir, o.alertFn(), nil)
+		o.notifyTeamConflict(ctx, conflict)
 	})
+}
+
+func (o *Orchestrator) notifyTeamConflict(ctx context.Context, c *teamgit.Conflict) {
+	if c == nil || ctx.Err() != nil {
+		return
+	}
+	if sink, ok := o.Hooks.(interface{ OnTeamGitConflict(teamgit.Conflict) }); ok {
+		sink.OnTeamGitConflict(*c)
+	}
+}
+
+// Run in a command worker. Team switching drains this operation before
+// reconnecting the database or changing the active repository.
+func (o *Orchestrator) TeamGitAction(dir, action string, expected *teamgit.Conflict) (bool, string, *teamgit.Conflict) {
+	o.turnLock.Lock()
+	ctx := o.teamGitContext
+	if ctx == nil || ctx.Err() != nil || o.Paths.TeamDir() != dir {
+		o.turnLock.Unlock()
+		return false, i18n.T("team_git_stale", "Team Git state changed. Run /team sync again."), nil
+	}
+	o.teamGitWorkers.Add(1)
+	o.turnLock.Unlock()
+	defer o.teamGitWorkers.Done()
+	ok, detail, c := teamgit.SyncWithConflict(ctx, o.Paths, o.Keystore, o.DB, action, dir, o.alertFn(), expected)
+	if ok && action != "force-push" && ctx.Err() == nil {
+		o.Agents.LoadAgents()
+		o.Sessions.SyncAllSessions()
+	}
+	return ok, detail, c
 }
