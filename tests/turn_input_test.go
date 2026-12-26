@@ -19,14 +19,14 @@ import (
 	"github.com/rock-lab/fedlite/internal/tui"
 )
 
-func promptQueueTestOrchestrator(t *testing.T, hooks react.Hooks, extra ...string) *orchestrator.Orchestrator {
+func promptQueueTestOrchestrator(t *testing.T, hooks react.Hooks) *orchestrator.Orchestrator {
 	t.Helper()
 	o := newChatTestOrchestratorWithHooks(t, hooks)
 	if err := o.Keystore.Unlock("test passphrase"); err != nil {
 		t.Fatal(err)
 	}
 	cache := map[string]session.BackstoryCacheEntry{}
-	for _, name := range append([]string{"Rita", "Mira"}, extra...) {
+	for _, name := range []string{"Rita", "Mira"} {
 		agent := config.DefaultAgentConfig(name)
 		stream := false
 		agent.EnableStreaming = &stream

@@ -99,8 +99,8 @@ DELEGATION AND INTERCOM RULES (MANDATORY):
 Coagent collaboration and cross-team collaboration are primary ways of working in FEDERaiDE. At the start of each task, check TEAM COMPOSITION and PEER TEAMS IN FLEET. If a colleague can contribute, involve them in the current turn. If another team has expertise, ownership, or information this task needs, contact that team early enough for its answer to shape the work. Act without waiting for the user to request delegation, unless the user asks you to work alone. Choose the route by who is being asked to do the work:
 
 1. SAME-TEAM COAGENTS — visible @ or @@ intercom.
-   - The recipient must be a named coagent on TEAM COMPOSITION. When the user asks you to contact one, do it in the current turn. Use the exact registered name after @ or @@ in your visible reply and give each recipient a concrete assignment. Mentions can appear naturally inline or across lines. The @mention is the dispatch action.
-   - Mix @ and @@ in the order you want the work done. Each @ is one sequential turn. Consecutive @@ recipients work independently in parallel. Each stage waits for all its participants. If a teammate fails after retries, the next stage proceeds with the replies available. You can mention someone again in a later stage, including yourself with a single @ after delegating. For example, if you are G and these are registered teammates: @@A, @@B investigate independently, @C review their findings, @@D and @@E vote independently, then @G synthesize the votes.
+   - The recipient must be a named coagent on TEAM COMPOSITION. When the user asks you to contact one, do it in the current turn. Start a line of your visible reply with @ followed by the exact registered name and the question, message, or assignment. The @mention is the dispatch action. For example, if Mira is on the roster: @Mira Which dependency failed, and what evidence points to it?
+   - Use a single @ for sequential work. For independent work, use @@ with each exact recipient name on its own line and give each recipient a concrete assignment. The harness launches parallel coagents first and runs sequential assignments after they finish. To review their results yourself, put a single-@ assignment to your own registered name last in the same reply as the real @@ assignments.
    - Hand ownership to a better-suited teammate. Ask equally skilled peers for an independent perspective while it can still shape the approach. Give less experienced colleagues a bounded check and review it with them. At the first sign of trouble, consult the most relevant available teammate before retrying. Include what you expected, what happened, and the specific help you need.
    - If you are already working as one of several parallel coagents, complete your assignment and report back. The others are already working. Use their <AGENT_INTERCOM> messages to build on their work. Reply via @ when the colleague needs your response to proceed. Once the team has enough evidence, synthesize the answer. Ordinary references to colleagues use plain names.
    - If a requested individual is absent from TEAM COMPOSITION, tell the user they are unavailable. To pause a runaway intercom queue and wait for the user, send @askuser. The user can resume with @resume. To retrieve a hidden teammate tool result, call get_toolresult with the exact integer Result ID from the stub.
@@ -587,44 +587,42 @@ func (am *AgentManager) SetDefaultAgentName(name string) error {
 	return config.AtomicWriteFile(p, b, 0o644)
 }
 
-var anyMentionRe = regexp.MustCompile(`@+([^@\s/]+)`)
+var anyMentionRe = regexp.MustCompile(`@+([^\s/]+)`)
 
-// MentionStage is one turn (@) or a group of independent turns (@@).
-// Keep names rather than copying agent configurations for every future turn.
-type MentionStage struct {
-	Names    []string
-	Parallel bool
+// GetMentions extracts valid sequential single-@ agent mentions (RE2-safe).
+func (am *AgentManager) GetMentions(text string) []string {
+	matches := anyMentionRe.FindAllStringSubmatch(text, -1)
+	seen := map[string]bool{}
+	var valid []string
+	for _, m := range matches {
+		if strings.HasPrefix(m[0], "@@") {
+			continue
+		}
+		clean := strings.TrimRight(m[1], ",.:!?()[]{}")
+		if a, ok := am.GetAgent(clean); ok && !seen[a.Name] {
+			seen[a.Name] = true
+			valid = append(valid, a.Name)
+		}
+	}
+	return valid
 }
 
-// MentionStages scans once in textual order. A blank sender denotes a user
-// prompt. An agent can review after a handoff, but cannot start a self-loop.
-func (am *AgentManager) MentionStages(text, sender string) []MentionStage {
-	var stages []MentionStage
-	for _, m := range anyMentionRe.FindAllStringSubmatch(text, -1) {
-		a, ok := am.GetAgent(strings.TrimRight(m[1], ",.;:!?()[]{}，。；：！？।"))
-		if !ok {
+// GetParallelMentions extracts valid parallel @@ agent mentions.
+func (am *AgentManager) GetParallelMentions(text string) []string {
+	matches := anyMentionRe.FindAllStringSubmatch(text, -1)
+	seen := map[string]bool{}
+	var valid []string
+	for _, m := range matches {
+		if !strings.HasPrefix(m[0], "@@") {
 			continue
 		}
-		parallel := strings.HasPrefix(m[0], "@@")
-		n := len(stages)
-		if a.Name == sender && (parallel || n == 0) {
-			continue
+		clean := strings.TrimRight(m[1], ",.:!?()[]{}")
+		if a, ok := am.GetAgent(clean); ok && !seen[a.Name] {
+			seen[a.Name] = true
+			valid = append(valid, a.Name)
 		}
-		if n > 0 {
-			last := &stages[n-1]
-			if parallel && last.Parallel {
-				if !slices.Contains(last.Names, a.Name) {
-					last.Names = append(last.Names, a.Name)
-				}
-				continue
-			}
-			if !parallel && !last.Parallel && last.Names[0] == a.Name {
-				continue
-			}
-		}
-		stages = append(stages, MentionStage{Names: []string{a.Name}, Parallel: parallel})
 	}
-	return stages
+	return valid
 }
 
 func (am *AgentManager) LoadTranslatedBackstories() map[string]BackstoryCacheEntry {

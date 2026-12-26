@@ -1161,7 +1161,6 @@ type RunResult struct {
 }
 
 type Runner struct {
-	stageHistory     func() []session.HistoryMessage
 	paths            *config.Paths
 	db               *store.DB
 	keystore         *config.Keystore
@@ -1211,19 +1210,6 @@ func (r *Runner) ForSession(sm *session.SessionManager) *Runner {
 	scoped := *r
 	scoped.sm = sm
 	scoped.hooks = ScopeHooks(r.hooks, sm)
-	return &scoped
-}
-
-// WithStageHistory captures this member's history after setup and compression.
-// A provider recovery that rebuilds the thread must use the same starting
-// messages, even if a peer has since published a result.
-func (r *Runner) WithStageHistory(name string, ready func()) *Runner {
-	scoped := *r
-	scoped.stageHistory = sync.OnceValue(func() []session.HistoryMessage {
-		history := r.sm.GetHistory(name)
-		ready()
-		return history
-	})
 	return &scoped
 }
 
@@ -1310,12 +1296,7 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 	}
 
 	// 1. Hydrate messages from HistoryMessage and heal missing tool outputs
-	var history []session.HistoryMessage
-	if r.stageHistory != nil {
-		history = r.stageHistory()
-	} else {
-		history = r.sm.GetHistory(agent.Name)
-	}
+	history := r.sm.GetHistory(agent.Name)
 	langchainMessages := hydrateMessages(history, r.scheduled == nil && agent.IsCapableVision, r.hooks, agent.Name)
 
 	// 2. Sync with SQLite checkpointer & heal any dangling tool_calls
