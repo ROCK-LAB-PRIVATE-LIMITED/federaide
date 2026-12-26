@@ -166,29 +166,10 @@ func (e *Engine) resolveEmbeddingConfig(modelOverride string) (provider, model, 
 		}
 	}
 	if apiKey == "" {
-		switch provider {
-		case "gemini":
-			if k := strings.TrimSpace(os.Getenv("GEMINI_API_KEY")); k != "" {
-				apiKey = k
-				keySource = "env (GEMINI_API_KEY)"
-			} else if k := strings.TrimSpace(os.Getenv("GOOGLE_API_KEY")); k != "" {
-				apiKey = k
-				keySource = "env (GOOGLE_API_KEY)"
-			}
-		case "openai":
-			if k := strings.TrimSpace(os.Getenv("OPENAI_API_KEY")); k != "" {
-				apiKey = k
-				keySource = "env (OPENAI_API_KEY)"
-			}
-		}
-	}
-	if apiKey == "" {
 		if provider == "openai" && llm.IsLocalEndpoint(baseURL) {
 			keySource = "optional (local endpoint)"
-		} else if provider == "gemini" {
-			keySource = "MISSING (checked keystore 'embedding_api_key', GEMINI_API_KEY, GOOGLE_API_KEY)"
 		} else {
-			keySource = "MISSING (checked keystore 'embedding_api_key', OPENAI_API_KEY)"
+			keySource = "MISSING (checked keystore 'embedding_api_key')"
 		}
 	}
 	return provider, model, baseURL, apiKey, keySource, cfgProvider

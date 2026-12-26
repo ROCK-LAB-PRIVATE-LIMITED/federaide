@@ -43,7 +43,7 @@ func TestRegressionEmbeddingModes(t *testing.T) {
 	defer SetLocalEmbeddingsDisabled(prev)
 	SetLocalEmbeddingsDisabled(true)
 	for _, env := range []string{"OPENAI_API_KEY", "GOOGLE_API_KEY", "GEMINI_API_KEY"} {
-		t.Setenv(env, "")
+		t.Setenv(env, "must-not-be-used")
 	}
 	settings := config.LoadGlobalSettings()
 	for _, tc := range []struct {
