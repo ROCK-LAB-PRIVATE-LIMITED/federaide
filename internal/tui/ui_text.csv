@@ -1355,7 +1355,6 @@ Run /uninstall confirm to quit and delete them, or /uninstall cancel to keep the
 "provider_retry_countdown","%s · %s · retry %d/%d","%s · %s · পুনরায় চেষ্টা %d/%d","%s · %s · पुनः प्रयास %d/%d"
 "abort_keys","ctrl+a to abort","বাতিল করতে ctrl+a","रद्द करने के लिए ctrl+a"
 "agent_cooldown","cooldown","অপেক্ষা","प्रतीक्षा"
-"queue_now","Now:","এখন:","अभी:"
 "queued_agents","Queue:","সারি:","कतार:"
 "paused_agents","Paused queue:","স্থগিত সারি:","रुकी हुई कतार:"
 "agent_retry_details","%s · retry %d/%d","%s · পুনরায় চেষ্টা %d/%d","%s · पुनः प्रयास %d/%d"

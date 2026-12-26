@@ -33,6 +33,7 @@ type assignment struct {
 	returnDue             bool
 	view                  *session.SessionManager
 	children              []*stage
+	rounds                [][]*stage // Completed delegations preceding each review.
 	follow                turnPrompt
 }
 
@@ -248,6 +249,7 @@ func (c *coordinator) walk(parent *session.SessionManager, stages []*stage, bloc
 					break
 				}
 				c.turnLock.Lock()
+				a.rounds = append(a.rounds, a.children)
 				a.children = nil
 				a.follow = turnPrompt{}
 				a.done = false
@@ -265,7 +267,11 @@ func (c *coordinator) walk(parent *session.SessionManager, stages []*stage, bloc
 		}
 		c.turnLock.Lock()
 		s.joined = true
-		s.members = nil
+		// Keep turn positions for the timeline, releasing sessions and prompts.
+		for _, a := range s.members {
+			a.view = nil
+			a.follow = turnPrompt{}
+		}
 		c.turnLock.Unlock()
 	}
 	return true
@@ -444,6 +450,9 @@ func (o *Orchestrator) finishPaused() {
 
 func visitOpenBranches(stages []*stage, visit func(*assignment)) {
 	for _, s := range stages {
+		if s.joined {
+			continue
+		}
 		for _, a := range s.members {
 			visitOpenBranches(a.children, visit)
 			if s.parallel && a.view != nil && a.view.IsBranch() {
@@ -451,4 +460,59 @@ func visitOpenBranches(stages []*stage, visit func(*assignment)) {
 			}
 		}
 	}
+}
+
+// TimelineStep includes finished turns. Activity belongs to a specific
+// occurrence, since the same agent may also have a later assignment.
+type TimelineStep struct {
+	Path             []string
+	Members          []TimelineMember
+	Parallel, Review bool
+}
+type TimelineMember struct {
+	Name   string
+	Active bool
+}
+
+// QueueTimeline snapshots the entire current workflow for the terminal.
+func (o *Orchestrator) QueueTimeline() (running []string, steps []TimelineStep, paused, busy bool) {
+	o.turnLock.Lock()
+	defer o.turnLock.Unlock()
+	for name := range o.runningAgents {
+		running = append(running, name)
+	}
+	if o.flow != nil {
+		paused = o.flow.paused
+		steps = appendTimeline(nil, o.flow.stages, nil)
+		if len(steps) == 1 && !steps[0].Parallel && !paused {
+			steps = nil
+		}
+	}
+	return running, steps, paused, o.busyLocked()
+}
+
+func appendTimeline(out []TimelineStep, stages []*stage, path []string) []TimelineStep {
+	for _, s := range stages {
+		group := TimelineStep{Path: path, Parallel: s.parallel}
+		for _, a := range s.members {
+			group.Members = append(group.Members, TimelineMember{a.name, a.running && !a.review})
+		}
+		out = append(out, group)
+		for _, a := range s.members {
+			if len(a.rounds) == 0 && len(a.children) == 0 && !a.returnDue {
+				continue
+			}
+			branch := append(path[:len(path):len(path)], a.name)
+			for i, round := range a.rounds {
+				out = appendTimeline(out, round, branch)
+				active := i == len(a.rounds)-1 && a.running && a.review
+				out = append(out, TimelineStep{Path: path, Review: true, Members: []TimelineMember{{a.name, active}}})
+			}
+			out = appendTimeline(out, a.children, branch)
+			if a.returnDue {
+				out = append(out, TimelineStep{Path: path, Review: true, Members: []TimelineMember{{a.name, false}}})
+			}
+		}
+	}
+	return out
 }

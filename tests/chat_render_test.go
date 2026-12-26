@@ -598,10 +598,15 @@ func TestParallelAgentStatusQueueAndSeparateErrors(t *testing.T) {
 	capture.waitForOutput(t, errors.MatchString, 0)
 
 	sendChatCommand(p, "@@Rita @@Peer @Later Check the fixture")
-	active := regexp.MustCompile(`[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] Peer[^\r\n]*\r?\n[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] Rita[^\r\n]*\r?\n▶ Now: \[Rita ∥ Peer\] → Later`)
+	active := regexp.MustCompile(`[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] Peer[^\r\n]*\r?\n[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] Rita[^\r\n]*\r?\nQueue: \[Rita ∥ Peer\] → Later`)
 	output := capture.waitForOutput(t, active.MatchString, 0)
-	for _, color := range []string{"38;2;0;255;0", "38;2;255;0;0", "38;2;51;51;255"} {
-		if !strings.Contains(output, color) {
+	_, row, _ := strings.Cut(output, "Queue:")
+	row, _, _ = strings.Cut(row, "Later")
+	if strings.Contains(row, "38;2;51;51;255") {
+		t.Fatal("pending turn colored")
+	}
+	for _, color := range []string{"38;2;0;255;0", "38;2;255;0;0"} {
+		if !strings.Contains(row, color) {
 			t.Fatalf("status did not render agent color %s", color)
 		}
 	}

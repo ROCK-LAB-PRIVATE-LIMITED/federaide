@@ -391,18 +391,33 @@ func TestIntercomLiveNestedQueue(t *testing.T) {
 	defer o.Abort()
 	sendChatCommand(p, "@@Ada @@Ben then @Rita")
 	pair := intercomGroup(t, calls, "Ada", "Ben")
-	capture.waitFor(t, "▶ Now: [Ada ∥ Ben] → Rita")
+	capture.waitFor(t, "Queue: [Ada ∥ Ben] → Rita")
 	pair["Ada"].reply <- "@@Cal @@Dan compare"
-	capture.waitFor(t, "▶ Now: [Ben] → Ada › [Cal ∥ Dan] → ↩ Ada → Rita")
+	capture.waitFor(t, "Queue: [Ada ∥ Ben] → Ada › [Cal ∥ Dan] → ↩ Ada → Rita")
 	pair["Ben"].reply <- "finished"
 	nested := intercomGroup(t, calls, "Cal", "Dan")
-	capture.waitFor(t, "▶ Now: Ada › [Cal ∥ Dan] → ↩ Ada → Rita")
+	check := func(want ...bool) {
+		t.Helper()
+		_, steps, _, _ := o.QueueTimeline()
+		var got []bool
+		for _, step := range steps {
+			for _, member := range step.Members {
+				got = append(got, member.Active)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("activity %v, want %v", got, want)
+		}
+	}
+	check(false, false, true, true, false, false)
 	nested["Dan"].reply <- "complete"
 	nested["Cal"].reply <- "complete"
 	review := intercomGroup(t, calls, "Ada")["Ada"]
-	capture.waitFor(t, "▶ Now: ↩ Ada → Rita")
+	check(false, false, false, false, true, false)
 	review.reply <- "combined"
-	intercomGroup(t, calls, "Rita")["Rita"].reply <- "done"
+	rita := intercomGroup(t, calls, "Rita")["Rita"]
+	check(false, false, false, false, false, true)
+	rita.reply <- "done"
 	waitForChatIdle(t, o)
 }
 

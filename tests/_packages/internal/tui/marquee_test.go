@@ -215,3 +215,14 @@ func TestBannerFlourishDecelerationSettings(t *testing.T) {
 		t.Fatalf("linear deceleration midpoint = %d, want 6500", midpoint)
 	}
 }
+
+func TestQueueScrollSurvivesActiveTurnChange(t *testing.T) {
+	m := Model{animation: config.DefaultGlobalSettings().Animation, rollNow: time.Now()}
+	m.rollLine("agent-queue", "\x1b[31mAda\x1b[0m → Ben → Cal", 7, false)
+	m.rollFrame++
+	m.rollNow = m.rollNow.Add(time.Duration(m.animation.StartDelayMS)*time.Millisecond + 3*m.rollInterval())
+	got := m.rollLine("agent-queue", "Ada → \x1b[32mBen\x1b[0m → Cal", 7, false)
+	if ansi.Strip(got) != " → Ben " || !strings.Contains(got, "\x1b[32m") {
+		t.Fatalf("queue rewound or lost color: %q", got)
+	}
+}

@@ -37,6 +37,10 @@ func (m *Model) rollLine(slot, text string, width int, once bool) string {
 		return ""
 	}
 	track, ok := m.rollingLines[slot]
+	// Changing the active turn should not rewind the queue.
+	if slot == "agent-queue" && ok && track.text != text && ansi.Strip(track.text) == ansi.Strip(text) {
+		track.text = text
+	}
 	if !ok || track.text != text || track.width != width || track.frame+1 < m.rollFrame {
 		steps := ansi.StringWidth(text) - width
 		if steps <= 0 {
@@ -388,7 +392,7 @@ func formatSubagentProgress(progress map[uint64]react.SubagentProgress) string {
 }
 
 func (m *Model) renderAgentStatus(width int) []string {
-	running, queued, paused, busy := m.orch.QueueDisplay()
+	running, queued, paused, busy := m.orch.QueueTimeline()
 	slices.Sort(running)
 	var lines []string
 	agentStyle := func(name string) lipgloss.Style {
@@ -425,29 +429,25 @@ func (m *Model) renderAgentStatus(width int) []string {
 		lines = append(lines, ansi.Truncate(prefix, width, "")+m.rollLine("active-status."+name, strings.TrimPrefix(label, " "), width-ansi.StringWidth(prefix), false))
 	}
 	if len(queued) > 0 {
-		current := ""
 		names := make([]string, 0, len(queued))
 		for _, step := range queued {
 			var group []string
-			for _, name := range step.Names {
-				group = append(group, agentStyle(name).Render(oneLine(safeChatText(name))))
+			for _, member := range step.Members {
+				name := oneLine(safeChatText(member.Name))
+				if member.Active && !paused {
+					name = agentStyle(member.Name).Render(name)
+				}
+				group = append(group, name)
 			}
 			label := strings.Join(group, " ∥ ")
 			if step.Parallel {
 				label = "[" + label + "]"
 			}
 			if step.Review {
-				if len(step.Path) > 0 {
-					step.Path = step.Path[:len(step.Path)-1]
-				}
 				label = "↩ " + label
 			}
 			if len(step.Path) > 0 {
-				label = m.sty.HeaderMeta.Render(oneLine(safeChatText(strings.Join(step.Path, " › ")))+" › ") + label
-			}
-			if step.Active {
-				current = label
-				continue
+				label = oneLine(safeChatText(strings.Join(step.Path, " › "))) + " › " + label
 			}
 			names = append(names, label)
 		}
@@ -455,23 +455,7 @@ func (m *Model) renderAgentStatus(width int) []string {
 		if paused {
 			title = uiText("paused_agents")
 		}
-		prefix := m.sty.HeaderMeta.Render(title) + " "
-		if current != "" && !paused {
-			prefix = m.sty.DialogTitle.Render("▶ "+uiText("queue_now")) + " "
-			// Pin the marker and current branch while the remaining queue scrolls.
-			available := width - ansi.StringWidth(prefix)
-			if len(names) > 0 {
-				available -= min(available/3, ansi.StringWidth(strings.Join(names, " → "))+3)
-			}
-			if n := ansi.StringWidth(current); n > available {
-				current = ansi.TruncateLeft(current, n-max(1, available)+1, "…")
-			}
-			prefix += current
-			if len(names) > 0 {
-				prefix += " → "
-			}
-		}
-		lines = append(lines, ansi.Truncate(prefix, width, "")+m.rollLine("agent-queue", strings.Join(names, " → "), width-ansi.StringWidth(prefix), false))
+		lines = append(lines, m.rollLine("agent-queue", title+" "+strings.Join(names, " → "), width, false))
 	}
 	return lines
 }
