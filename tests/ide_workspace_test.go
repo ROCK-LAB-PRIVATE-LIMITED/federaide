@@ -473,6 +473,13 @@ func TestIDEFunctionKeyWorkflows(t *testing.T) {
 	press(tea.KeyEnter)
 	capture.waitFor(t, "Team folder")
 	press(tea.KeyEnter)
+	capture.waitFor(t, "Team identity")
+	press(tea.KeyEnter)
+	// Leaving each remote URL blank skips its username and PAT.
+	capture.waitFor(t, "Team folder · HTTPS Git URL")
+	press(tea.KeyEnter)
+	capture.waitFor(t, "Workspace folder · HTTPS Git URL")
+	press(tea.KeyEnter)
 	capture.waitFor(t, "Review team")
 	press(tea.KeyEnter)
 	capture.waitFor(t, "Provider")
