@@ -453,8 +453,9 @@
             <li><a href="#language">Interface language</a></li>
             <li><a href="#themes">Themes</a></li>
             <li><a href="#skills">Use a skill for one turn</a></li>
-            <li><a href="#team-setup">Team setup and Git conflicts</a></li>
-            <li><a href="#relay">Relay and peer permissions</a></li>
+            <li><a href="#team-setup">Team setup and local history</a></li>
+            <li><a href="#team-sync">One team across devices</a></li>
+            <li><a href="#relay">Working with other teams</a></li>
             <li><a href="#teams">Team workspaces</a></li>
             <li><a href="#git">Manage Git from the IDE</a></li>
             <li><a href="#ide">Edit and run a file</a></li>
@@ -718,9 +719,38 @@ you want to use again with <code>/settings skill_repositories</code>.</p>
         </section>
 
         <section id="team-setup">
-<h2>Team setup and Git conflicts</h2>
-<p>Run <code>/team create</code> or open <code>/team</code> and press <strong>N</strong>. Enter the team name and accept the suggested folder or supply a path. An optional identity statement becomes the team’s <code>README.md</code>. Leave it blank to preserve an existing README.</p>
-<p>The team folder and workspace have separate optional HTTPS Git remotes. Press Enter on an empty URL to skip its username and personal access token (PAT). You can add credentials later with <code>/team git</code> and <code>/team workspace</code>. Check the review screen and press Enter to start first-agent setup. Mobile and Desktop use the Teams editor.</p>
+<h2>Team setup and local history</h2>
+<p><strong>You can run a team entirely locally.</strong> Leave all repository URLs blank. You can create agents, have conversations and work on files without a team remote, workspace remote or relay. You can connect any of them later.</p>
+<h3>Add a team</h3>
+<ol>
+<li>Run <code>/team create</code> or open <code>/team</code> and press <strong>N</strong>. On Mobile and Desktop, use the Teams editor.</li>
+<li>Enter the team name and accept the suggested folder or supply a path. The optional identity statement becomes the team’s <code>README.md</code>. Leave it blank to keep an existing README.</li>
+<li>During onboarding you can enter separate HTTPS Git URLs for the team and workspace. For each one, leave the URL blank to skip the username and personal access token (PAT). You can also add credentials later.</li>
+<li>Review the settings and press Enter to create the team and set up its first agent. If you want to connect to someone else’s team, configure the relay separately.</li>
+</ol>
+<h3>Which repositories do I need?</h3>
+<ul>
+<li><strong>Team</strong> — Use <code>/team git</code> to share your agents, team settings and saved conversations across your own devices. <a href="#team-sync">Continue a chat on another device</a>.</li>
+<li><strong>Workspace</strong> — Use <code>/team workspace</code> for project files such as code and documents. <a href="#teams">Transfer project changes</a> independently of your conversations.</li>
+<li><strong>Relay</strong> — Use <code>/team relay</code> to exchange tasks, files and replies with <a href="#relay">other trusted teams</a>. You can collaborate without sharing your team or workspace repository.</li>
+</ul>
+<p>Use a different repository for each role you enable. For example, if you only want to continue a chat on another device, the team remote alone is enough.</p>
+<h3>Local history and rollback</h3>
+<p>When Git is installed, FEDERaiDE initializes a local Git repository in the team folder automatically. It saves changes to tracked team files after completed turns, even without a remote.</p>
+<p>You and your agents can create and edit code, documents and other files in the workspace without a Git repository. FEDERaiDE creates the workspace folder by default. It initializes Git there only when you configure a workspace remote, which enables automatic local checkpoints and lets you pull, push or sync project files.</p>
+<p><code>/rollback</code> returns the team to its previous commit. Use <code>/rollback 3</code> to go back three commits. This requires local team Git history and works offline. A commit can include several replies. Rollback resets tracked team files, including saved conversations, and leaves workspace files alone. If a team remote is configured, FEDERaiDE also attempts to force-push the restored state to it.</p>
+        </section>
+
+        <section id="team-sync">
+<h2>One team across devices</h2>
+<p>Start a conversation on your phone and finish it on your computer. Each device runs FEDERaiDE locally. You don’t need SSH, a relay or a computer left running.</p>
+<ol>
+<li>On the first device, configure the team remote and PAT. Run <code>/team sync</code> to publish the current team before moving to another device.</li>
+<li>On the second device, restore the existing team from that repository. In Mobile or Desktop, use the restore option in Teams. For the CLI, clone the team repository into a new folder, then run <code>/team switch /absolute/path/to/team</code> in chat. Configure Git and model credentials on each device.</li>
+<li>Open the team and unlock the keystore if prompted. Once the pull finishes, open <code>/load</code> in the terminal or the conversation list in the app and select the saved chat.</li>
+</ol>
+<p>On startup and when switching to an existing team, FEDERaiDE pulls changes in the background once credentials are available. After replies, it tries to sync changes automatically. Parallel and nested replies are saved together when the outer parallel group finishes.</p>
+<p>If both devices are already open, run <code>/team sync</code> on the device you’re leaving, then <code>/team pull</code> on the other device and reopen the conversation. Loading a chat reads the local copy. If a device was offline, use <code>/team sync</code> when it reconnects. Use the workspace controls separately if you also need the files discussed in the chat.</p>
 <h3>When team sync finds a conflict</h3>
 <p>Team Git tries an automatic merge during pull, sync or push when the remote is ahead. If the merge conflicts, the attempted merge is aborted. A background conflict waits until chat is available. Check the team, branch and revisions before choosing a side.</p>
 <ul>
@@ -731,10 +761,19 @@ you want to use again with <code>/settings skill_repositories</code>.</p>
         </section>
 
         <section id="relay">
-<h2>Relay and peer permissions</h2>
+<h2>Working with other teams</h2>
+<p>Connect your team to a friend’s or a trusted colleague’s through an encrypted relay. Each team keeps its own agents, conversations and workspace. You can also connect two different teams you run yourself.</p>
+<h3>Connect the teams</h3>
+<p>Use the same relay repository and channel key on both teams. Give each team a distinct name. Anyone with the channel key can act as a peer in that group, so share it only with people you trust.</p>
 <p>Switch to the team you want to connect. Run <code>/team relay</code> or press <strong>R</strong> in <code>/team</code>. Enter the HTTPS URL, optional username, PAT and channel pre-shared key (PSK). The PAT grants repository access. The PSK is shared by trusted peers. Both secret fields are masked.</p>
 <p>A blank PAT reuses a saved token for the same repository. A blank PSK keeps the current key or generates one. To join peers, enter the same PSK on each device. Saved keys cannot be revealed. Use <code>/team psk</code> to replace a key locally. Keep mutually untrusted teams on separate keys and relays.</p>
 <p>Confirm the relay review to publish the team manifest. Open <code>/team peers</code>, highlight a peer and press Enter. Use Space to toggle its incoming tool, memory and affect permissions. Save with <strong>Ctrl+S</strong> and your master password. <code>/dispatch_permissions</code> opens the editor from the local roster.</p>
+<h3>Send a task with files</h3>
+<p>Use the peer name shown in <code>/team peers</code>. For example, to ask a team called <code>MobileOps</code> to review two workspace files, enter this in chat.</p>
+<pre><code>/send_team MobileOps Review the retry logic and suggest missing tests. &amp;retry.go &amp;retry_test.go</code></pre>
+<p>Prefix each attachment path with <code>&amp;</code>. For a question without files, just send the team name and instruction.</p>
+<pre><code>/send_team MobileOps Which Android versions did you test?</code></pre>
+<p>The receiving team handles the request under its own permissions. Replies travel back through the relay. Leave the receiving app running or give it time to check the relay when it next opens.</p>
         </section>
 
         <section id="teams">
@@ -745,10 +784,10 @@ directories. Existing files stay in place when upgrading, and an explicit
 path such as <code>federaide /path/to/project</code> still works at launch.</p>
 <p>Open <strong>Workspace Repo for this team</strong> in Teams or run <code>/team workspace</code> to
 configure a separate HTTPS remote, username, and PAT. If the remote already
-contains a project, pull it into the workspace before starting work. FEDERaiDE
+contains a project, pull it into the workspace before starting work. With a workspace remote configured, FEDERaiDE
 creates local Git checkpoints after completed turns using an allowlist.
 Use the workspace-specific <strong>Pull</strong>, <strong>Push</strong>, or <strong>Sync</strong> controls to
-transfer changes. Team Git and <code>/rollback</code> apply to team state.</p>
+transfer changes. In chat, use <code>/team workspace pull</code>, <code>/team workspace push</code> or <code>/team workspace sync</code>. Team Git and <code>/rollback</code> apply to team state.</p>
 <p>Run <code>/team workspace whitelist</code> to see the list or
 <code>/team workspace whitelist .go .md Makefile go.mod</code> to replace it. Use
 <code>/team workspace whitelist reset</code> to restore defaults. Registered secrets
