@@ -376,8 +376,10 @@ becomes the team's `README.md`. Leave it blank to preserve an existing README.
 The team and workspace each have a separate optional HTTPS Git remote.
 Leave a URL blank to skip that repository's username and PAT. Both fields
 default to blank. Team sync needs a PAT, which you can add later with
-`/team git`. Use `/team workspace` for workspace credentials. Review the
-settings and press Enter to create the team and start first-agent onboarding.
+`/team git`. Use `/team workspace` for workspace credentials. At review, press
+Enter to create a local team. With a team remote, use ↑/↓ to choose
+**Save Team** (the default) or **Restore**. Restore loads the existing team
+into a new or empty folder, keeps its README and opens its agents and chats.
 The direct command `/team create <name> [folder]` is still available.
 
 Team Git tries to merge remote changes automatically on pull, sync, and

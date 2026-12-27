@@ -1109,11 +1109,18 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if _, blocked := msg.err.(gitauth.AccessError); blocked {
 				m.teamPicker.step = setupTeamURL
 			}
+			if m.teamPicker.restore {
+				m.teamPicker.restore = false
+				m.teamPicker.step = setupFolder
+			}
 			return m, m.teamPicker.focus()
 		}
 		m.overlay = overlayNone
 		m.resetChatAfterTeamSwitch()
 		agent := m.orch.ActiveAgent().Name
+		if m.teamPicker.restore && agent != "" {
+			return m, nil
+		}
 		return m, m.startGuidedOnboarding(agent, agent == "")
 	case accessResult:
 		return m, m.finishAccess(msg)

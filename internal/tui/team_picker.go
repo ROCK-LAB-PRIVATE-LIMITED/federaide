@@ -30,7 +30,7 @@ const (
 )
 
 type teamPicker struct {
-	editing          bool
+	editing, restore bool
 	original         teamEditDefaults
 	source           config.TeamEntry
 	previous         overlayKind
@@ -180,7 +180,7 @@ func (m *Model) renderTeamPicker(w, h int) string {
 		case setupReview:
 			title, subtitle, footer = uiText("team_review"), uiText("team_review_hint"), uiText("team_confirm")
 			rows = []string{oneLine(strings.TrimSpace(p.name.Value())), oneLine(p.path()), oneLine(config.WorkspaceForTeam(p.path()))}
-			if identity := strings.TrimSpace(p.identity.Value()); identity != "" {
+			if identity := strings.TrimSpace(p.identity.Value()); identity != "" && !p.restore {
 				rows = append(rows, oneLine(identity))
 			}
 			for i, f := range p.remotes {
@@ -191,8 +191,20 @@ func (m *Model) renderTeamPicker(w, h int) string {
 					}
 				}
 			}
+			if p.canRestore() {
+				subtitle, footer = uiText("team_save_hint"), uiText("team_choice_keys")
+				cursor = 0
+				if p.restore {
+					cursor = 1
+					subtitle = uiText("team_restore_hint")
+				}
+				rows = append([]string{uiText("team_save_choice"), uiText("team_restore_choice")}, rows...)
+			}
 			if p.pending {
 				subtitle, footer = uiText("team_creating"), ""
+				if p.restore {
+					subtitle = uiText("team_restoring")
+				}
 			}
 		default:
 			repo, field := p.remoteField()
@@ -296,7 +308,7 @@ func (p *teamPicker) focus() tea.Cmd {
 
 func (m *Model) beginTeamSetup() tea.Cmd {
 	p := &m.teamPicker
-	p.editing = false
+	p.editing, p.restore = false, false
 	p.adding, p.step, p.problem = true, 0, ""
 	p.clearTokens()
 	p.name, p.folder, p.identity = textinput.New(), textinput.New(), textarea.New()
@@ -344,9 +356,20 @@ func (p *teamPicker) path() string {
 	return config.ExpandPath(dir)
 }
 
+func (p *teamPicker) canRestore() bool {
+	return !p.editing && p.step == setupReview && strings.TrimSpace(p.remotes[0].fields[0].Value()) != ""
+}
+
 func (m *Model) teamSetupKey(key tea.KeyMsg) tea.Cmd {
 	p := &m.teamPicker
 	field := p.input()
+	if p.canRestore() && !key.Paste && !key.Alt {
+		switch key.Type {
+		case tea.KeyUp, tea.KeyDown, tea.KeyLeft, tea.KeyRight, tea.KeyTab:
+			p.restore = !p.restore
+			return nil
+		}
+	}
 	if p.step == setupIdentity {
 		switch key.String() {
 		case "enter", "tab", "shift+tab", "ctrl+b":
@@ -363,6 +386,7 @@ func (m *Model) teamSetupKey(key tea.KeyMsg) tea.Cmd {
 	}
 	switch key.Type {
 	case tea.KeyShiftTab, tea.KeyCtrlB:
+		p.restore = false
 		if p.step == setupName {
 			return nil
 		}
@@ -494,7 +518,7 @@ func (m *Model) teamSetupKey(key tea.KeyMsg) tea.Cmd {
 	}
 	p.pending = true
 	orch := m.orch
-	setup := orchestrator.TeamSetup{Identity: strings.TrimSpace(p.identity.Value())}
+	setup := orchestrator.TeamSetup{Restore: p.canRestore() && p.restore, Identity: strings.TrimSpace(p.identity.Value())}
 	for i, remote := range []*orchestrator.TeamRemote{&setup.Team, &setup.Workspace} {
 		f := p.remotes[i]
 		remote.URL = strings.TrimSpace(f.fields[0].Value())

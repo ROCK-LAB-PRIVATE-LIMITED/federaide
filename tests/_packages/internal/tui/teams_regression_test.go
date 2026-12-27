@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -520,5 +521,97 @@ func TestTeamEditFolderAndWorkspace(t *testing.T) {
 	ws = gitrepo.WorkspaceRemoteSettings(t.Context(), paths, ks, to)
 	if !ws.HasPAT || ws.Username != "replacement" {
 		t.Fatal("workspace edit failed", m.teamPicker.problem)
+	}
+}
+
+func TestTeamReviewSaveAndRestore(t *testing.T) {
+	base, root := fixtures.GitService(t)
+	seed := t.TempDir()
+	git := func(dir string, args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git(seed, "init", "-b", "main")
+	if err := os.Mkdir(filepath.Join(seed, "agents"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for f, data := range map[string]string{"agents/Theo.json": `{"name":"Theo"}`, "README.md": "Remote purpose"} {
+		if err := os.WriteFile(filepath.Join(seed, f), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git(seed, "add", ".")
+	git(seed, "-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-m", "initial")
+	git(seed, "push", filepath.Join(root, "team.git"), "main")
+	head := git(seed, "rev-parse", "HEAD")
+	for _, action := range []string{"save", "restore", "occupied", "local"} {
+		t.Run(action, func(t *testing.T) {
+			m := regModel(t)
+			prior := m.orch.Paths.TeamDir()
+			dir := filepath.Join(t.TempDir(), "bravo")
+			if action == "occupied" {
+				dir = seed
+			}
+			m.handleSlashCommand("/team")
+			regPress(m, "n", "Bravo", tea.KeyEnter, dir, tea.KeyEnter, "Draft purpose", tea.KeyEnter)
+			if action == "local" {
+				regPress(m, tea.KeyEnter, tea.KeyEnter, tea.KeyDown)
+				if m.teamPicker.canRestore() || m.teamPicker.restore || m.teamPicker.step != setupReview {
+					t.Fatal("local team offered Restore")
+				}
+				return
+			}
+			url := base + "/team.git"
+			regPress(m, url, tea.KeyEnter, "tester", tea.KeyEnter, "fake-test-token", tea.KeyEnter, tea.KeyEnter)
+			p := &m.teamPicker
+			if !p.canRestore() || p.restore {
+				t.Fatal("review", p.step, p.problem)
+			}
+			if action != "save" {
+				regPress(m, tea.KeyDown)
+			}
+			view := m.renderTeamPicker(100, 30)
+			if !strings.Contains(view, "Restore") || !strings.Contains(view, "Save Team") || strings.Contains(view, "fake-test-token") {
+				t.Fatal("invalid review", view)
+			}
+			token := p.remotes[0].token
+			shortcutStep(t, m, tea.KeyEnter)
+			if !bytes.Equal(token, make([]byte, len(token))) {
+				t.Fatal("token retained")
+			}
+			if action == "occupied" {
+				if p.problem == "" || prior != m.orch.Paths.TeamDir() || git(seed, "status", "--porcelain") != "" {
+					t.Fatal("accepted occupied destination")
+				}
+				return
+			}
+			if m.orch.Paths.TeamDir() != dir {
+				t.Fatal("switch failed", p.problem)
+			}
+			if action == "save" {
+				if m.mode != modeOnboarding || m.orch.ActiveAgent().Name != "" {
+					t.Fatal("Save Team unexpectedly restored agents")
+				}
+				return
+			}
+			if m.mode == modeOnboarding || m.orch.ActiveAgent().Name != "Theo" {
+				t.Fatal("restore did not open Theo")
+			}
+			if raw, err := os.ReadFile(filepath.Join(dir, "README.md")); err != nil || string(raw) != "Remote purpose" {
+				t.Fatal("wrong identity")
+			}
+			if git(dir, "rev-parse", "HEAD") != head || git(dir, "remote", "get-url", "origin") != url {
+				t.Fatal("restore changed history or origin")
+			}
+			pat, err := gitauth.GetToken(m.orch.Keystore, "git_pat_"+config.TeamTagForDir(dir), url)
+			defer clear(pat)
+			if err != nil || string(pat) != "fake-test-token" {
+				t.Fatal("missing credential", err)
+			}
+		})
 	}
 }

@@ -1,11 +1,16 @@
 package orchestrator
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
+	"time"
 
+	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/gitauth"
 	"github.com/rock-lab/fedlite/internal/gitrepo"
 	"github.com/rock-lab/fedlite/internal/i18n"
@@ -18,6 +23,7 @@ type TeamRemote struct {
 }
 
 type TeamSetup struct {
+	Restore         bool
 	Identity        string
 	Team, Workspace TeamRemote
 }
@@ -43,6 +49,16 @@ func (o *Orchestrator) prepareTeam(dir string, s *TeamSetup) error {
 	if err != nil {
 		return err
 	}
+	if s.Restore {
+		if o.Keystore.NeedsUnlock() {
+			return config.ErrKeystoreLocked
+		}
+		if err := o.restoreTeamFiles(dir, s.Team); err != nil {
+			return err
+		}
+		// The repository owns the statement of purpose.
+		s.Identity = ""
+	}
 	readme := filepath.Join(dir, "README.md")
 	if s.Identity != "" {
 		if _, err := os.Lstat(readme); err == nil {
@@ -55,7 +71,9 @@ func (o *Orchestrator) prepareTeam(dir string, s *TeamSetup) error {
 		return err
 	}
 	if r := s.Team; r.URL != "" {
-		teamgit.InitTeamGitRepo(dir, o.Keystore, nil)
+		if !s.Restore {
+			teamgit.InitTeamGitRepo(dir, o.Keystore, nil)
+		}
 		if err := checked.Save(o.Paths, o.Keystore, r.Username, r.PAT, dir); err != nil {
 			return err
 		}
@@ -72,6 +90,52 @@ func (o *Orchestrator) prepareTeam(dir string, s *TeamSetup) error {
 		}
 		_, err = f.WriteString(s.Identity)
 		return errors.Join(err, f.Close())
+	}
+	return nil
+}
+
+// Restore before switching databases or registering the destination. A clone
+// already has its own history and must not receive a new local baseline.
+func (o *Orchestrator) restoreTeamFiles(dir string, r TeamRemote) error {
+	failed := errors.New(i18n.T("team_restore_failed", "Restore failed. Check Git, the team URL, credentials and connection."))
+	if r.URL == "" {
+		return failed
+	}
+	if fi, err := os.Lstat(dir); err == nil {
+		entries, e := os.ReadDir(dir)
+		if !fi.IsDir() || e != nil || len(entries) != 0 {
+			return errors.New(i18n.T("team_restore_folder", "Restore requires a new or empty team folder."))
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(dir), 0700); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	_, err := gitauth.RunRemote(ctx, filepath.Dir(dir), r.URL, r.Username, bytes.Clone(r.PAT), func() { o.alertFn()(gitauth.CompromisedMessage()) }, []string{"clone"}, dir)
+	if err != nil {
+		return failed
+	}
+	repo, err := gitrepo.Open(ctx, dir, false)
+	if err != nil || repo.Do(ctx, "remote", "set-url", "origin", r.URL) != nil {
+		return failed
+	}
+	if repo.Do(ctx, "rev-parse", "--verify", "HEAD") == nil {
+		return nil
+	}
+	// Some hosts leave HEAD pointing to an uncreated default branch.
+	refs, err := exec.CommandContext(ctx, "git", "-C", dir, "for-each-ref", "--format=%(refname:strip=3)", "refs/remotes/origin/").Output()
+	if err != nil {
+		return failed
+	}
+	branches := strings.Fields(string(refs))
+	if len(branches) == 0 {
+		return nil
+	}
+	if len(branches) != 1 || strings.HasPrefix(branches[0], "-") || repo.Do(ctx, "checkout", "-b", branches[0], "--track", "refs/remotes/origin/"+branches[0]) != nil {
+		return errors.New(i18n.T("team_restore_branch", "Check the default branch on your Git host before restoring into a new folder."))
 	}
 	return nil
 }
