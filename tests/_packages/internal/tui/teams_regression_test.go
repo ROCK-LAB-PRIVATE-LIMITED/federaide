@@ -398,3 +398,127 @@ func TestTeamPublicRemoteWarnings(t *testing.T) {
 		t.Fatal("relay warning should allow explicit continuation", f.problem)
 	}
 }
+
+func TestEditTeamFromPicker(t *testing.T) {
+	m := regModel(t)
+	dir := m.orch.Paths.TeamDir()
+	m.handleSlashCommand("/team")
+	regPress(m, "e", tea.KeyCtrlU, "New name", tea.KeyEnter)
+	shortcutStep(t, m, tea.KeyEnter)
+	regPress(m, "New purpose", tea.KeyEnter, tea.KeyEnter, tea.KeyEnter)
+	if m.teamPicker.step != setupReview {
+		t.Fatal(m.teamPicker.step, m.teamPicker.problem)
+	}
+	cmd := m.teamPickerKey(regKey(tea.KeyEnter))
+	if cmd == nil {
+		t.Fatal("missing save")
+	}
+	m.Update(cmd())
+	data, err := os.ReadFile(filepath.Join(dir, "README.md"))
+	if err != nil || !strings.Contains(string(data), "New purpose") || m.orch.Paths.TeamDir() != dir || m.orch.Paths.TeamName() != "New name" || m.teamPicker.adding {
+		t.Fatal(err, m.orch.Paths.TeamName(), m.teamPicker.problem)
+	}
+}
+
+func TestEditTeamCredentials(t *testing.T) {
+	fixtures.PrivateGit(t)
+	m := regModel(t)
+	paths, ks := m.orch.Paths, m.orch.Keystore
+	dir := paths.TeamDir()
+	url, workspace := "https://example.test/team.git", "https://example.test/work.git"
+	if err := teamgit.SaveTeamGitRemote(paths, ks, url, "tester", []byte("original-token"), dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := gitrepo.SaveWorkspaceRemote(t.Context(), paths, ks, dir, workspace, "writer", []byte("original-work-token")); err != nil {
+		t.Fatal(err)
+	}
+	open := func() {
+		m.handleSlashCommand("/team")
+		regPress(m, "e", tea.KeyEnter)
+		shortcutStep(t, m, tea.KeyEnter)
+		p := &m.teamPicker
+		if p.step != setupIdentity || p.remotes[0].fields[0].Value() != url || p.remotes[1].fields[0].Value() != workspace || p.remotes[1].fields[1].Value() != "writer" {
+			t.Fatal("defaults", p.step, p.problem)
+		}
+		regPress(m, tea.KeyEnter, tea.KeyEnter, tea.KeyEnter)
+		if p.step != setupTeamPAT || len(p.remotes[0].token) != 0 || strings.Contains(m.renderTeamPicker(120, 40), "original-token") {
+			t.Fatal("PAT exposed or wrong step")
+		}
+	}
+	finish := func(want string) {
+		regPress(m, tea.KeyEnter, tea.KeyEnter, tea.KeyEnter, tea.KeyEnter)
+		if m.teamPicker.step != setupReview {
+			t.Fatal(m.teamPicker.step, m.teamPicker.problem)
+		}
+		shortcutStep(t, m, tea.KeyEnter)
+		if m.teamPicker.adding {
+			t.Fatal(m.teamPicker.problem)
+		}
+		token, err := gitauth.GetToken(ks, "git_pat_"+config.TeamTagForDir(dir), url)
+		defer clear(token)
+		if err != nil || string(token) != want || !gitrepo.WorkspaceRemoteSettings(t.Context(), paths, ks, dir).HasPAT {
+			t.Fatal("wrong credentials", err)
+		}
+	}
+	open()
+	finish("original-token")
+	open()
+	regPress(m, "new-token")
+	buf := m.teamPicker.remotes[0].token
+	finish("new-token")
+	if !bytes.Equal(buf, make([]byte, len(buf))) {
+		t.Fatal("uncleared replacement")
+	}
+	open()
+	regPress(m, tea.KeyCtrlB, tea.KeyCtrlB, tea.KeyCtrlU, "https://example.test/other.git", tea.KeyEnter, tea.KeyEnter, tea.KeyEnter)
+	if m.teamPicker.step != setupTeamPAT || m.teamPicker.problem == "" {
+		t.Fatal("changed URL kept saved PAT")
+	}
+	regPress(m, tea.KeyEsc)
+}
+
+func TestTeamEditFolderAndWorkspace(t *testing.T) {
+	m := regModel(t)
+	paths, ks := m.orch.Paths, m.orch.Keystore
+	from := paths.TeamDir()
+	to := filepath.Join(t.TempDir(), "other-folder")
+	if err := os.Mkdir(to, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(to, "README.md"), []byte("Other purpose"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	m.handleSlashCommand("/team")
+	regPress(m, "e", tea.KeyEnter, tea.KeyCtrlU, to)
+	shortcutStep(t, m, tea.KeyEnter)
+	if m.teamPicker.identity.Value() != "Other purpose" {
+		t.Fatal(m.teamPicker.problem)
+	}
+	regPress(m, tea.KeyEnter, tea.KeyEnter, "https://example.test/work.git", tea.KeyEnter, "author", tea.KeyEnter, "workspace-token", tea.KeyEnter)
+	if m.teamPicker.step != setupReview {
+		t.Fatal(m.teamPicker.step, m.teamPicker.problem)
+	}
+	shortcutStep(t, m, tea.KeyEnter)
+	if paths.TeamDir() != to {
+		t.Fatal("active folder unchanged", m.teamPicker.problem)
+	}
+	if _, err := os.Stat(from); err != nil {
+		t.Fatal(err)
+	}
+	ws := gitrepo.WorkspaceRemoteSettings(t.Context(), paths, ks, to)
+	if !ws.HasPAT || ws.Username != "author" {
+		t.Fatal("workspace setup failed")
+	}
+	m.handleSlashCommand("/team")
+	regPress(m, "e", tea.KeyEnter)
+	shortcutStep(t, m, tea.KeyEnter)
+	regPress(m, tea.KeyEnter, tea.KeyEnter, tea.KeyEnter, tea.KeyCtrlU, "replacement", tea.KeyEnter, "different-token", tea.KeyEnter)
+	if m.teamPicker.step != setupReview {
+		t.Fatal(m.teamPicker.step, m.teamPicker.problem)
+	}
+	shortcutStep(t, m, tea.KeyEnter)
+	ws = gitrepo.WorkspaceRemoteSettings(t.Context(), paths, ks, to)
+	if !ws.HasPAT || ws.Username != "replacement" {
+		t.Fatal("workspace edit failed", m.teamPicker.problem)
+	}
+}

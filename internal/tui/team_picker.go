@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"bytes"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -29,6 +30,9 @@ const (
 )
 
 type teamPicker struct {
+	editing          bool
+	original         teamEditDefaults
+	source           config.TeamEntry
 	previous         overlayKind
 	teams            []config.TeamEntry
 	name, folder     textinput.Model
@@ -88,6 +92,22 @@ func (m *Model) teamPickerKey(key tea.KeyMsg) tea.Cmd {
 		return nil
 	}
 	switch key.String() {
+	case "e", "E":
+		if n == 0 {
+			return nil
+		}
+		team := p.teams[m.overlayCursor]
+		dir := config.ExpandPath(team.Path)
+		cmd := m.beginTeamSetup()
+		p.editing = true
+		p.name.CharLimit = max(p.name.CharLimit, len(team.Name))
+		p.name.SetValue(team.Name)
+		p.name.CursorEnd()
+		p.folder.SetValue(dir)
+		p.folder.CursorEnd()
+		p.source = team
+		p.original = teamEditDefaults{}
+		return cmd
 	case "n", "N", "a", "+":
 		return m.beginTeamSetup()
 	case "p", "P":
@@ -188,7 +208,40 @@ func (m *Model) renderTeamPicker(w, h int) string {
 				rows = []string{m.modalInputView(p.input(), w)}
 			}
 		}
-		title = fmt.Sprintf("%d/%d  %s", p.step+1, setupReview+1, title)
+		if p.editing {
+			if p.step == setupName {
+				title = uiText("team_edit_name")
+			}
+			title = uiText("edit") + " · " + title
+			if p.step == setupName {
+				subtitle = oneLine(p.source.Name)
+			}
+			if p.step == setupTeamURL || p.step == setupWorkspaceURL {
+				i, _ := p.remoteField()
+				if p.original.remote[i].URL != "" {
+					subtitle = uiText("team_edit_url")
+				}
+			}
+			if p.step == setupFolder {
+				subtitle = uiText("team_edit_folder")
+			}
+			if p.step == setupTeamPAT || p.step == setupWorkspacePAT {
+				i, _ := p.remoteField()
+				if p.original.remote[i].URL == p.remotes[i].fields[0].Value() {
+					subtitle = uiText("team_edit_pat")
+				} else if p.original.remote[i].URL != "" {
+					subtitle = uiText("team_edit_new_pat")
+				}
+			}
+			if p.step == setupReview {
+				subtitle = uiText("team_edit_review")
+				if p.pending {
+					subtitle = uiText("saving")
+				}
+			}
+		} else {
+			title = fmt.Sprintf("%d/%d  %s", p.step+1, setupReview+1, title)
+		}
 	case p.deleting:
 		team := p.teams[cursor]
 		title, subtitle, footer = fmt.Sprintf(uiText("team_remove_title"), oneLine(team.Name)), uiText("team_keep_files"), uiText("team_remove_keys")
@@ -243,6 +296,7 @@ func (p *teamPicker) focus() tea.Cmd {
 
 func (m *Model) beginTeamSetup() tea.Cmd {
 	p := &m.teamPicker
+	p.editing = false
 	p.adding, p.step, p.problem = true, 0, ""
 	p.clearTokens()
 	p.name, p.folder, p.identity = textinput.New(), textinput.New(), textarea.New()
@@ -351,6 +405,9 @@ func (m *Model) teamSetupKey(key tea.KeyMsg) tea.Cmd {
 			return nil
 		}
 		for _, team := range p.teams {
+			if p.editing && team.Path == p.source.Path {
+				continue
+			}
 			if strings.EqualFold(name, strings.TrimSpace(team.Name)) {
 				p.problem = uiText("team_name_conflict")
 				return nil
@@ -368,8 +425,29 @@ func (m *Model) teamSetupKey(key tea.KeyMsg) tea.Cmd {
 			p.problem = uiText("team_directory_invalid")
 			return nil
 		}
-		if config.TeamConflict(p.teams, name, dir, "") {
+		source := ""
+		if p.editing {
+			source = config.ExpandPath(p.source.Path)
+			if raw == "" {
+				p.problem = uiText("team_directory_invalid")
+				return nil
+			}
+		}
+		if config.TeamConflict(p.teams, name, dir, source) {
 			p.problem = uiText("team_name_conflict")
+			return nil
+		}
+		if p.editing && p.original.dir != dir {
+			p.pending = true
+			paths, ks, form := m.orch.Paths.Snapshot(), m.orch.Keystore, p.remotes[0]
+			return func() tea.Msg { return loadTeamEdit(paths, ks, dir, form) }
+		}
+	}
+	if p.editing && (p.step == setupTeamPAT || p.step == setupWorkspacePAT) {
+		i, _ := p.remoteField()
+		f := p.remotes[i]
+		if p.original.remote[i].URL != "" && f.fields[0].Value() != p.original.remote[i].URL && len(bytes.TrimSpace(f.token)) == 0 {
+			p.problem = uiText("team_edit_new_pat")
 			return nil
 		}
 	}
@@ -378,6 +456,10 @@ func (m *Model) teamSetupKey(key tea.KeyMsg) tea.Cmd {
 			repo, _ := p.remoteField()
 			f := p.remotes[repo]
 			raw := strings.TrimSpace(field.Value())
+			if raw == "" && p.editing && p.original.remote[repo].URL != "" {
+				raw = p.original.remote[repo].URL
+				field.SetValue(raw)
+			}
 			if raw == "" {
 				clear(f.token)
 				f.token = f.token[:0]
@@ -394,7 +476,7 @@ func (m *Model) teamSetupKey(key tea.KeyMsg) tea.Cmd {
 					return nil
 				}
 				field.SetValue(url)
-				if p.step == setupTeamURL {
+				if p.step == setupTeamURL && (!p.editing || url != p.original.remote[0].URL) {
 					cmd := checkAccess(f, url)
 					p.problem = f.problem
 					return cmd
@@ -419,6 +501,11 @@ func (m *Model) teamSetupKey(key tea.KeyMsg) tea.Cmd {
 		remote.Username = strings.TrimSpace(f.fields[1].Value())
 		remote.PAT = f.token
 		f.token = nil
+	}
+	if p.editing {
+		original, source := p.original, p.source
+		setup.Identity = p.identity.Value()
+		return func() tea.Msg { return teamSetupResult{saveTeamEdit(orch, source, name, original, setup)} }
 	}
 	return func() tea.Msg { return teamSetupResult{orch.CreateTeamWithSetup(dir, name, setup)} }
 }

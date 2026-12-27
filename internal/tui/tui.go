@@ -1076,11 +1076,30 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
+	case teamEditDefaults:
+		return m, m.teamPicker.populateEdit(msg)
 	case teamSetupResult:
 		if !m.teamPicker.pending {
 			return m, nil
 		}
 		m.teamPicker.pending = false
+		if m.teamPicker.editing {
+			if msg.err != nil {
+				m.teamPicker.problem = msg.err.Error()
+				for _, f := range m.teamPicker.remotes {
+					f.token = make([]byte, 0, 4096)
+				}
+				m.teamPicker.step = setupTeamURL
+				return m, m.teamPicker.focus()
+			}
+			if config.ExpandPath(m.teamPicker.source.Path) != m.teamPicker.original.dir && m.teamPicker.original.dir == m.orch.Paths.TeamDir() {
+				m.resetChatAfterTeamSwitch()
+			}
+			m.teamPicker.teams = config.LoadGlobalSettings().RegisteredTeams
+			m.teamPicker.adding = false
+			m.teamPicker.editing = false
+			return m, nil
+		}
 		if msg.err != nil {
 			m.teamPicker.problem = msg.err.Error()
 			for _, f := range m.teamPicker.remotes {
