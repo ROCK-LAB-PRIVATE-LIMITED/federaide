@@ -9,6 +9,8 @@ import (
 	"github.com/rock-lab/fedlite/internal/mesh"
 	"github.com/rock-lab/fedlite/internal/teamgit"
 	"github.com/rock-lab/fedlite/tests/_fixtures"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -272,6 +274,7 @@ func TestTeamPSKWriteOnly(t *testing.T) {
 }
 
 func TestTeamSetupIdentityAndRemotes(t *testing.T) {
+	fixtures.PrivateGit(t)
 	m := regModel(t)
 	m.handleSlashCommand("/team")
 	regPress(m, "n", "Studio", tea.KeyEnter, tea.KeyEnter, "Independent design team", tea.KeyEnter, "https://user:secret@example.test/team", tea.KeyEnter)
@@ -323,6 +326,7 @@ func TestTeamSetupIdentityAndRemotes(t *testing.T) {
 }
 
 func TestTeamSetupSkipAndCancel(t *testing.T) {
+	fixtures.PrivateGit(t)
 	m := regModel(t)
 	m.handleSlashCommand("/team")
 	regPress(m, "n", "Cancel", tea.KeyEnter, tea.KeyEnter, tea.KeyEnter, "https://example.test/team", tea.KeyEnter, tea.KeyEnter, "cancel-token")
@@ -363,5 +367,34 @@ func TestTeamSetupPreservesExistingIdentity(t *testing.T) {
 	}
 	if got, err := os.ReadFile(file); err != nil || string(got) != "Original" {
 		t.Fatal(err, string(got))
+	}
+}
+
+func TestTeamPublicRemoteWarnings(t *testing.T) {
+	m := regModel(t)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/x-git-upload-pack-advertisement")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+	old := http.DefaultTransport
+	http.DefaultTransport = server.Client().Transport
+	defer func() { http.DefaultTransport = old }()
+	url := server.URL + "/repo.git"
+	m.handleSlashCommand("/team")
+	regPress(m, "n", "Private only", tea.KeyEnter, tea.KeyEnter, tea.KeyEnter, url, tea.KeyEnter, tea.KeyEnter)
+	if m.teamPicker.step != setupTeamURL || m.teamPicker.problem == "" {
+		t.Fatal("public team must stay blocked")
+	}
+	regPress(m, tea.KeyEsc, tea.KeyEsc)
+	m.handleSlashCommand("/team relay " + url)
+	regPress(m, tea.KeyEnter)
+	f := m.gitCredentials
+	if f == nil || f.cursor != 0 || f.problem == "" {
+		t.Fatal("missing relay warning")
+	}
+	regPress(m, tea.KeyEnter)
+	if f.cursor != 1 {
+		t.Fatal("relay warning should allow explicit continuation", f.problem)
 	}
 }

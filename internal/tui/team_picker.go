@@ -54,7 +54,7 @@ func (m *Model) openTeamPicker() {
 
 func (m *Model) teamPickerKey(key tea.KeyMsg) tea.Cmd {
 	p := &m.teamPicker
-	if p.pending {
+	if p.pending || (p.adding && p.step == setupTeamURL && p.remotes[0].checking && key.Type != tea.KeyEsc) {
 		return nil
 	}
 	p.problem = ""
@@ -394,6 +394,11 @@ func (m *Model) teamSetupKey(key tea.KeyMsg) tea.Cmd {
 					return nil
 				}
 				field.SetValue(url)
+				if p.step == setupTeamURL {
+					cmd := checkAccess(f, url)
+					p.problem = f.problem
+					return cmd
+				}
 			}
 		}
 		if field != nil {

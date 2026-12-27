@@ -14,7 +14,7 @@ After running any of these commands, you can immediately launch `federaide` from
 
 ### Linux / macOS / Android (Termux) / iOS (iSH)
 
-The installer uses curl or wget and detects Omarchy automatically. On Omarchy it selects FEDERaiDE as the default agent. To install only the CLI there, use [install-curl.sh](install-curl.sh) directly.
+The installer uses curl or wget and detects Omarchy automatically. On Omarchy it asks whether to make FEDERaiDE the default assistant. Press Enter to keep your current assistant. To install only the CLI there, use [install-curl.sh](install-curl.sh) directly.
 
 ```sh
 sh -c 'u=https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install.sh; if command -v curl >/dev/null; then s=$(curl -fsSL "$u"); elif command -v wget >/dev/null; then s=$(wget -qO- "$u"); else echo "Install curl or wget first" >&2; exit 1; fi && exec sh -c "$s"'
@@ -300,8 +300,9 @@ separated by commas. GitHub repository URLs also work.
 Once configured, ask the agent to find a playbook by name or load one of its
 Markdown references. The repository must contain `SKILL.md` files. Use
 `/settings skill_repositories none` to remove all configured sources.
-Upgrading clears every previously saved skill repository. Add the repositories
-you want to use again with `/settings skill_repositories`.
+Configured sources survive normal updates. Older lists without the current
+opt-in marker are cleared during migration. Re-add trusted sources with
+`/settings skill_repositories` if needed. This only changes the source list.
 
 ### Team workspaces
 

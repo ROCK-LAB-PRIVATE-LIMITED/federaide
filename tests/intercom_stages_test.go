@@ -44,6 +44,9 @@ func intercomWithHooks(t *testing.T, hooks react.Hooks) (*orchestrator.Orchestra
 	}
 	calls := make(chan intercomCall, 24)
 	http.DefaultTransport = embeddingTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Query().Get("service") == "git-upload-pack" {
+			return old.RoundTrip(r)
+		}
 		c := intercomCall{reply: make(chan string, 1)}
 		if err := json.NewDecoder(r.Body).Decode(&c); err != nil {
 			return nil, err

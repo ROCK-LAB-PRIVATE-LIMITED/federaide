@@ -49,7 +49,10 @@ func regKey(k any) tea.KeyMsg {
 }
 func regPress(m *Model, keys ...any) {
 	for _, k := range keys {
-		m.Update(regKey(k))
+		_, cmd := m.Update(regKey(k))
+		if cmd != nil && (m.gitCredentials != nil && m.gitCredentials.checking || m.teamPicker.adding && m.teamPicker.step == setupTeamURL && m.teamPicker.remotes[0].checking) {
+			m.Update(cmd())
+		}
 	}
 }
 func TestRegressionSlashState(t *testing.T) {

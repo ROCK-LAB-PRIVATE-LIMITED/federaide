@@ -47,6 +47,7 @@ import (
 	"github.com/rock-lab/fedlite/internal/affect"
 	"github.com/rock-lab/fedlite/internal/compress"
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/gitauth"
 	"github.com/rock-lab/fedlite/internal/llm"
 	"github.com/rock-lab/fedlite/internal/memory"
 	"github.com/rock-lab/fedlite/internal/mesh"
@@ -1086,13 +1087,17 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 				f.token = make([]byte, 0, 4096)
 			}
 			m.teamPicker.step = setupIdentity
-			m.teamPicker.identity.Focus()
-			return m, nil
+			if _, blocked := msg.err.(gitauth.AccessError); blocked {
+				m.teamPicker.step = setupTeamURL
+			}
+			return m, m.teamPicker.focus()
 		}
 		m.overlay = overlayNone
 		m.resetChatAfterTeamSwitch()
 		agent := m.orch.ActiveAgent().Name
 		return m, m.startGuidedOnboarding(agent, agent == "")
+	case accessResult:
+		return m, m.finishAccess(msg)
 	case gitCredentialDefaults:
 		if m.gitCredentials == msg.form {
 			if msg.form.action == "relay" {
@@ -3647,6 +3652,9 @@ func (m *Model) renderActiveOverlay(w, h int) string {
 			return lipgloss.Place(w, h, lipgloss.Center, lipgloss.Center, m.renderRelaySetup(w, h))
 		}
 		lines, footer := m.renderGitForm(m.gitCredentials, w)
+		if m.gitCredentials.problem != "" {
+			lines = append(lines, m.sty.DialogHint.Width(max(1, w-4)).Render(m.gitCredentials.problem))
+		}
 		if m.gitCredentials.action == "workspace" {
 			lines = append([]string{m.sty.HeaderTitle.Render(uiText("workspace_git_title"))}, lines...)
 		}

@@ -3,6 +3,7 @@ package fixtures
 import (
 	"encoding/pem"
 
+	"net/http"
 	"net/http/cgi"
 	"net/http/httptest"
 	"os"
@@ -42,5 +43,24 @@ func GitService(t *testing.T) (string, string) {
 		t.Fatal(err)
 	}
 	t.Setenv("GIT_SSL_CAINFO", ca)
+	PrivateGit(t)
 	return server.URL, root
+}
+
+// Git test remotes are deliberately credential-free CGI endpoints. Simulate
+// the private hosting service's anonymous challenge separately from Git.
+func PrivateGit(t *testing.T) {
+	t.Helper()
+	old := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = old })
+	http.DefaultTransport = gitChallenge{old}
+}
+
+type gitChallenge struct{ http.RoundTripper }
+
+func (g gitChallenge) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Query().Get("service") == "git-upload-pack" {
+		return &http.Response{StatusCode: 401, Header: http.Header{"Www-Authenticate": {`Basic realm="Git"`}}, Body: http.NoBody}, nil
+	}
+	return g.RoundTripper.RoundTrip(r)
 }

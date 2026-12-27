@@ -152,6 +152,17 @@ func (m *Model) openTeamGitCredentials(kind string, args []string) tea.Cmd {
 
 func (m *Model) handleTeamGitCredentialKey(key tea.KeyMsg) tea.Cmd {
 	form := m.gitCredentials
+	if form.checking && key.Type != tea.KeyEsc {
+		return nil
+	}
+	if form.action == "git" && form.cursor == 0 && (key.Type == tea.KeyTab || key.Type == tea.KeyEnter) {
+		if raw := strings.TrimSpace(form.fields[0].Value()); raw != "" {
+			return checkAccess(form, raw)
+		}
+	}
+	if form.action == "git" {
+		form.problem = ""
+	}
 	if form.psk != nil {
 		return m.relaySetupKey(form, key)
 	}
@@ -238,6 +249,14 @@ func (m *Model) relaySetupKey(f *ideGitForm, key tea.KeyMsg) tea.Cmd {
 			}
 			f.relayURL = url
 			f.fields[0].SetValue(url)
+			if f.warnedURL != url {
+				return checkAccess(f, url)
+			}
+			if key.Type != tea.KeyEnter {
+				f.problem = uiText("relay_proceed")
+				return nil
+			}
+			f.warnedURL = ""
 		}
 		if f.cursor == 2 && len(bytes.TrimSpace(f.token)) == 0 && f.relayURL != f.savedRelayURL {
 			f.problem = uiText("relay_pat_required")
@@ -273,6 +292,7 @@ func (m *Model) relaySetupKey(f *ideGitForm, key tea.KeyMsg) tea.Cmd {
 	default:
 		if f.cursor < 2 {
 			var cmd tea.Cmd
+			f.warnedURL = ""
 			f.fields[f.cursor], cmd = f.fields[f.cursor].Update(key)
 			return cmd
 		}
@@ -364,4 +384,59 @@ func (m *Model) saveRelaySetup(f *ideGitForm) tea.Cmd {
 		}
 		return cmdOutputMsg{title: uiText("mesh"), text: uiText("relay_credentials_saved_but_sync_publish_failed")}
 	}
+}
+
+// Only the URL is captured by the worker. An old result cannot advance a
+// closed or replaced form, and the user can cancel while offline.
+type accessResult struct {
+	form *ideGitForm
+	url  string
+	err  error
+}
+
+func checkAccess(f *ideGitForm, url string) tea.Cmd {
+	f.checking = true
+	f.problem = uiText("repo_checking")
+	relay := f.action == "relay"
+	return func() tea.Msg {
+		return accessResult{f, url, gitauth.CheckRepositoryAccess(context.Background(), url, relay)}
+	}
+}
+
+func (m *Model) finishAccess(msg accessResult) tea.Cmd {
+	f := msg.form
+	if !f.checking {
+		return nil
+	}
+	f.checking = false
+	f.problem = ""
+	if strings.TrimSpace(f.fields[0].Value()) != msg.url {
+		return nil
+	}
+	if msg.err != nil {
+		f.problem = msg.err.Error()
+	}
+	p := &m.teamPicker
+	if m.overlay == overlayTeams && p.adding && p.step == setupTeamURL && p.remotes[0] == f {
+		p.problem = f.problem
+		if msg.err != nil {
+			return nil
+		}
+		f.fields[0].Blur()
+		p.step++
+		return p.focus()
+	}
+	if m.overlay != overlayGitCredentials || m.gitCredentials != f || f.cursor != 0 {
+		return nil
+	}
+	if msg.err != nil {
+		if f.action == "relay" && (msg.err == gitauth.PublicRelay || msg.err == gitauth.UnknownRelay) {
+			f.warnedURL = msg.url
+			f.problem += " " + uiText("relay_proceed")
+		}
+		return nil
+	}
+	f.fields[0].Blur()
+	f.cursor++
+	return f.fields[1].Focus()
 }

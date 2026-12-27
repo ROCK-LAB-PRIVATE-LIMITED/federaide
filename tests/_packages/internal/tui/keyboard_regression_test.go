@@ -4,6 +4,7 @@ import (
 	"fmt"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/rock-lab/fedlite/internal/shortcuts"
+	"github.com/rock-lab/fedlite/tests/_fixtures"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -126,6 +127,7 @@ func TestRegressionFolderShortcuts(t *testing.T) {
 	}
 }
 func TestRegressionCredentialEditor(t *testing.T) {
+	fixtures.PrivateGit(t)
 	m := regModel(t)
 	for _, kind := range []string{"git", "workspace", "relay"} {
 		batch := m.openTeamGitCredentials(kind, nil)().(tea.BatchMsg)

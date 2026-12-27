@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/rock-lab/fedlite/tests/_fixtures"
 	"strings"
 	"testing"
 	"time"
@@ -60,6 +61,7 @@ func TestRegressionProposalDetails(t *testing.T) {
 	}
 }
 func TestRegressionCredentialForms(t *testing.T) {
+	fixtures.PrivateGit(t)
 	m := regModel(t)
 	for _, kind := range []string{"git", "workspace"} {
 		cmd := m.handleTeamCmd([]string{kind})
@@ -70,7 +72,16 @@ func TestRegressionCredentialForms(t *testing.T) {
 		if m.gitCredentials == nil {
 			t.Fatal("empty url submitted")
 		}
-		regPress(m, "file:///invalid", tea.KeyTab, "tester", tea.KeyTab, "token-fixture", "界", tea.KeyBackspace)
+		if kind == "git" {
+			regPress(m, "file:///invalid", tea.KeyTab)
+			if form.problem == "" || form.cursor != 0 {
+				t.Fatal("invalid URL accepted")
+			}
+			regPress(m, tea.KeyCtrlU, "https://example.test/team.git")
+		} else {
+			regPress(m, "file:///invalid")
+		}
+		regPress(m, tea.KeyTab, "tester", tea.KeyTab, "token-fixture", "界", tea.KeyBackspace)
 		if string(form.token) != "token-fixture" || strings.Contains(m.View(), "token-fixture") {
 			t.Fatal("token entry or masking")
 		}

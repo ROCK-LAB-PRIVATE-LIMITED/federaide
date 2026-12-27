@@ -61,6 +61,8 @@ type ideGitDetail struct {
 }
 
 type ideGitForm struct {
+	checking      bool
+	warnedURL     string
 	invalidPSK    bool
 	savedRelayURL string
 	relayURL      string

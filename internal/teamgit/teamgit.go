@@ -141,7 +141,33 @@ func TeamGitRemote(paths *config.Paths, ks *config.Keystore, teamDir string) (re
 	return remoteURL, username
 }
 
+// CheckedRemote binds a preflight to the exact URL before a multi-field
+// form makes any changes. Transfers always perform their own fresh check.
+type CheckedRemote struct{ url string }
+
+func CheckRemote(ctx context.Context, raw string) (CheckedRemote, error) {
+	target := strings.TrimSpace(raw)
+	if target != "" {
+		if err := gitauth.CheckRepositoryAccess(ctx, target, false); err != nil {
+			return CheckedRemote{}, err
+		}
+	}
+	return CheckedRemote{target}, nil
+}
+
 func SaveTeamGitRemote(paths *config.Paths, ks *config.Keystore, remoteURL, username string, token []byte, teamDir string) error {
+	defer clear(token)
+	if ks != nil && ks.NeedsUnlock() {
+		return config.ErrKeystoreLocked
+	}
+	remote, err := CheckRemote(context.Background(), remoteURL)
+	if err != nil {
+		return err
+	}
+	return remote.Save(paths, ks, username, token, teamDir)
+}
+
+func (r CheckedRemote) Save(paths *config.Paths, ks *config.Keystore, username string, token []byte, teamDir string) error {
 	defer clear(token)
 	if ks != nil && ks.NeedsUnlock() {
 		return config.ErrKeystoreLocked
@@ -149,14 +175,7 @@ func SaveTeamGitRemote(paths *config.Paths, ks *config.Keystore, remoteURL, user
 	if teamDir == "" {
 		teamDir = paths.TeamDir()
 	}
-	cleanURL := strings.TrimSpace(remoteURL)
-	if cleanURL != "" {
-		var err error
-		cleanURL, err = gitauth.ValidateRemoteURL(cleanURL)
-		if err != nil {
-			return err
-		}
-	}
+	cleanURL := r.url
 	ts := paths.LoadTeamSettingsAt(teamDir)
 	ts.RemoteURL = cleanURL
 	if err := paths.SaveTeamSettingsAt(teamDir, ts); err != nil {
@@ -328,6 +347,12 @@ func syncTeamRemote(ctx context.Context, paths *config.Paths, ks *config.Keystor
 	runRemote := func(args []string, refspec string) (string, error) {
 		ctx, cancel := context.WithTimeout(ctx, 120*time.Second)
 		defer cancel()
+		if err := gitauth.CheckRepositoryAccess(ctx, remoteURL, false); err != nil {
+			if onAlert != nil && ctx.Err() == nil {
+				onAlert(err.Error())
+			}
+			return "", err
+		}
 		pat, err := gitauth.GetToken(ks, "git_pat_"+config.TeamTagForDir(teamDir), remoteURL)
 		defer clear(pat)
 		if err != nil || len(pat) == 0 {
@@ -407,7 +432,7 @@ func syncTeamRemote(ctx context.Context, paths *config.Paths, ks *config.Keystor
 			}
 			return true, "Synchronized successfully."
 		}
-		if !pushAttempted || ctx.Err() != nil {
+		if !pushAttempted || ctx.Err() != nil || err == gitauth.PublicTeam || err == gitauth.UnknownTeam {
 			return failure(out, err)
 		}
 		if detail, fetchErr := fetch(); fetchErr != nil {

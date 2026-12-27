@@ -39,6 +39,10 @@ func (o *Orchestrator) prepareTeam(dir string, s *TeamSetup) error {
 			}
 		}
 	}
+	checked, err := teamgit.CheckRemote(context.Background(), s.Team.URL)
+	if err != nil {
+		return err
+	}
 	readme := filepath.Join(dir, "README.md")
 	if s.Identity != "" {
 		if _, err := os.Lstat(readme); err == nil {
@@ -52,7 +56,7 @@ func (o *Orchestrator) prepareTeam(dir string, s *TeamSetup) error {
 	}
 	if r := s.Team; r.URL != "" {
 		teamgit.InitTeamGitRepo(dir, o.Keystore, nil)
-		if err := teamgit.SaveTeamGitRemote(o.Paths, o.Keystore, r.URL, r.Username, r.PAT, dir); err != nil {
+		if err := checked.Save(o.Paths, o.Keystore, r.Username, r.PAT, dir); err != nil {
 			return err
 		}
 	}

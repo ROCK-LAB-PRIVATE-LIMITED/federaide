@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 	"unicode"
@@ -70,11 +71,42 @@ func (r Repository) RemoteSettings(ctx context.Context, ks *config.Keystore) (Re
 	return RemoteSettings{URL: target, Username: c.Username, HasPAT: len(c.PAT) != 0}, err
 }
 
+// The IDE can open a registered team directory directly, including
+// through a symlink. Its Git panel must enforce the same privacy rule.
+func (r Repository) isTeamRoot() bool {
+	root, err := os.Stat(r.Root)
+	if err != nil {
+		return false
+	}
+	matches := func(dir string) bool {
+		if dir == "" {
+			return false
+		}
+		st, err := os.Stat(config.ExpandPath(dir))
+		return err == nil && os.SameFile(st, root)
+	}
+	gs := config.LoadGlobalSettings()
+	if matches(gs.ActiveTeamDir) || matches(config.DefaultTeamDir()) {
+		return true
+	}
+	for _, entry := range gs.RegisteredTeams {
+		if matches(entry.Path) {
+			return true
+		}
+	}
+	return false
+}
+
 func (r Repository) SaveRemote(ctx context.Context, ks *config.Keystore, rawURL, username string, token []byte, clearPAT bool) error {
 	defer clear(token)
 	target, err := gitauth.ValidateRemoteURL(rawURL)
 	if err != nil {
 		return err
+	}
+	if r.isTeamRoot() {
+		if err := gitauth.CheckRepositoryAccess(ctx, target, false); err != nil {
+			return err
+		}
 	}
 	username = strings.TrimSpace(username)
 	pat := bytes.TrimSpace(token)
@@ -148,7 +180,13 @@ func (r Repository) Sync(ctx context.Context, ks *config.Keystore, action, expec
 			return errors.New(i18n.T("ide_git_branch_changed", "The current branch changed. Rescan before pulling or pushing."))
 		}
 	}
+	team := r.isTeamRoot()
 	remote := func(args []string, trailing ...string) error {
+		if team {
+			if err := gitauth.CheckRepositoryAccess(ctx, target, false); err != nil {
+				return err
+			}
+		}
 		ctx, cancel := context.WithTimeout(ctx, 120*time.Second)
 		defer cancel()
 		auth, err := r.readCredentials(ks)

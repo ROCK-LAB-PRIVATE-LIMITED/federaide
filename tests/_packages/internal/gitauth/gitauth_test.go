@@ -93,3 +93,46 @@ func TestRemoteClearsTokenAfterValidationError(t *testing.T) {
 		t.Fatal("invalid remote retained the token buffer")
 	}
 }
+
+func TestRepositoryPrivacy(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if r.Method != "GET" || r.URL.RawQuery != "service=git-upload-pack" || r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
+			t.Error("unexpected credential or request")
+		}
+		switch r.URL.Path {
+		case "/private.git/info/refs":
+			w.Header().Set("WWW-Authenticate", `Basic realm="Git"`)
+			w.WriteHeader(401)
+		case "/public.git/info/refs":
+			w.Header().Set("Content-Type", "application/x-git-upload-pack-advertisement")
+			w.WriteHeader(200)
+		case "/login/info/refs":
+			w.WriteHeader(200)
+		case "/redirect/info/refs":
+			http.Redirect(w, r, "/private.git/info/refs", 302)
+		case "/rate/info/refs":
+			w.WriteHeader(429)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer server.Close()
+	old := http.DefaultTransport
+	http.DefaultTransport = server.Client().Transport
+	defer func() { http.DefaultTransport = old }()
+	for _, tc := range []struct {
+		path  string
+		relay bool
+		want  error
+	}{
+		{"/private.git/", false, nil}, {"/private.git", true, nil}, {"/public.git", false, PublicTeam}, {"/public.git", true, PublicRelay},
+		{"/login", false, UnknownTeam}, {"/redirect", false, UnknownTeam}, {"/rate", true, UnknownRelay}, {"/missing", false, UnknownTeam},
+	} {
+		before := requests.Load()
+		if err := CheckRepositoryAccess(t.Context(), server.URL+tc.path, tc.relay); err != tc.want || requests.Load() != before+1 {
+			t.Errorf("%s: %v", tc.path, err)
+		}
+	}
+}
