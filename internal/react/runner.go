@@ -1867,7 +1867,7 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 					next := provider
 					next.UseBackup = !provider.UseBackup
 					nextModel, nextURL, nextKey := r.client.ResolveEndpoint(next)
-					if next.UseBackup && strings.TrimRight(nextURL, "/") != strings.TrimRight(baseURL, "/") &&
+					if next.UseBackup && !llm.IsChatGPTOAuthAgent(next) && strings.TrimRight(nextURL, "/") != strings.TrimRight(baseURL, "/") &&
 						r.keystore.GetAgentAPIKey(agent.Name, true) == "" {
 						return RunResult{}, fmt.Errorf("%s. Set a backup API key for the backup endpoint", exhausted)
 					}

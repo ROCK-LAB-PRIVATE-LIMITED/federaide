@@ -25,6 +25,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/rock-lab/fedlite/internal/affect"
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/llm"
 	"github.com/rock-lab/fedlite/internal/memory"
 )
 
@@ -71,13 +72,30 @@ func formatAgentSettingsSummary(ag config.AgentConfig, hasKey, hasBackupKey bool
 	sb.WriteString(fmt.Sprintf(uiText("agent_settings_for_s_edit_agent_s"), ag.Name, ag.Name))
 	for _, spec := range agentSettingSpecs {
 		if spec.format != nil {
-			fmt.Fprintf(&sb, "\n  %-30s = %s", spec.key, spec.format(ag, hasKey, hasBackupKey))
+			value := spec.format(ag, hasKey, hasBackupKey)
+			if spec.key == "api_key" || (spec.key == "backup_api_key" && strings.TrimSpace(ag.BackupModel) != "") {
+				endpoint := ag
+				endpoint.UseBackup = spec.key == "backup_api_key"
+				if llm.IsChatGPTOAuthAgent(endpoint) {
+					value = uiText("oauth") + " · " + value
+				}
+			}
+			fmt.Fprintf(&sb, "\n  %-30s = %s", spec.key, value)
 		}
 	}
 	if !iphoneMode.Load() {
 		fmt.Fprintf(&sb, "\n  voice = %s · %s", settingBoolText(agentVoiceEnabled(ag, config.LoadGlobalSettings())), ag.VoxFederaide)
 	}
 	return sb.String()
+}
+
+func (m *Model) hasAgentCredential(agent config.AgentConfig, backup bool) bool {
+	agent.UseBackup = backup
+	if (!backup || strings.TrimSpace(agent.BackupModel) != "") && llm.IsChatGPTOAuthAgent(agent) {
+		return m.orch.OAuth.HasSession()
+	}
+	key := m.orch.Keystore.GetAgentAPIKey(agent.Name, backup)
+	return key != "" && key != llm.ChatGPTOAuthMarkerKey
 }
 
 func (m *Model) editAgentConfiguration(name string) tea.Cmd {
@@ -104,14 +122,14 @@ func (m *Model) handleEditAgentCmd(args []string) (tea.Cmd, bool) {
 	if len(args) == 1 {
 		a0 := strings.ToLower(args[0])
 		if a0 == "list" {
-			hasK := m.orch.Keystore.GetAgentAPIKey(target.Name, false) != ""
-			hasBK := m.orch.Keystore.GetAgentAPIKey(target.Name, true) != ""
+			hasK := m.hasAgentCredential(target, false)
+			hasBK := m.hasAgentCredential(target, true)
 			m.appendLog(uiText("agent_046"), formatAgentSettingsSummary(target, hasK, hasBK))
 			return nil, false
 		}
 		if isAgentSettingKey(a0) {
-			hasK := m.orch.Keystore.GetAgentAPIKey(target.Name, false) != ""
-			hasBK := m.orch.Keystore.GetAgentAPIKey(target.Name, true) != ""
+			hasK := m.hasAgentCredential(target, false)
+			hasBK := m.hasAgentCredential(target, true)
 			m.appendLog(uiText("agent_046"), formatAgentSettingsSummary(target, hasK, hasBK)+uiText("usage_edit_agent")+a0+" <value>")
 			return nil, false
 		}
@@ -132,8 +150,8 @@ func (m *Model) handleEditAgentCmd(args []string) (tea.Cmd, bool) {
 
 	key := strings.ToLower(strings.TrimSpace(rest[0]))
 	if key == "list" {
-		hasK := m.orch.Keystore.GetAgentAPIKey(target.Name, false) != ""
-		hasBK := m.orch.Keystore.GetAgentAPIKey(target.Name, true) != ""
+		hasK := m.hasAgentCredential(target, false)
+		hasBK := m.hasAgentCredential(target, true)
 		m.appendLog(uiText("agent_046"), formatAgentSettingsSummary(target, hasK, hasBK))
 		return nil, false
 	}

@@ -58,20 +58,28 @@ func NewClient(ks *config.Keystore, oauth *OAuthTokenStore) *Client {
 }
 
 func (c *Client) ResolveEndpoint(agent config.AgentConfig) (model, baseURL, apiKey string) {
-	if agent.UseBackup && strings.TrimSpace(agent.BackupModel) != "" {
+	backup := agent.UseBackup && strings.TrimSpace(agent.BackupModel) != ""
+	model, baseURL = strings.TrimSpace(agent.Model), strings.TrimSpace(agent.BaseURL)
+	if backup {
 		model = strings.TrimSpace(agent.BackupModel)
-		baseURL = strings.TrimSpace(agent.BackupBaseURL)
-		if baseURL == "" {
-			baseURL = strings.TrimSpace(agent.BaseURL)
+		if url := strings.TrimSpace(agent.BackupBaseURL); url != "" {
+			baseURL = url
 		}
-		apiKey = c.keystore.GetAgentAPIKey(agent.Name, true)
-		if apiKey == "" {
-			apiKey = c.keystore.GetAgentAPIKey(agent.Name, false)
+	}
+	if IsChatGPTOAuthAgent(agent) {
+		// The login is shared. A team-scoped sentinel can disappear when a
+		// keychain is reset, or outlive a login that has been removed.
+		if c.oauthStore.HasSession() {
+			apiKey = ChatGPTOAuthMarkerKey
 		}
 	} else {
-		model = strings.TrimSpace(agent.Model)
-		baseURL = strings.TrimSpace(agent.BaseURL)
-		apiKey = c.keystore.GetAgentAPIKey(agent.Name, false)
+		apiKey = c.keystore.GetAgentAPIKey(agent.Name, backup)
+		if backup && apiKey == "" {
+			apiKey = c.keystore.GetAgentAPIKey(agent.Name, false)
+		}
+		if apiKey == ChatGPTOAuthMarkerKey {
+			apiKey = ""
+		}
 	}
 	if baseURL == "" {
 		baseURL = "https://openrouter.ai/api/v1"

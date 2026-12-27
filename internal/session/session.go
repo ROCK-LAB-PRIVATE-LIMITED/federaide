@@ -129,10 +129,12 @@ type BackstoryCacheEntry struct {
 }
 
 type AgentManager struct {
-	mu     sync.RWMutex
-	paths  *config.Paths
-	keys   *config.Keystore
-	agents map[string]config.AgentConfig
+	missingPolicyTeam, missingPolicyNames string
+	policyNotice                          atomic.Pointer[string]
+	mu                                    sync.RWMutex
+	paths                                 *config.Paths
+	keys                                  *config.Keystore
+	agents                                map[string]config.AgentConfig
 }
 
 func NewAgentManager(paths *config.Paths, keys *config.Keystore) *AgentManager {
@@ -213,9 +215,11 @@ func (am *AgentManager) loadAgentsLocked() {
 	if err != nil {
 		policies = nil
 	}
+	var missing []string
 	for _, p := range profiles {
 		policy, ok := policies[p.cfg.Name]
 		if !ok {
+			missing = append(missing, p.cfg.Name)
 			policy = config.AgentToolPolicy{DenyAll: true}
 		}
 		p.cfg.ApplyToolPolicy(policy)
@@ -228,6 +232,25 @@ func (am *AgentManager) loadAgentsLocked() {
 			_ = config.AtomicWriteFile(filepath.Join(dir, p.name), clean, 0o644)
 		}
 	}
+	// A saved deny-all choice is intentional. Only notify when the local
+	// policy was missing or unreadable, once per affected set and team.
+	names := strings.Join(missing, ", ")
+	if am.missingPolicyTeam != team || am.missingPolicyNames != names {
+		am.missingPolicyTeam, am.missingPolicyNames = team, names
+		if names == "" {
+			am.policyNotice.Store(nil)
+		} else {
+			am.policyNotice.Store(&names)
+		}
+	}
+}
+
+// TakeToolPolicyNotice returns a one-shot UI warning, never a permission grant.
+func (am *AgentManager) TakeToolPolicyNotice() string {
+	if names := am.policyNotice.Swap(nil); names != nil {
+		return *names
+	}
+	return ""
 }
 
 func marshalAgentProfile(agent config.AgentConfig) ([]byte, error) {

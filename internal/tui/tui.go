@@ -961,6 +961,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	previousIDEView := m.iphoneIDEView()
 	previousPrimaryView := m.iphonePrimaryView()
 	_, cmd := m.updateInner(msg)
+	if m.mode != modeUnlock && m.orch != nil && m.orch.Agents != nil {
+		if names := m.orch.Agents.TakeToolPolicyNotice(); names != "" {
+			m.appendLog(uiText("keystore"), fmt.Sprintf(uiText("tool_policy_unavailable"), oneLine(names)))
+			m.syncLayout()
+		}
+	}
 	m.showTeamConflict()
 	if m.mic.scope != nil && m.mic.agent != "" && m.mic.agent != m.orch.ActiveAgent().Name {
 		m.stopMic()

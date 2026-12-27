@@ -76,6 +76,18 @@ func TestRegressionOAuthLifecycle(t *testing.T) {
 	if store.HasValidToken(ctx) {
 		t.Fatal("unexpected credentials")
 	}
+	client := NewClient(ks, store)
+	leila := config.DefaultAgentConfig("Leila")
+	leila.BaseURL = ChatGPTCodexBaseURL
+	if err := ks.SetAgentAPIKey(leila.Name, false, ChatGPTOAuthMarkerKey); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, key := client.ResolveEndpoint(leila); key != "" {
+		t.Fatal("a stale marker is not a login")
+	}
+	if err := ks.SetAgentAPIKey("Rita", false, "fixture-rita"); err != nil {
+		t.Fatal(err)
+	}
 	child, stop := context.WithCancel(ctx)
 	defer stop()
 	if err := store.RunDeviceAuth(child, func(uri, code string) { stop() }); !errors.Is(err, context.Canceled) {
@@ -89,6 +101,24 @@ func TestRegressionOAuthLifecycle(t *testing.T) {
 	if err != nil || tok.AccountID != "test-account" || tok.IsExpired() {
 		t.Fatal("session missing", err)
 	}
+	theo := leila
+	theo.Name = "Theo"
+	backup := config.DefaultAgentConfig("Rita")
+	backup.UseBackup = true
+	backup.BackupModel = "fixture"
+	backup.BackupBaseURL = ChatGPTCodexBaseURL
+	for _, agent := range []config.AgentConfig{leila, theo, backup} {
+		if _, _, key := client.ResolveEndpoint(agent); key != ChatGPTOAuthMarkerKey {
+			t.Fatal("login unavailable to", agent.Name)
+		}
+	}
+	backup.UseBackup = false
+	if _, _, key := client.ResolveEndpoint(backup); key != "fixture-rita" {
+		t.Fatal("normal API key changed")
+	}
+	if ks.GetAgentAPIKey(theo.Name, false) != "" {
+		t.Fatal("shared token copied to agent")
+	}
 	expire := func() {
 		tok.ExpiresAt = time.Now().Add(-time.Hour)
 		if err := store.SaveToken(tok); err != nil {
@@ -96,6 +126,9 @@ func TestRegressionOAuthLifecycle(t *testing.T) {
 		}
 	}
 	expire()
+	if _, _, key := client.ResolveEndpoint(theo); key != ChatGPTOAuthMarkerKey || refreshes != 0 {
+		t.Fatal("lookup must allow refresh without performing network I/O")
+	}
 	for _, stream := range []bool{true, false} {
 		resp, err := executeCodexRoundTrip(ctx, store, []byte(`{"model":"fixture","messages":[{"role":"user","content":"private-note"}]}`), stream, func(b []byte) ([]byte, error) {
 			return []byte(strings.ReplaceAll(string(b), "private-note", "clean")), nil
@@ -107,6 +140,16 @@ func TestRegressionOAuthLifecycle(t *testing.T) {
 		resp.Body.Close()
 		if resp.StatusCode != 200 || !strings.Contains(string(b), "hello") || strings.Contains(string(b), "[DONE]") != stream {
 			t.Fatal(string(b))
+		}
+	}
+	for _, agent := range []config.AgentConfig{leila, theo} {
+		model, url, key := client.ResolveEndpoint(agent)
+		if key == "" {
+			t.Fatal("missing shared login", agent.Name)
+		}
+		resp, err := client.Invoke(ctx, ChatRequest{Model: model, BaseURL: url, APIKey: key, Messages: []Message{{Role: RoleUser, Content: "clean"}}})
+		if err != nil || resp.Content != "hello" {
+			t.Fatal("shared OAuth invocation failed", agent.Name, err)
 		}
 	}
 	if refreshes != 1 {

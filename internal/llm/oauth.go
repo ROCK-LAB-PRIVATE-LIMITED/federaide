@@ -97,6 +97,22 @@ func NewOAuthTokenStore(ks *config.Keystore) *OAuthTokenStore {
 	return &OAuthTokenStore{ks: ks}
 }
 
+// HasSession is a local check for endpoint selection and settings. Never
+// refresh over the network on the UI thread or expose the bearer token as an
+// agent API key. Actual requests still validate and refresh through GetToken.
+func (s *OAuthTokenStore) HasSession() bool {
+	if s == nil || s.ks == nil {
+		return false
+	}
+	raw, err := s.ks.GetSecret(chatgptTokenKey)
+	defer clear(raw)
+	if err != nil {
+		return false
+	}
+	var tok ChatGPTToken
+	return json.Unmarshal(raw, &tok) == nil && tok.AccessToken != "" && (!tok.IsExpired() || tok.RefreshToken != "")
+}
+
 func (s *OAuthTokenStore) HasValidToken(ctx context.Context) bool {
 	tok, err := s.GetToken(ctx)
 	return err == nil && tok.AccessToken != ""

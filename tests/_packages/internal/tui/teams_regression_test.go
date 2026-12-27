@@ -6,6 +6,7 @@ import (
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/gitauth"
 	"github.com/rock-lab/fedlite/internal/gitrepo"
+	"github.com/rock-lab/fedlite/internal/llm"
 	"github.com/rock-lab/fedlite/internal/mesh"
 	"github.com/rock-lab/fedlite/internal/teamgit"
 	"github.com/rock-lab/fedlite/tests/_fixtures"
@@ -17,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRegressionTeamCommands(t *testing.T) {
@@ -613,5 +615,61 @@ func TestTeamReviewSaveAndRestore(t *testing.T) {
 				t.Fatal("missing credential", err)
 			}
 		})
+	}
+}
+
+func TestToolPolicyWarningAfterKeyringLoss(t *testing.T) {
+	m := regModel(t)
+	o := m.orch
+	agent := config.DefaultAgentConfig("Theo")
+	agent.DisableAllTools = true
+	if err := o.Agents.SaveAgent(agent); err != nil {
+		t.Fatal(err)
+	}
+	o.Agents.LoadAgents()
+	if msg := o.Agents.TakeToolPolicyNotice(); msg != "" {
+		t.Fatal("deliberate deny-all reported as missing", msg)
+	}
+	if err := o.Keystore.ResetFallbackKeystore("test replacement"); err != nil {
+		t.Fatal(err)
+	}
+	o.Agents.LoadAgents()
+	m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	o.Agents.LoadAgents()
+	m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	count := 0
+	for _, item := range m.items {
+		if log, ok := item.(*SystemLogItem); ok && strings.Contains(log.Text, "Ctrl+O") && strings.Contains(log.Text, "Rita") && strings.Contains(log.Text, "Theo") {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatal("expected exactly one notice", count)
+	}
+	for _, agent := range o.Agents.AllAgents() {
+		if !agent.DisableAllTools {
+			t.Fatal("automatic grant", agent.Name)
+		}
+	}
+	policies, _, err := o.Keystore.ReadToolPolicies(o.Paths.TeamDir())
+	if err != nil || len(policies) != 0 {
+		t.Fatal("warning restored permissions", err)
+	}
+}
+
+func TestOAuthStatusWithoutAgentMarker(t *testing.T) {
+	m := regModel(t)
+	theo := config.DefaultAgentConfig("Theo")
+	theo.BaseURL = llm.ChatGPTCodexBaseURL
+	if err := m.orch.Agents.SaveAgent(theo); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.orch.OAuth.SaveToken(llm.ChatGPTToken{AccessToken: "test-bearer", ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	m.handleSlashCommand("/edit Theo list")
+	log, ok := m.items[len(m.items)-1].(*SystemLogItem)
+	if !ok || !strings.Contains(log.Text, uiText("oauth")+" · "+uiText("status_set")) || strings.Contains(log.Text, "test-bearer") {
+		t.Fatal("incorrect OAuth credential status")
 	}
 }

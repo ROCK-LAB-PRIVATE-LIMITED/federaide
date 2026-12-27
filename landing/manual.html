@@ -759,11 +759,13 @@ keep their original text in the message.</p>
 Existing credentials stay in the backend where they were saved. Run
 <code>/settings use_os_keychain yes</code> to use the OS keychain when available.
 The iPhone/iSH build always uses the encrypted file.</p>
+<p>ChatGPT OAuth agents share the login saved in the current credential store. In the terminal, run <code>/oauth</code> once to sign in again if that login was lost. You can check each agent with <code>/edit Theo list</code>, substituting its name. Agents using provider API keys still need their own credentials.</p>
 <p>FEDERaiDE stores agent tool permissions in the local keyring, scoped to the
 team. On the first unlocked load, it imports existing tool settings and
 removes them from the agent profile files. Teams can still sync profiles
 through Git. Each device manages its own tool permissions, and an agent
 restored without a local policy starts with tools disabled.</p>
+<p>If FEDERaiDE cannot load saved permissions, the terminal lists the affected agents. Check that the original keyring is available. To configure access manually, select each agent in chat, press <strong>Ctrl+O</strong>, review the individual tools, use <strong>A</strong> to toggle Disable All Tools and press <strong>Ctrl+S</strong> to save. Signing in again does not grant tool access.</p>
         </section>
 
         <section id="voice">
