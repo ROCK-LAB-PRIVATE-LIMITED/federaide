@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/charmbracelet/bubbles/textarea"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/rock-lab/fedlite/internal/config"
@@ -28,14 +29,15 @@ const (
 )
 
 type teamPicker struct {
-	previous               overlayKind
-	teams                  []config.TeamEntry
-	name, folder, identity textinput.Model
-	remotes                [2]*ideGitForm
-	step                   int
-	direct, pending        bool
-	adding, deleting       bool
-	problem                string
+	previous         overlayKind
+	teams            []config.TeamEntry
+	name, folder     textinput.Model
+	identity         textarea.Model
+	remotes          [2]*ideGitForm
+	step             int
+	direct, pending  bool
+	adding, deleting bool
+	problem          string
 }
 
 func (m *Model) openTeamPicker() {
@@ -140,8 +142,21 @@ func (m *Model) renderTeamPicker(w, h int) string {
 			title, subtitle = uiText("team_directory"), uiText("team_directory_hint")
 			rows = []string{m.modalInputView(&p.folder, w)}
 		case setupIdentity:
-			title, subtitle = uiText("team_identity_title"), uiText("team_optional")
-			rows = []string{oneLine(p.name.Value()), m.modalInputView(&p.identity, w)}
+			title, subtitle, footer = uiText("team_identity_title"), uiText("team_identity_hint"), uiText("team_identity_keys")
+			box, inner := fullWidthDialog(m.sty.DialogBox, w)
+			hint := subtitle
+			if p.problem != "" {
+				hint = oneLine(p.problem)
+			}
+			hintHeight := strings.Count(m.sty.DialogHint.Width(inner).Render(hint), "\n") + 1
+			p.identity.SetWidth(max(1, modalRowWidth(m.sty.PopupNormal, inner)))
+			available := h - box.GetVerticalFrameSize() - 4 - hintHeight
+			if available > 1 {
+				rows = append(rows, oneLine(p.name.Value()))
+				available--
+			}
+			p.identity.SetHeight(min(6, max(1, available)))
+			rows = append(rows, strings.Split(p.identity.View(), "\n")...)
 		case setupReview:
 			title, subtitle, footer = uiText("team_review"), uiText("team_review_hint"), uiText("team_confirm")
 			rows = []string{oneLine(strings.TrimSpace(p.name.Value())), oneLine(p.path()), oneLine(config.WorkspaceForTeam(p.path()))}
@@ -217,6 +232,9 @@ func (p *teamPicker) remoteField() (int, int) {
 }
 
 func (p *teamPicker) focus() tea.Cmd {
+	if p.step == setupIdentity {
+		return p.identity.Focus()
+	}
 	if input := p.input(); input != nil {
 		return input.Focus()
 	}
@@ -227,7 +245,9 @@ func (m *Model) beginTeamSetup() tea.Cmd {
 	p := &m.teamPicker
 	p.adding, p.step, p.problem = true, 0, ""
 	p.clearTokens()
-	p.name, p.folder, p.identity = textinput.New(), textinput.New(), textinput.New()
+	p.name, p.folder, p.identity = textinput.New(), textinput.New(), textarea.New()
+	p.identity.ShowLineNumbers = false
+	p.identity.Prompt = "> "
 	p.identity.CharLimit = 4096
 	for i, kind := range []string{"git", "workspace"} {
 		f := newGitCredentialForm(kind, "", "")
@@ -247,7 +267,7 @@ func (p *teamPicker) input() *textinput.Model {
 	case setupFolder:
 		return &p.folder
 	case setupIdentity:
-		return &p.identity
+		return nil
 	default:
 		if p.step < setupReview {
 			repo, field := p.remoteField()
@@ -273,6 +293,20 @@ func (p *teamPicker) path() string {
 func (m *Model) teamSetupKey(key tea.KeyMsg) tea.Cmd {
 	p := &m.teamPicker
 	field := p.input()
+	if p.step == setupIdentity {
+		switch key.String() {
+		case "enter", "tab", "shift+tab", "ctrl+b":
+			p.identity.Blur()
+		default:
+			switch key.String() {
+			case "shift+enter", "alt+enter", "ctrl+j":
+				key = tea.KeyMsg{Type: tea.KeyEnter}
+			}
+			var cmd tea.Cmd
+			p.identity, cmd = p.identity.Update(key)
+			return cmd
+		}
+	}
 	switch key.Type {
 	case tea.KeyShiftTab, tea.KeyCtrlB:
 		if p.step == setupName {

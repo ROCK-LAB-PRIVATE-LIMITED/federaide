@@ -2115,6 +2115,8 @@ Remaining output:
 "team_setup_url","HTTPS Git URL","HTTPS Git URL","HTTPS Git URL"
 "team_setup_username","Username","ব্যবহারকারীর নাম","उपयोगकर्ता नाम"
 "team_setup_pat","PAT","PAT","PAT"
+"team_identity_hint","Enter this team's Statement of Purpose. Optional, press enter to skip.","এই দলের উদ্দেশ্যের বিবৃতি লিখুন। ঐচ্ছিক, এড়িয়ে যেতে Enter চাপুন।","इस टीम का उद्देश्य लिखें। यह वैकल्पिक है, छोड़ने के लिए Enter दबाएँ।"
+"team_identity_keys","Ctrl+J New line  Enter Next  Ctrl+B Back  Esc Cancel","Ctrl+J নতুন লাইন  Enter পরের ধাপ  Ctrl+B পিছনে  Esc বাতিল","Ctrl+J नई पंक्ति  Enter आगे  Ctrl+B पीछे  Esc रद्द"
 "team_identity_title","Team identity · README.md","দলের পরিচয় · README.md","टीम का परिचय · README.md"
 "team_workspace_folder","Workspace folder","কর্মক্ষেত্রের ফোল্ডার","कार्यक्षेत्र फ़ोल्डर"
 "team_optional","Optional. Leave blank by default and press Enter to skip.","ঐচ্ছিক। ফাঁকা রেখে Enter চাপলে এই ধাপ বাদ যাবে।","वैकल्पिक। खाली छोड़कर आगे बढ़ने के लिए Enter दबाएँ।"

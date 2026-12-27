@@ -1923,6 +1923,10 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.overlay == overlayTeams && m.teamPicker.adding {
 			var cmd tea.Cmd
+			if m.teamPicker.step == setupIdentity {
+				m.teamPicker.identity, cmd = m.teamPicker.identity.Update(msg)
+				return m, cmd
+			}
 			field := m.teamPicker.input()
 			if field == nil {
 				return m, nil

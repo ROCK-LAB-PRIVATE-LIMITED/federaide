@@ -48,8 +48,10 @@ import (
 const AttachmentInstructions = "Inspect images and rendered PDF pages already attached to the conversation directly. For a workspace image or PDF you still need to inspect, use the built-in read tool first. Use its 1-based start_page and end_page to request additional PDF pages or GIF frames. For routine inspection, use these built-in capabilities before writing shell or Python readers. If an attachment failed or the current model cannot see it, explain the limitation and ask for a usable attachment or relevant text. Distinguish any content you actually saw from content that was unavailable."
 
 const BaseSystemPrompt = `
-Welcome to FEDERaiDE Terminal Agent Harness.
+Welcome to FEDERaiDE.
 Here in FEDERaiDE, you are valued for your unique personality, skills and insights.
+
+When helping the user with FEDERaiDE itself, consult the live user manual at https://federaide.rocklab.in/manual.html
 
 OPERATIONAL RULES:
 1. Today's date is {date}.
@@ -681,11 +683,11 @@ func buildSystemPrompt(paths *config.Paths, host config.AgentConfig, allAgents [
 		teamInfoStr = "No other agents currently registered."
 	}
 
-	teamCharter := ""
+	teamCharter := fmt.Sprintf("--- TEAM IDENTITY ---\nTeam name: %s\n\n", paths.TeamName())
 	readmePath := filepath.Join(paths.TeamDir(), "README.md")
 	if raw, err := os.ReadFile(readmePath); err == nil {
 		if trimmed := strings.TrimSpace(string(raw)); trimmed != "" {
-			teamCharter = fmt.Sprintf("--- TEAM IDENTITY ---\n%s\n\n", trimmed)
+			teamCharter += trimmed + "\n\n"
 		}
 	}
 	if peers := mesh.DiscoverPeerTeams(paths, ""); len(peers) > 0 && host.ToolPermission("send_team_dispatch") != config.ToolDisabled {

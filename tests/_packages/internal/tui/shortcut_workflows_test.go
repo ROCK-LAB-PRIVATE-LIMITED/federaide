@@ -42,12 +42,19 @@ func TestTeamPickerWorkflow(t *testing.T) {
 	if m.teamPicker.step != 2 || m.orch.Paths.TeamDir() != original {
 		t.Fatal("created before review")
 	}
+	regPress(m, "Research", tea.KeyCtrlJ, "Review", tea.KeyEnter, tea.KeyCtrlB)
+	if m.teamPicker.step != setupIdentity || !strings.Contains(m.renderTeamPicker(42, 16), "Research") {
+		t.Fatal("missing multiline identity after navigating back")
+	}
 	regPress(m, tea.KeyEnter, tea.KeyEnter, tea.KeyEnter)
 	if m.teamPicker.step != setupReview {
 		t.Fatal("missing review")
 	}
 	shortcutStep(t, m, tea.KeyEnter)
 	created := m.orch.Paths.TeamDir()
+	if data, err := os.ReadFile(filepath.Join(created, "README.md")); err != nil || string(data) != "Research\nReview" {
+		t.Fatalf("README %q: %v", data, err)
+	}
 	if m.mode != modeOnboarding || m.onb == nil || m.onb.step != onbStepProvider || m.overlay != overlayNone || created == original {
 		t.Fatal("not in agent setup", m.mode, m.overlay, m.teamPicker.problem)
 	}

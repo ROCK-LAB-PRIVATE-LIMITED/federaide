@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>FEDERaiDE User Manual — Multiplayer Swarm Harness & IDE Guide</title>
-    <meta name="description" content="Install FEDERaiDE, delegate tasks, steer agents, edit Office files, run deep research and configure team Git and relay access.">
+    <meta name="description" content="Set up FEDERaiDE Mobile, Desktop or the terminal interface. Manage teams, tune agent affect, delegate tasks and sync chats and project files.">
     <meta name="keywords" content="FEDERaiDE manual, FEDERaiDE documentation, multi-agent harness guide, peer-to-peer AI agents, terminal IDE manual, autonomous agent setup">
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
     <meta name="author" content="Rock Lab Private Limited">
@@ -440,8 +440,13 @@
         <p class="version">Official User Manual & Guide</p>
 
         <ul>
-            <li><a href="#installation">Quick Install</a></li>
-            <li><a href="#navigation">Getting Started</a></li>
+            <li><a href="#mobile">FEDERaiDE Mobile</a></li>
+            <li><a href="#desktop">FEDERaiDE Desktop</a></li>
+            <li><a href="#app-chat">Chat in Mobile and Desktop</a></li>
+            <li><a href="#app-teams">Teams and projects in the apps</a></li>
+            <li><a href="#affect">Inner Life and affect</a></li>
+            <li><a href="#installation">Terminal installation</a></li>
+            <li><a href="#navigation">Terminal basics</a></li>
             <li><a href="#dispatch">Delegation and the live queue</a></li>
             <li><a href="#steering">Steering and permissions</a></li>
             <li><a href="#chatting">Images and PDFs in chat</a></li>
@@ -471,11 +476,114 @@
         <div class="doc-header">
             <h1><span>FEDERaiDE</span> User Manual</h1>
             <p class="subtitle">Multiplayer Swarm Harness &amp; IDE Guide</p>
+            <p>Start with <a href="#mobile">Mobile for Android</a>, <a href="#desktop">Desktop for macOS, Windows and Linux</a> or the <a href="#installation">terminal interface</a>. Already set up? Jump to <a href="#app-chat">app controls</a>, <a href="#dispatch">delegation</a> or <a href="#affect">Inner Life</a>.</p>
         </div>
 
 
+        <section id="mobile">
+<h2>FEDERaiDE Mobile</h2>
+<p>Use the Android app for touch controls, an editor, inline media and a bundled Termux shell. If you want the terminal interface inside a separate Termux installation or iSH on iPhone, follow <a href="#installation">Terminal installation</a> instead.</p>
+<h3>Install and unlock</h3>
+<ol>
+<li>On an ARM64 Android device, open <a href="https://github.com/ROCK-LAB-PRIVATE-LIMITED/FederaideMobile/releases/latest">Mobile releases</a>, download the APK under Assets and open it. If Android asks, allow the app you used to open the APK to install it.</li>
+<li>Follow the keyring setup. Keep your password somewhere you can retrieve it. If biometric unlock is available, you can enable it for later visits. Resetting the keyring removes saved credentials and secrets, even though chats and project files remain.</li>
+<li><a href="#app-chat">Set up your first agent</a> or <a href="#app-teams">restore a team</a> you already use. If the app asks for Git when you open Teams, install it before configuring repositories.</li>
+</ol>
+<h3>Work from your phone</h3>
+<p>Open the left menu to reach recent chats, Teams, agent settings and the IDE. Tap the terminal icon in the top bar for a shell. Choose <strong>Show in chat</strong> to keep that shell alongside your conversation. Run <code>pwd</code> to see its current directory. Install tools here so agents can use them. For example, <code>fpkg install go</code> installs the prebuilt Go toolchain.</p>
+<p>In the IDE, tap a folder to expand it or hold it to browse inside. Open a file in a tab, then use <strong>Run</strong> to save and execute it. Return to chat to ask about the result. In chat, hold a tool row to expand its details one level and tap to collapse it. A compact row can represent several calls to the same tool. Check the failure count before assuming they all succeeded.</p>
+<p>Tap the sun or moon to switch between light and dark. Hold it to open <strong>Appearance</strong> for themes, fonts, corner rounding and edge fades. Use <code>/settings language</code> to choose English, Bengali or Hindi.</p>
+<h3>Dictate or attach media</h3>
+<p>Open <strong>Voice → Dictation</strong>, select VoxFederaide or ElevenLabs, configure the provider and save. Allow microphone access when prompted. Hold <strong>Send</strong> until the second pulse, speak and release. Correct the transcript in the composer before sending. With a hardware keyboard, hold <strong>F12</strong>.</p>
+<p>Mobile samples attached videos into still frames for agents with vision. This works with Voice off. To transcribe audio from an attachment, turn Voice on and select VoxFederaide for the agent’s dictation. If you see frames but no transcript, check those two settings first.</p>
+        </section>
+
+        <section id="desktop">
+<h2>FEDERaiDE Desktop</h2>
+<p>Download the <a href="https://github.com/ROCK-LAB-PRIVATE-LIMITED/FederaideDesktop/releases/latest">Desktop installer</a> for macOS, Windows or Linux. Launch the app and let it prepare its Lima virtual machine. Set or unlock your keyring, then <a href="#app-chat">choose an agent and model</a>. Returning users should unlock their existing keyring to reuse stored credentials.</p>
+<h3>Find files and run programs</h3>
+<p>The window runs on your computer. The agent, IDE terminal, Git and contractors run in a Linux sandbox, even on Windows and macOS. Use the <strong>View</strong> menu to open the active team’s workspace on your computer. Put a project there, then open it from the IDE. A file elsewhere on the host may be invisible to the agent.</p>
+<p>For example, copy a script into the active workspace, open the terminal in Desktop and run <code>pwd</code> and <code>ls</code>. Give the agent the path visible there. Install any missing interpreter in the sandbox. For a graphical program, open the isolated desktop display from <strong>View</strong> to see its window.</p>
+<p>If you upgraded from the Python app, your old files may still be in <code>FederateWorkspace</code> under your home directory, or under Documents on macOS. Check which team and workspace are active before moving files.</p>
+<h3>Keyboard navigation</h3>
+<ul>
+<li><strong>F1</strong> Teams · <strong>F2</strong> Sessions · <strong>F3</strong> Settings · <strong>F4</strong> active agent editor · <strong>F5</strong> agent picker.</li>
+<li><strong>F6</strong> cycles through chat, the IDE and open execution tabs. <strong>F7</strong> creates a folder and <strong>F8</strong> changes the working directory.</li>
+<li><strong>F9</strong> opens Run Settings. <strong>F10</strong> opens the Python executable field. Select the interpreter inside an existing virtual environment to use its packages.</li>
+</ul>
+<h3>Dictate offline</h3>
+<p>In <strong>Voice</strong>, choose <strong>On-device Whisper</strong> for dictation, select a model size and language, download the model and save. Hold <strong>Send</strong> or <strong>F12</strong> to record. Look for the audio waveform, then release to insert the transcript. If recording stays silent, check the host’s microphone permission for Desktop. Offline dictation only covers transcription. Sending a message to an online model still sends it to that provider.</p>
+        </section>
+
+        <section id="app-chat">
+<h2>Chat in Mobile and Desktop</h2>
+<h3>Set up and switch agents</h3>
+<ol>
+<li>Choose a provider under <strong>Base URL Preset</strong> and select or enter its <strong>Model Identifier</strong>. Enter the provider key, follow the sign-in flow for ChatGPT (OAuth), or use Custom for your own server. A custom endpoint must be reachable from the phone or Desktop sandbox. A loopback address points to that environment.</li>
+<li>Choose a name and describe the agent’s role. You can adjust <a href="#affect">Enable emotions</a> independently for each agent. Select <strong>Initialize Agent &amp; Start</strong> and send a short test message.</li>
+<li>Use the picker beside Send to add or switch agents. Open <strong>Manage Active Agent</strong> to edit the selected agent. Scroll to <strong>Tools</strong> or enter <code>/tools</code> to review its permissions.</li>
+</ol>
+<h3>Start, steer and revisit a conversation</h3>
+<p>Choose <strong>New Chat</strong> for a fresh conversation. <strong>Deep Research</strong> and <strong>Make a game</strong> fill the composer with editable examples. Start another chat for new suggestions. For a no-memory chat, use the ghost button before the first message. This also disables affect for that chat. Use the sidebar’s recent conversations to return to a saved thread.</p>
+<p>Use the mode control beside Send to select <a href="#steering">Safe, Semi or YOLO</a>. Type <code>/</code> to browse available commands. Address agents with <code>@</code> or <code>@@</code> and watch the <a href="#dispatch">live queue</a>. Highlighted names show who is working. The queue grows when agents delegate.</p>
+<p>In Settings, choose <strong>Steer</strong> to let an active tool finish. The spinner on your follow-up changes to a timestamp when it reaches its recipients. To interrupt the batch and deliver pending instructions immediately, select <strong>Send now</strong> or press <strong>Ctrl+S</strong> in the chat input. Choose <strong>Immediate</strong> to do this on every interruption. Both stop remaining handoffs and background terminal jobs. In the editor, <strong>Ctrl+S</strong> saves the file.</p>
+<h3>Search saved work</h3>
+<p>Use <code>/memory</code> to check the index. For local embeddings, choose <code>/settings embedding_provider local</code> and run <code>/download_embedding</code>. Run <code>/reindex_memory</code> to index older chats for the active team. Use <code>/reindex_memory stop</code> to pause and the original command to resume. Online embedding providers receive the text they embed. Use <code>/compress</code> to shorten the current conversation context while retaining recent messages.</p>
+<h3>Listen to replies</h3>
+<p>Open <strong>Voice → Agent speech</strong>, choose the agent and provider, then save. With <a href="#voice">VoxFederaide</a>, enter your server URL and token, select an existing voice or design one, preview it and accept it. ElevenLabs uses the team API key for speech and dictation. Use the play control beside an agent’s name to hear a reply, or enable automatic playback per agent. Speech and dictation have separate provider settings.</p>
+        </section>
+
+        <section id="app-teams">
+<h2>Teams and projects in the apps</h2>
+<p>Open <strong>Teams</strong> from the sidebar. Select a team to switch, or create one with a name and folder. Enter its purpose in <strong>Team identity statement</strong>. Agents receive the team name even with a blank statement. Choose <strong>Save Team</strong>. All three connections below are optional.</p>
+<ul>
+<li><strong>Team repository</strong> stores team state and chats. Enter the HTTPS URL and credentials to connect it. On another device use <strong>Restore (Clone)</strong> with the same repository, then open a saved conversation. See <a href="#team-sync">sync and conflict resolution</a> before choosing Keep Local or Keep Remote.</li>
+<li><strong>Workspace Repo for this team</strong> transfers code, documents and other project files. Configure its own remote and credentials. Pull an existing project before editing, push your changes when ready, or use Sync. If a chat appears on a second device but its files are missing, check this connection and the <a href="#teams">workspace allowlist</a>.</li>
+<li><strong>Coordination relay</strong> connects separate teams. Enter the relay repository details and the agreed coordination password (PSK). Use <strong>Publish team identity</strong> to introduce your team. Under <strong>Channel peers</strong>, choose <strong>Permissions</strong> beside a team, choose its allowed tools, memory and affect access, and confirm with your master password. See <a href="#relay">trust and key rotation</a>.</li>
+</ul>
+<h3>Edit, run and review changes</h3>
+<p>Open <strong>IDE</strong> or enter <code>/ide</code> followed by a path. Edit text in tabs, use the CSV grid for spreadsheets saved as CSV, and preview images or PDFs. Choose <strong>Run</strong> to save and execute the file in a separate terminal tab. Set a language’s command in <code>/runsettings</code>. If a file exceeds the editor limit, inspect <code>/limits</code>. For example, <code>/limits file 16MiB</code> raises the limit and <code>/limits file reset</code> restores the default.</p>
+<p>In the file browser, use <strong>Actions → Git</strong> to inspect diffs, stage selected paths, commit, switch branches or manage remotes. Check the repository location before committing. For the managed workspace, configure Git in Teams first. Team rollback does not undo edits to project files.</p>
+<h3>Background work and contractors</h3>
+<p>Open <strong>Task schedules</strong> or <code>/schedule</code>. Pick the agent, local time, working folder and permitted tools. Check memory and affect separately. New schedules start as one-time runs with web search selected. Confirm changes with the keystore password. Leave the app unlocked with its engine running for scheduled work.</p>
+<p>Open <code>/background</code> to review approvals, inspect a session or message it. Beside Send, a spinning ring means work is running. A dashed ring indicates queued work or a request waiting for you.</p>
+<p>Install and sign in to external coding tools in the Mobile terminal or Desktop sandbox. Open <strong>Contractors</strong>, select the executable and working folder, then choose <strong>Test and save</strong>. If discovery fails, enter the absolute path from that shell. Grant the contractor’s named tool in the agent editor. See <a href="#contractors">contractor permissions</a>.</p>
+        </section>
+
+        <section id="affect">
+<h2>Inner Life and affect</h2>
+<p>Each agent can keep a simulated emotional state. FEDERaiDE supplies a summary of that state when the agent responds. Events such as tool outcomes and interactions with teammates can change it. This gives the agent context for its tone and reactions across turns. Its backstory, model and tool permissions are separate settings.</p>
+<h3>Inspect an agent</h3>
+<p>In Mobile or Desktop, open <strong>Inner Life</strong> from the sidebar and select the agent. You can also select the mood label in the chat header when visible. Choose <strong>Refresh</strong> for current values or <strong>Agent settings</strong> to edit that agent. In the terminal, run <code>/mood</code>. Use <strong>Tab</strong> to change agents, the left and right arrows to select an axis, and <strong>T</strong> to change the relationship target. Scroll with the up and down arrows. Press <strong>Esc</strong> to close.</p>
+<p>The mood label summarizes the current state. Salience indicates how prominent the state is. To understand a change, look at the underlying values:</p>
+<ul>
+<li><strong>Acute reactions</strong> capture short-lived responses to recent events. A failed tool call can affect the next reply without changing the agent’s long-term outlook.</li>
+<li><strong>Mood</strong> changes more slowly. Both acute reactions and mood move back toward baseline over time. In the terminal, A and M show the two contributions alongside their combined effect.</li>
+<li><strong>Drives and desires</strong> track changing needs, such as a desire for connection, and more specific goals that can develop from them.</li>
+<li><strong>Enduring sentiments</strong> record longer-lived preferences. The relationships view also separates reactions toward individual participants. Check the selected target when comparing two relationships.</li>
+</ul>
+<h3>Change how strongly an agent reacts</h3>
+<p>In the apps, open <strong>Manage Active Agent</strong>. Use <strong>Enable emotions</strong> to switch affect on or off. Scroll to <strong>Inner Life</strong> for the three controls below and save your changes. In the terminal, <strong>E</strong> in <code>/mood</code> toggles emotions for the displayed agent and <strong>V</strong> cycles expressiveness.</p>
+<ul>
+<li><strong>Expressiveness</strong> guides how much of the state comes through in replies. Choose Subtle for understated wording, Balanced for a middle ground or Expressive for more vivid reactions.</li>
+<li><strong>Emotional sensitivity</strong> controls the size of reactions to events. The effective range is 0.2 to 3. Start at 1 and lower it if routine events cause large swings.</li>
+<li><strong>Mood resilience</strong> controls recovery from elevated negative moods. The range is 0.25 to 4. At 2, a negative mood above baseline has half its usual half-life compared with 1. Lower values let it linger longer.</li>
+</ul>
+<p>For example, if the agent sounds too dramatic but its mood looks reasonable, change only expressiveness. If setbacks linger, raise resilience. These terminal commands show the settings independently. Substitute the agent’s registered name and run only the lines you need.</p>
+<pre><code>/edit Rita emotional_expressiveness subtle
+/edit Rita emotional_sensitivity 0.8
+/edit Rita mood_resilience 1.5
+/edit Rita enable_emotions no
+/edit Rita enable_emotions yes</code></pre>
+<h3>Advanced controls in the terminal</h3>
+<p>Open <code>/settings</code> and find <strong>4-Timescale Affect &amp; Decay Limits</strong>. These settings cover the size of changes per turn, the number of active desires, how many sentiments enter the prompt and how much one agent’s state can influence another through intercom. Start with the individual agent controls above if only one agent needs adjusting.</p>
+<p>For example, inspect <code>/settings affect_max_acute_delta_per_turn</code> before changing it. Write down the existing value. To limit sudden reactions, try <code>/settings affect_max_acute_delta_per_turn 0.2</code>, then compare the acute values in <code>/mood</code> after several turns. Restore the original value with the same command.</p>
+<h3>Turn affect off for a conversation</h3>
+<p>Start a no-memory chat with <code>/new_nomem</code> in the terminal or the ghost button in an empty app chat. This disables both affect and cross-session memory for that conversation without changing the agent’s saved preferences. To keep normal memory while disabling affect, turn off <strong>Enable emotions</strong> for that agent instead. For scheduled work and requests from peer teams, also check the separate affect permission for the schedule or peer.</p>
+        </section>
+
         <section id="installation">
-<h2>Quick Install</h2>
+<h2>Terminal installation</h2>
 <p>After running any of these commands, you can immediately launch <code>federaide</code> from anywhere.</p>
 <h3>Linux / macOS / Android (Termux) / iOS (iSH)</h3>
 <p>Paste this command into your terminal. It downloads <a href="https://raw.githubusercontent.com/ROCK-LAB-PRIVATE-LIMITED/federaide/main/install.sh">install.sh</a> using curl or wget, then selects the installer for your system. After installation, run <code>federaide</code>.</p>
@@ -503,7 +611,7 @@
         </section>
 
         <section id="navigation">
-<h2>Getting Started</h2>
+<h2>Terminal basics</h2>
 <p>Once installed, simply start the harness:</p>
 <pre><code class="language-bash">federaide
 </code></pre>
@@ -656,10 +764,7 @@ to enable playback for an agent. Select dictation with
 <code>/voice stt-provider elevenlabs</code> and <code>/voice stt yes</code>. ElevenLabs dictation
 uses push-to-talk. <code>/voice</code> shows the dictation provider and the active
 agent’s playback provider. <code>/mictest</code> lets you check the local microphone.</p>
-<p>Desktop function keys mirror the main FEDERaiDE app. F1 opens Teams, F2
-Sessions, F3 Settings, F4 the active agent&#39;s editor, and F5 the agent switcher.
-F6 cycles views, F7 creates a folder, F8 changes the working directory,
-F9 opens Run Settings, and F10 manages the Python virtual environment.</p>
+<p>For graphical app controls, see <a href="#mobile">Mobile dictation</a>, <a href="#desktop">Desktop keyboard shortcuts and offline dictation</a> and <a href="#app-chat">agent speech</a>.</p>
         </section>
 
         <section id="mcp">
@@ -724,7 +829,7 @@ you want to use again with <code>/settings skill_repositories</code>.</p>
 <h3>Add a team</h3>
 <ol>
 <li>Run <code>/team create</code> or open <code>/team</code> and press <strong>N</strong>. On Mobile and Desktop, use the Teams editor.</li>
-<li>Enter the team name and accept the suggested folder or supply a path. The optional identity statement becomes the team’s <code>README.md</code>. Leave it blank to keep an existing README.</li>
+<li>Enter the team name and accept the suggested folder or supply a path. Use <strong>Ctrl+J</strong> for a new line in the statement of purpose and <strong>Enter</strong> to continue. Agents receive the team name even if the statement is blank. The optional identity statement becomes the team’s <code>README.md</code>. Leave it blank to keep an existing README.</li>
 <li>During onboarding you can enter separate HTTPS Git URLs for the team and workspace. For each one, leave the URL blank to skip the username and personal access token (PAT). You can also add credentials later.</li>
 <li>Review the settings and press Enter to create the team and set up its first agent. If you want to connect to someone else’s team, configure the relay separately.</li>
 </ol>
@@ -750,6 +855,7 @@ you want to use again with <code>/settings skill_repositories</code>.</p>
 <li>Open the team and unlock the keystore if prompted. Once the pull finishes, open <code>/load</code> in the terminal or the conversation list in the app and select the saved chat.</li>
 </ol>
 <p>On startup and when switching to an existing team, FEDERaiDE pulls changes in the background once credentials are available. After replies, it tries to sync changes automatically. Parallel and nested replies are saved together when the outer parallel group finishes.</p>
+<p>When you continue a saved chat, agents receive the current client and shell environment with their next turn. A command that worked in Desktop’s Linux sandbox may need different paths or packages in Mobile’s Termux shell or on iPhone in iSH. Check the active workspace before continuing a file edit.</p>
 <p>If both devices are already open, run <code>/team sync</code> on the device you’re leaving, then <code>/team pull</code> on the other device and reopen the conversation. Loading a chat reads the local copy. If a device was offline, use <code>/team sync</code> when it reconnects. Use the workspace controls separately if you also need the files discussed in the chat.</p>
 <h3>When team sync finds a conflict</h3>
 <p>Team Git tries an automatic merge during pull, sync or push when the remote is ahead. If the merge conflicts, the attempted merge is aborted. A background conflict waits until chat is available. Check the team, branch and revisions before choosing a side.</p>
@@ -779,7 +885,7 @@ you want to use again with <code>/settings skill_repositories</code>.</p>
 
         <section id="teams">
 <h2>Team workspaces</h2>
-<p>The Default team opens <code>~/FEDERaiDEDefaultWorkspace</code>. Switching teams opens
+<p>In the terminal, the Default team opens <code>~/FEDERaiDEDefaultWorkspace</code>. Switching teams opens
 that team&#39;s own project folder. Team state and project files live in separate
 directories. Existing files stay in place when upgrading, and an explicit
 path such as <code>federaide /path/to/project</code> still works at launch.</p>
