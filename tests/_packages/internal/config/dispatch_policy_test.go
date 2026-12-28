@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func TestIncomingDispatchPermissionsDefaultDenyAndStayScoped(t *testing.T) {
+func TestIncomingDispatchToolsDefaultDenyAndStayScoped(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "keystore.enc.json")
 	k := &Keystore{fallbackPath: path}
@@ -46,6 +46,14 @@ func TestIncomingDispatchPermissionsDefaultDenyAndStayScoped(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(instance, dir, peer, nil)
+	reopened := &Keystore{fallbackPath: path}
+	if err := reopened.Unlock("password"); err != nil {
+		t.Fatal(err)
+	}
+	policy, err := reopened.IncomingDispatchPolicy(dir, peer)
+	if err != nil || policy.State != (BackgroundStatePermissions{}) {
+		t.Fatalf("explicit NoMem lost on restart: %+v %v", policy, err)
+	}
 }
 
 func TestIncomingDispatchStatePermissionsAreIndependentOfToolsAndOtherTeams(t *testing.T) {
@@ -74,7 +82,7 @@ func TestIncomingDispatchStatePermissionsAreIndependentOfToolsAndOtherTeams(t *t
 			t.Fatalf("state permissions should round-trip with no tools: %+v %v", got, err)
 		}
 		other, err := k.IncomingDispatchPolicy(dir, strings.Repeat("b", 64))
-		if err != nil || other.State != (BackgroundStatePermissions{}) || len(other.Tools) != 0 {
+		if err != nil || other.State != (BackgroundStatePermissions{Memory: true}) || len(other.Tools) != 0 {
 			t.Fatalf("another sender inherited the saved settings: %+v %v", other, err)
 		}
 	}

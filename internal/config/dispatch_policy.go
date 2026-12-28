@@ -38,14 +38,19 @@ func (k *Keystore) IncomingDispatchPolicy(teamDir, peer string) (IncomingDispatc
 		return IncomingDispatchPolicy{}, err
 	}
 	defer wipeSecretValues(entries)
+	if decoded, err := hex.DecodeString(peer); err != nil || len(decoded) != 32 {
+		return IncomingDispatchPolicy{}, ErrInvalidDispatchIdentity
+	}
+	raw, ok := entries[incomingDispatchKey(teamDir, peer)]
+	if !ok {
+		return IncomingDispatchPolicy{State: BackgroundStatePermissions{Memory: true}}, nil
+	}
 	var policy IncomingDispatchPolicy
-	if raw, ok := entries[incomingDispatchKey(teamDir, peer)]; ok {
-		// Older grants stored only the tool list. Both state permissions default off.
-		if strings.HasPrefix(strings.TrimSpace(string(raw)), "[") {
-			err = json.Unmarshal(raw, &policy.Tools)
-		} else {
-			err = json.Unmarshal(raw, &policy)
-		}
+	// Older grants stored only the tool list. Both state permissions default off.
+	if strings.HasPrefix(strings.TrimSpace(string(raw)), "[") {
+		err = json.Unmarshal(raw, &policy.Tools)
+	} else {
+		err = json.Unmarshal(raw, &policy)
 	}
 	return policy, err
 }
@@ -91,13 +96,10 @@ func (k *Keystore) SaveIncomingDispatchPolicy(teamDir, peer, password string, po
 	}
 	key := incomingDispatchKey(teamDir, peer)
 	clear(entries[key])
-	if len(policy.Tools) == 0 && policy.State == (BackgroundStatePermissions{}) {
-		delete(entries, key)
-	} else {
-		entries[key], err = json.Marshal(policy)
-		if err != nil {
-			return err
-		}
+	// An empty policy explicitly opts out of memory. Only absent records inherit defaults.
+	entries[key], err = json.Marshal(policy)
+	if err != nil {
+		return err
 	}
 	return k.writeFallbackMapLocked(entries, k.masterPass)
 }

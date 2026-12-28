@@ -107,7 +107,7 @@
 "background_affect_help","Read and update the agent’s affect state during this run.","এই রানে এজেন্টের আবেগের অবস্থা পড়ুন ও আপডেট করুন।","इस रन में एजेंट की भावनात्मक अवस्था पढ़ें और अपडेट करें।"
 "background_state_changed","Background memory or affect permissions changed before the run started.","রান শুরুর আগে পটভূমির স্মৃতি বা আবেগের অনুমতি বদলেছে।","रन शुरू होने से पहले बैकग्राउंड की स्मृति या भावनात्मक अवस्था की अनुमतियाँ बदल गईं।"
 "dispatch_policy_title","Incoming dispatch permissions","আগত বার্তার অনুমতি","आने वाले संदेशों की अनुमतियाँ"
-"dispatch_policy_default","Per-team rules within a shared PSK. Tools, memory and affect start disabled.","একই PSK-তে দলভিত্তিক নিয়ম। শুরুতে টুল, স্মৃতি ও আবেগ বন্ধ।","साझी PSK में हर टीम के अलग नियम हैं। शुरू में टूल, स्मृति और भाव बंद हैं।"
+"dispatch_policy_default","Per-team rules within a shared PSK. Memory starts on. Tools and affect start off.","একই PSK-তে দলভিত্তিক নিয়ম। শুরুতে স্মৃতি চালু থাকে। টুল ও আবেগ বন্ধ থাকে।","साझी PSK में हर टीम के अलग नियम हैं। शुरू में स्मृति चालू रहती है। टूल और भाव बंद रहते हैं।"
 "dispatch_policy_peers_keys","↑/↓ or J/K Select · Enter Open · Esc Back","↑/↓ বা J/K বাছুন · Enter খুলুন · Esc ফিরুন","↑/↓ या J/K चुनें · Enter खोलें · Esc वापस"
 "dispatch_policy_tools_keys","Space Toggle · Ctrl+S Save · Esc Back","স্পেস বদলান · Ctrl+S সংরক্ষণ · Esc ফিরুন","स्पेस बदलें · Ctrl+S सहेजें · Esc वापस"
 "dispatch_policy_loading","Loading incoming dispatch permissions…","আগত বার্তার অনুমতি লোড হচ্ছে…","आने वाले संदेशों की अनुमतियाँ लोड हो रही हैं…"

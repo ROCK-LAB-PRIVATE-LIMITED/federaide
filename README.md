@@ -401,7 +401,9 @@ Run `/team psk` without arguments to replace the active team's key locally. Ente
 
 Teams that share a relay pre-shared key (PSK) form one trust domain.
 Use `/dispatch_permissions` to limit the tools, memory and affect available
-to incoming tasks from each team. These settings help prevent mistakes and
+to incoming tasks from each team. By default, approved incoming dispatches
+use persistent memory with tools and affect disabled. Turn off memory for
+a peer to use NoMem. These settings help prevent mistakes and
 limit what a peer agent can do. Anyone who holds the PSK can act as another
 team in that group. Keep mutually untrusted teams on separate keys and relays.
 

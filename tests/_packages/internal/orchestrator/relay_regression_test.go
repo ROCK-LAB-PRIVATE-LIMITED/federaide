@@ -92,7 +92,11 @@ func TestRegressionDispatchApproval(t *testing.T) {
 		if len(h.sessions) != 1 || len(h.approvals) != 1 || <-h.approvals != prompt {
 			t.Fatal("missing approval", prompt)
 		}
-		history := fmt.Sprint((<-h.sessions).GetHistory("Rita"))
+		sm := <-h.sessions
+		if sm.IsNoMemory() || !sm.AffectDisabled() {
+			t.Fatal("dispatch should default to persistent memory with affect off")
+		}
+		history := fmt.Sprint(sm.GetHistory("Rita"))
 		if strings.Contains(history, "fixture reply") != (prompt == "accepted") {
 			t.Fatal(prompt, history)
 		}
