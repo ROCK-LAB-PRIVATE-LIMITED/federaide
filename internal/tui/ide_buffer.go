@@ -14,6 +14,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/charmbracelet/bubbles/viewport"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/rock-lab/fedlite/internal/config"
@@ -31,8 +32,8 @@ type ideLine struct {
 }
 
 type ideSpan struct {
-	start, end int
-	highlight  string
+	start, end       int
+	highlight, theme string
 }
 
 type idePosition struct{ line, part int }
@@ -53,7 +54,22 @@ type ideEdit struct {
 	from, to               uint64
 }
 
+type ideMarkdownPreview struct {
+	viewport.Model
+	theme    string
+	revision uint64
+}
+
+func (b *ideBuffer) isMarkdown() bool {
+	switch strings.ToLower(filepath.Ext(b.path)) {
+	case ".md", ".markdown", ".mdown", ".mkd":
+		return true
+	}
+	return false
+}
+
 type ideBuffer struct {
+	preview                       *ideMarkdownPreview
 	path                          string
 	perm                          os.FileMode
 	newline                       string
@@ -528,8 +544,9 @@ func (b *ideBuffer) render(sty Styles, width, rows int, match *ideRange) []strin
 	for pos := b.top; len(out) < rows; {
 		line := &b.lines[pos.line]
 		span, padding, visible := b.viewSpan(pos, width)
-		if span.highlight == "" && span.start < span.end {
-			span.highlight = highlightCodeLine(sty, ideDisplayText(line.text[span.start:span.end]), false)
+		if (span.highlight == "" || span.theme != sty.ThemeName) && span.start < span.end {
+			span.theme = sty.ThemeName
+			span.highlight = highlightCodeLine(sty, ideDisplayText(line.text[span.start:span.end]), false, filepath.Ext(b.path))
 		}
 		text := strings.Repeat(" ", padding) + span.highlight
 		text = b.withIndentGuides(sty, pos, span, width, text)

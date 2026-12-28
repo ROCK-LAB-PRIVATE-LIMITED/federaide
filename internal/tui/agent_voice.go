@@ -39,22 +39,51 @@ func agentVoiceEnabled(agent config.AgentConfig, settings config.GlobalSettings)
 	return settings.VoxFederaideEnabled
 }
 
-func agentVoiceNode() cmdNode {
-	return cmdNode{Name: "voice", Desc: uiText("agent_voice_settings"), NeedsArg: true, Children: append(
-		settingBoolOptions(uiText("agent_voice_yes"), uiText("agent_voice_no")),
-		cmdNode{Name: "use", Desc: uiText("agent_voice_use"), NeedsArg: true},
-		cmdNode{Name: "provider", Desc: uiText("agent_voice_provider"), NeedsArg: true, Children: voiceProviderOptions()},
-		cmdNode{Name: "server", Desc: uiText("agent_tts_server"), NeedsArg: true},
-		cmdNode{Name: "account", Desc: uiText("voice_account_description"), NeedsArg: true},
-		cmdNode{Name: "cert", Desc: uiText("voice_cert_description"), NeedsArg: true},
+func agentVoiceNode(ag config.AgentConfig, gs config.GlobalSettings) cmdNode {
+	enabled := settingBoolText(agentVoiceEnabled(ag, gs))
+	provider := speechProviderName(ag.VoiceProvider)
+	endpoint := agentVoxFederaideEndpoint(ag, gs)
+	server, voice, model := voiceServer(endpoint), ag.VoxFederaide, ""
+	if ag.VoiceProvider == elevenlabs.Provider {
+		server, voice, model = ag.VoiceTTSEndpoint, ag.ElevenLabsVoice, ag.ElevenLabsSpeechModel
+		if server == "" {
+			server = elevenlabs.DefaultEndpoint
+		}
+		if voice == "" {
+			voice = "default"
+		}
+		if model == "" {
+			model = elevenlabs.DefaultSpeechModel
+		}
+		endpoint.VoxFederaideAccount, endpoint.VoxFederaideCertificate = ag.VoiceTTSAccount, ag.VoiceTTSCertificate
+	}
+	guidance := "default"
+	if ag.VoiceTTSGuidance != nil {
+		guidance = settingBoolText(*ag.VoiceTTSGuidance)
+	}
+	chunk := "whole"
+	if ag.VoiceTTSSentences {
+		chunk = "paragraph"
+	}
+	providers := voiceProviderOptions()
+	markCurrent(providers, provider)
+	options := settingBoolOptions(uiText("agent_voice_yes"), uiText("agent_voice_no"))
+	markCurrent(options, enabled)
+	return cmdNode{Name: "voice", Desc: currentDesc(uiText("agent_voice_settings"), enabled), NeedsArg: true, Children: append(
+		options,
+		cmdNode{Name: "use", Desc: currentDesc(uiText("agent_voice_use"), voice), NeedsArg: true},
+		cmdNode{Name: "provider", Desc: currentDesc(uiText("agent_voice_provider"), provider), NeedsArg: true, Children: providers},
+		cmdNode{Name: "server", Desc: currentDesc(uiText("agent_tts_server"), endpointLabel(server)), NeedsArg: true},
+		cmdNode{Name: "account", Desc: currentDesc(uiText("voice_account_description"), credentialStatus(endpoint.VoxFederaideAccount != "")), NeedsArg: true},
+		cmdNode{Name: "cert", Desc: currentDesc(uiText("voice_cert_description"), credentialStatus(endpoint.VoxFederaideCertificate != "")), NeedsArg: true},
 		cmdNode{Name: "key", Desc: uiText("voice_key_description"), AutoGo: true},
-		cmdNode{Name: "guidance", Desc: uiText("voice_guidance_on"), NeedsArg: true,
-			Children: append(settingBoolOptions(uiText("voice_guidance_on"), uiText("voice_guidance_off")),
-				cmdNode{Name: "default", Desc: uiText("agent_tts_guidance_default")})},
-		cmdNode{Name: "chunk", Desc: uiText("agent_tts_chunk"), NeedsArg: true, Children: []cmdNode{
+		cmdNode{Name: "guidance", Desc: currentDesc(uiText("voice_guidance_on"), guidance), NeedsArg: true,
+			Children: markCurrent(append(settingBoolOptions(uiText("voice_guidance_on"), uiText("voice_guidance_off")),
+				cmdNode{Name: "default", Desc: uiText("agent_tts_guidance_default")}), guidance)},
+		cmdNode{Name: "chunk", Desc: currentDesc(uiText("agent_tts_chunk"), chunk), NeedsArg: true, Children: markCurrent([]cmdNode{
 			{Name: "whole", Desc: uiText("agent_tts_whole")}, {Name: "paragraph", Desc: uiText("agent_tts_paragraph")},
-		}},
-		cmdNode{Name: "model", Desc: uiText("elevenlabs_speech_model"), NeedsArg: true},
+		}, chunk)},
+		cmdNode{Name: "model", Desc: currentDesc(uiText("elevenlabs_speech_model"), model), NeedsArg: true},
 		cmdNode{Name: "list", Desc: uiText("voice_voices_description"), AutoGo: true},
 		cmdNode{Name: "stop", Desc: uiText("voice_stop_speech"), AutoGo: true},
 		cmdNode{Name: "preview", Desc: uiText("voice_preview_description"), AutoGo: true},

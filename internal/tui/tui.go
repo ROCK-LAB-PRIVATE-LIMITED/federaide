@@ -2568,7 +2568,18 @@ func (m *Model) completionContext() CompletionContext {
 	}
 	sort.Strings(mcpTools)
 	gs := config.LoadGlobalSettings()
+	gs.ChatWidthPercent, gs.ChatAlignment = GetChatWidthPercent(), GetChatAlignment()
+	var activeTeam string
+	dir := m.orch.Paths.TeamDir()
+	for _, team := range gs.RegisteredTeams {
+		if config.ExpandPath(team.Path) == dir {
+			activeTeam = team.Name
+			break
+		}
+	}
 	return CompletionContext{
+		Theme: m.sty.ThemeName, Mode: friendlyMode(m.orch.Mode()), Mouse: m.mouseOn, Expanded: m.expanded,
+		Team:         activeTeam,
 		Agents:       m.orch.Agents.AllAgents(),
 		ActiveAgent:  m.orch.ActiveAgent(),
 		WorkspaceDir: m.orch.Paths.WorkspaceDir(),

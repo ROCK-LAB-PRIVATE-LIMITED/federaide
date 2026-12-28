@@ -56,29 +56,13 @@ var (
 	tableSepRe    = regexp.MustCompile(`^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?$`)
 	bareLatexRe   = regexp.MustCompile(`\\(?:frac|sqrt|begin|int|sum|nabla|partial|mathbf|times|cdot|det)\b`)
 
-	// Single-pass code tokenizer so ANSI escape digits are never re-matched.
-	codeTokenRe = regexp.MustCompile(
-		`(?:"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*'|` + "`[^`\\n]*`" + `)` +
-			`|(?://[^\n]*|#[^\n]*)` +
-			`|\b(?:func|return|if|else|elif|for|while|in|not|and|or|break|continue|pass|range|switch|case|default|type|struct|interface|package|import|from|as|var|const|go|defer|select|chan|map|def|class|async|await|try|except|finally|raise|with|lambda|yield|let|function|export|pub|fn|impl|match|use|mod|true|false|nil|null|None|True|False|self)\b` +
-			`|\b(?:len|print|ord|chr|str|int|float|bool|list|dict|set|tuple|enumerate|zip|min|max|sum|any|all|fmt|make|append|cap|copy|delete|new|error|string|int64|float64)\b` +
-			`|\b\d+(?:\.\d+)?\b`,
-	)
-
-	codeKeywords = map[string]bool{
-		"func": true, "return": true, "if": true, "else": true, "elif": true,
-		"for": true, "while": true, "in": true, "not": true, "and": true, "or": true,
-		"break": true, "continue": true, "pass": true, "range": true, "switch": true,
-		"case": true, "default": true, "type": true, "struct": true, "interface": true,
-		"package": true, "import": true, "from": true, "as": true, "var": true,
-		"const": true, "go": true, "defer": true, "select": true, "chan": true,
-		"map": true, "def": true, "class": true, "async": true, "await": true,
-		"try": true, "except": true, "finally": true, "raise": true, "with": true,
-		"lambda": true, "yield": true, "let": true, "function": true, "export": true,
-		"pub": true, "fn": true, "impl": true, "match": true, "use": true, "mod": true,
-		"true": true, "false": true, "nil": true, "null": true, "None": true,
-		"True": true, "False": true, "self": true,
-	}
+	// Consume quoted text and escape sequences whole, before looking for punctuation.
+	// Keep the scan local to the visible span, including for very long IDE lines.
+	syntaxToken = regexp.MustCompile(
+		`\x1b\[[0-9;:]*m|"(?:\\.|[^"\\])*"?|'(?:\\.|[^'\\])*'?|` + "`[^`]*`?" +
+			`|/\*.*?(?:\*/|$)|//|--|#` +
+			`|0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|[0-9][0-9_]*(?:\.[0-9_]+)?(?:[eE][+-]?[0-9_]+)?` +
+			`|[@$\pL_][$\pL\pM\pN_]*|[+*=!<>%&|^~?:-]+|[^\s]`)
 )
 
 // Render external text as text rather than letting it change the terminal
@@ -781,57 +765,111 @@ func renderFencedCode(sty Styles, lang, code string, width int, quiet bool) stri
 
 	for _, rawLine := range strings.Split(code, "\n") {
 		for _, seg := range wrapPlainLine(rawLine, codeW) {
-			out = append(out, gutter+highlightCodeLine(sty, seg, quiet))
+			out = append(out, gutter+highlightCodeLine(sty, seg, quiet, lang))
 		}
 	}
 	return strings.Join(out, "\n")
 }
 
-func highlightCodeLine(sty Styles, line string, quiet bool) string {
+func highlightCodeLine(sty Styles, line string, quiet bool, lang string) string {
 	line = strings.ReplaceAll(line, "\t", "    ")
-	if line == "" {
-		return ""
+	p := sty.Palette
+	paint := func(color string) lipgloss.Style { return lipgloss.NewStyle().Foreground(lipgloss.Color(color)) }
+	if quiet || line == "" {
+		return paint(p.FgMoreSubtle).Render(line)
 	}
-	if quiet {
-		return lipgloss.NewStyle().Foreground(lipgloss.Color(sty.Palette.FgMoreSubtle)).Render(line)
+	hash, slash, dash := true, true, false
+	switch strings.ToLower(strings.TrimPrefix(lang, ".")) {
+	case "python", "py", "sh", "bash", "zsh", "rb", "yaml", "yml", "toml", "r":
+		slash = false
+	case "sql", "lua", "hs":
+		hash, slash, dash = false, false, true
+	case "go", "rs", "c", "cpp", "h", "hpp", "cs", "java", "js",
+		"ts", "tsx", "jsx", "javascript", "typescript", "css", "scss", "html", "swift",
+		"kt":
+		hash = false
 	}
-
-	plainSt := lipgloss.NewStyle().Foreground(lipgloss.Color(sty.Palette.FgBase))
-	strSt := lipgloss.NewStyle().Foreground(lipgloss.Color(sty.Palette.Success))
-	cmtSt := lipgloss.NewStyle().Foreground(lipgloss.Color(sty.Palette.FgMostSubtle)).Italic(true)
-	kwSt := lipgloss.NewStyle().Foreground(lipgloss.Color(sty.Palette.Keyword)).Bold(true)
-	biSt := lipgloss.NewStyle().Foreground(lipgloss.Color(sty.Palette.Info))
-	numSt := lipgloss.NewStyle().Foreground(lipgloss.Color(sty.Palette.Accent))
-
-	locs := codeTokenRe.FindAllStringIndex(line, -1)
-	if len(locs) == 0 {
-		return plainSt.Render(line)
-	}
-
 	var b strings.Builder
-	cursor := 0
-	for _, loc := range locs {
-		start, end := loc[0], loc[1]
-		if start > cursor {
-			b.WriteString(plainSt.Render(line[cursor:start]))
+	prev := ""
+	for len(line) > 0 {
+		at := syntaxToken.FindStringIndex(line)
+		if at == nil {
+			b.WriteString(line)
+			break
 		}
-		tok := line[start:end]
+		b.WriteString(line[:at[0]])
+		tok := line[at[0]:at[1]]
+		line = line[at[1]:]
+		if tok[0] == 27 {
+			b.WriteString(tok)
+			continue
+		}
+		if hash && tok == "#" || slash && tok == "//" || dash && tok == "--" {
+			b.WriteString(paint(p.FgMostSubtle).Italic(true).Render(tok + line))
+			break
+		}
+		next := strings.TrimLeft(line, " ")
+		first, _ := utf8.DecodeRuneInString(tok)
+		style := paint(p.FgBase)
 		switch {
-		case tok[0] == '"' || tok[0] == '\'' || tok[0] == '`':
-			b.WriteString(strSt.Render(tok))
-		case strings.HasPrefix(tok, "//") || strings.HasPrefix(tok, "#"):
-			b.WriteString(cmtSt.Render(tok))
-		case tok[0] >= '0' && tok[0] <= '9':
-			b.WriteString(numSt.Render(tok))
-		case codeKeywords[tok]:
-			b.WriteString(kwSt.Render(tok))
-		default:
-			b.WriteString(biSt.Render(tok))
+		case strings.HasPrefix(tok, "/*"):
+			style = paint(p.FgMostSubtle).Italic(true)
+		case first == '"' || first == '\'' || first == '`':
+			if strings.HasPrefix(next, ":") {
+				style = paint(p.Accent)
+			} else {
+				style = paint(p.Success)
+			}
+		case first >= '0' && first <= '9':
+			style = paint(p.Attention)
+		case first == '@' || first == '$':
+			style = paint(p.Secondary)
+		case unicode.IsLetter(first) || first == '_':
+			switch tok {
+			case "true", "false", "True", "False", "null", "nil", "None", "undefined", "NaN", "this", "self", "super":
+				style = paint(p.Attention)
+			case "int", "int32", "int64", "uint", "uint32", "uint64", "float", "float32", "float64",
+				"double", "bool", "boolean", "number", "str", "string", "char", "byte", "rune",
+				"void", "any", "error", "list", "dict", "tuple":
+				style = paint(p.Accent)
+			case "func", "return", "if", "else", "elif", "for", "while", "in", "not",
+				"and", "or", "break", "continue", "pass", "range", "switch", "case", "default",
+				"type", "struct", "interface", "package", "import", "from", "as", "var", "const",
+				"go", "defer", "select", "chan", "map", "def", "class", "async", "await",
+				"try", "except", "finally", "raise", "with", "lambda", "yield", "let", "function",
+				"export", "pub", "fn", "impl", "match", "use", "mod", "new", "extends",
+				"implements", "public", "private", "protected", "static", "final", "abstract", "override", "throw",
+				"throws", "catch", "enum", "namespace", "using", "typedef", "constexpr", "mut", "trait",
+				"where", "dyn", "is", "assert", "del", "do", "end", "then", "fi",
+				"done", "local", "readonly", "declare", "require", "SELECT", "FROM", "WHERE", "INSERT",
+				"UPDATE", "DELETE", "JOIN", "ORDER", "BY", "GROUP", "AS", "AND", "OR",
+				"INTO", "VALUES":
+				style = paint(p.Keyword).Bold(true)
+			default:
+				switch {
+				case strings.HasPrefix(next, "(") || prev == "def" || prev == "function" || prev == "fn" || prev == "func":
+					style = paint(p.Warning)
+				case unicode.IsUpper(first):
+					style = paint(p.Accent)
+				case prev == "." || strings.HasPrefix(next, ":"):
+					style = paint(p.Accent)
+				default:
+					style = paint(p.Info)
+				}
+			}
+		case tok == "(" || tok == ")":
+			style = paint(p.Warning)
+		case tok == "[" || tok == "]":
+			style = paint(p.Secondary)
+		case tok == "{" || tok == "}":
+			style = paint(p.Accent)
+		case tok == "." || tok == "," || tok == ";":
+			style = paint(p.FgSubtle)
+		case strings.ContainsRune("+-*/%=!<>&|^~?:#@", first):
+			style = paint(p.Secondary)
 		}
-		cursor = end
-	}
-	if cursor < len(line) {
-		b.WriteString(plainSt.Render(line[cursor:]))
+		b.WriteString(style.Render(tok))
+		prev = tok
 	}
 	return b.String()
 }
@@ -871,7 +909,7 @@ func numberedCodeLines(sty Styles, content string, width, maxLines int, expanded
 		if lipgloss.Width(raw) > codeW {
 			raw = TruncateANSI(raw, codeW, "…")
 		}
-		out = append(out, chatLine{text: num + sepSt + highlightCodeLine(sty, raw, false)})
+		out = append(out, chatLine{text: num + sepSt + highlightCodeLine(sty, raw, false, "")})
 	}
 	if hidden := total - limit; !tail && hidden > 0 {
 		out = append(out, expandHintLine(sty, hidden, uiText("expand_unit_lines"), width))

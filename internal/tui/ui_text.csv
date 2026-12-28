@@ -2180,3 +2180,5 @@ Remaining output:
 "cycle_agent_pronouns","Tab Change pronouns · %s","Tab সর্বনাম বদলান · %s","Tab सर्वनाम बदलें · %s"
 "no_free_personas","All presets are in use. Enter a custom name.","সব প্রিসেট ব্যবহৃত হচ্ছে। নিজের পছন্দের নাম লিখুন।","सभी प्रीसेट उपयोग में हैं। अपनी पसंद का नाम दर्ज करें।"
 "tool_picker_agent_keys","Ctrl+G Next (discard edits) · Ctrl+S Save · Esc Cancel","Ctrl+G পরবর্তী (পরিবর্তন বাতিল) · Ctrl+S সংরক্ষণ · Esc বাতিল","Ctrl+G अगला (बदलाव छोड़ें) · Ctrl+S सहेजें · Esc रद्द"
+"ide_md_preview","Ctrl+E Preview","Ctrl+E পূর্বরূপ","Ctrl+E पूर्वावलोकन"
+"ide_md_preview_keys","Markdown preview · Ctrl+E or Esc to edit · ↑↓ PgUp/PgDn Scroll","মার্কডাউন পূর্বরূপ · সম্পাদনা করতে Ctrl+E বা Esc · ↑↓ PgUp/PgDn স্ক্রল","मार्कडाउन पूर्वावलोकन · संपादन के लिए Ctrl+E या Esc · ↑↓ PgUp/PgDn स्क्रॉल"

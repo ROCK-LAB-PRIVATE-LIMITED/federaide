@@ -38,6 +38,11 @@ func (m *Model) handleIDEMouse(event tea.MouseEvent) {
 		}
 		return
 	}
+	if s.buffer != nil && s.buffer.preview != nil && !s.inExecution() {
+		v := s.buffer.preview
+		v.Model, _ = v.Update(tea.MouseMsg(event))
+		return
+	}
 	if !event.IsWheel() {
 		m.handleIDESelection(event)
 		return

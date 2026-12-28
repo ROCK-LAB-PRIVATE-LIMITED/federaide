@@ -483,26 +483,38 @@ func voiceAccountMismatch(expected, actual string) error {
 	return nil
 }
 
-func voiceCommandNode() cmdNode {
-	toggle := func(name, description, off string) cmdNode {
-		return cmdNode{Name: name, Desc: description, NeedsArg: true,
-			Children: settingBoolOptions(description, off)}
+func voiceCommandNode(saved config.GlobalSettings) cmdNode {
+	gs := sttSettings(saved)
+	if gs.VoxFederaideMicDevice == "" {
+		gs.VoxFederaideMicDevice = "default"
+	}
+	vad := make([]cmdNode, 0, len(defaultVoiceVAD))
+	for _, key := range []string{"energy", "silence", "preroll", "minimum"} {
+		vad = append(vad, cmdNode{Name: key, Desc: fmt.Sprintf(uiText("current_s"), fmt.Sprint(micVAD(gs, key))), NeedsArg: true})
+	}
+	provider := speechProviderName(gs.VoiceSTTProvider)
+	providers := voiceProviderOptions()
+	markCurrent(providers, provider)
+	toggle := func(name, description, off string, enabled bool) cmdNode {
+		options := settingBoolOptions(description, off)
+		markCurrent(options, settingBoolText(enabled))
+		return cmdNode{Name: name, Desc: currentDesc(description, settingBoolText(enabled)), NeedsArg: true, Children: options}
 	}
 	return cmdNode{Name: "/voice", Desc: uiText("voice_description"), AutoGo: true, Children: []cmdNode{
-		{Name: "server", Desc: uiText("voice_server_description"), NeedsArg: true},
-		{Name: "account", Desc: uiText("voice_account_description"), NeedsArg: true},
-		{Name: "cert", Desc: uiText("voice_cert_description"), NeedsArg: true},
+		{Name: "server", Desc: currentDesc(uiText("voice_server_description"), endpointLabel(voiceServer(gs))), NeedsArg: true},
+		{Name: "account", Desc: currentDesc(uiText("voice_account_description"), credentialStatus(gs.VoxFederaideAccount != "")), NeedsArg: true},
+		{Name: "cert", Desc: currentDesc(uiText("voice_cert_description"), credentialStatus(gs.VoxFederaideCertificate != "")), NeedsArg: true},
 		{Name: "key", Desc: uiText("voice_key_description"), AutoGo: true},
 		{Name: "elevenlabs-key", Desc: uiText("elevenlabs_key_description"), AutoGo: true},
-		{Name: "stt-provider", Desc: uiText("voice_stt_provider"), NeedsArg: true, Children: voiceProviderOptions()},
+		{Name: "stt-provider", Desc: currentDesc(uiText("voice_stt_provider"), provider), NeedsArg: true, Children: providers},
 		{Name: "models", Desc: uiText("voice_models_description"), AutoGo: true},
-		{Name: "model", Desc: uiText("voice_stt_description"), NeedsArg: true},
-		toggle("stt", uiText("voice_stt_toggle"), uiText("voice_stt_off")),
-		toggle("hotword", uiText("voice_hotword_toggle"), uiText("voice_hotword_off")),
-		toggle("send", uiText("voice_send_toggle"), uiText("voice_send_off")),
-		{Name: "mic", Desc: uiText("voice_device_option"), NeedsArg: true},
+		{Name: "model", Desc: currentDesc(uiText("voice_stt_description"), microphoneModel(gs)), NeedsArg: true},
+		toggle("stt", uiText("voice_stt_toggle"), uiText("voice_stt_off"), gs.VoxFederaideSTTEnabled),
+		toggle("hotword", uiText("voice_hotword_toggle"), uiText("voice_hotword_off"), gs.VoxFederaideHotword),
+		toggle("send", uiText("voice_send_toggle"), uiText("voice_send_off"), gs.VoxFederaideSend),
+		{Name: "mic", Desc: currentDesc(uiText("voice_device_option"), gs.VoxFederaideMicDevice), NeedsArg: true},
 		{Name: "triggers", Desc: uiText("voice_triggers_option"), AutoGo: true},
-		{Name: "vad", Desc: uiText("voice_vad_option"), NeedsArg: true},
+		{Name: "vad", Desc: uiText("voice_vad_option"), NeedsArg: true, Children: vad},
 		{Name: "transcribe", Desc: uiText("voice_transcribe_description"), NeedsArg: true},
 		{Name: "stop", Desc: uiText("voice_stop_mic"), AutoGo: true},
 	}}

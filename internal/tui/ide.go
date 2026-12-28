@@ -13,6 +13,7 @@ import (
 	"github.com/atotto/clipboard"
 	"github.com/charmbracelet/bubbles/textarea"
 	"github.com/charmbracelet/bubbles/textinput"
+	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/rock-lab/fedlite/internal/config"
 )
@@ -527,6 +528,35 @@ func (m *Model) handleIDEKey(key tea.KeyMsg) tea.Cmd {
 		return m.handleIDEJumpKey(key)
 	}
 
+	if b := s.buffer; b != nil && b.isMarkdown() {
+		if key.Type == tea.KeyCtrlE && !key.Alt && !key.Paste {
+			s.message, s.confirmExit, s.confirmOverwrite = "", false, false
+			if b.preview == nil {
+				b.preview = &ideMarkdownPreview{Model: viewport.New(0, 0)}
+			} else {
+				b.preview = nil
+			}
+			return nil
+		}
+		if v := b.preview; v != nil {
+			switch key.Type {
+			case tea.KeyEsc:
+				b.preview = nil
+			case tea.KeyHome:
+				v.GotoTop()
+			case tea.KeyEnd:
+				v.GotoBottom()
+			case tea.KeyCtrlS:
+				return m.saveIDE(false)
+			default:
+				var cmd tea.Cmd
+				v.Model, cmd = v.Update(key)
+				return cmd
+			}
+			return nil
+		}
+	}
+
 	if key.String() == "esc" {
 		if s.table != nil && s.table.selected {
 			s.table.clearSelection()
@@ -865,8 +895,20 @@ func (m *Model) renderIDE(width, height int) string {
 			} else {
 				body = []string{s.search.activeInput().View()}
 			}
+		} else if v := b.preview; v != nil {
+			if v.Width != width || v.theme != m.sty.ThemeName || v.revision != b.revision {
+				v.Width, v.theme, v.revision = width, m.sty.ThemeName, b.revision
+				v.SetContent(RenderMarkdown(m.sty, strings.ReplaceAll(b.fileText(), "\r\n", "\n"), width))
+			}
+			v.Height = rows
+			v.SetYOffset(v.YOffset)
+			body = strings.Split(v.View(), "\n")
+			footer = uiText("ide_md_preview_keys")
 		} else {
 			body = b.render(m.sty, width, rows, b.selection())
+			if b.isMarkdown() {
+				footer = uiText("ide_md_preview") + "  " + footer
+			}
 			if m.gitConflictOwner() != nil {
 				footer = uiText("ide_git_conflict_editor_keys")
 			}

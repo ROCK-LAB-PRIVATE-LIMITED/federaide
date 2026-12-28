@@ -147,7 +147,7 @@ func formatSkillRepositories(repositories []string) string {
 
 func researchSetting(key, label string, field func(*config.GlobalSettings) *int, low, high int) globalSettingSpec {
 	return globalField(key, field, func(current int) cmdNode {
-		return cmdNode{Desc: uiText(label), NeedsArg: true, Children: settingValueHint("<int>", strconv.Itoa(current))}
+		return cmdNode{Desc: currentDesc(uiText(label), strconv.Itoa(current)), NeedsArg: true, Children: settingValueHint("<int>", strconv.Itoa(current))}
 	}, "%d", func(v string) (int, string) {
 		n, err := strconv.Atoi(strings.TrimSpace(v))
 		if err != nil || n < low || n > high {
@@ -160,13 +160,13 @@ func researchSetting(key, label string, field func(*config.GlobalSettings) *int,
 var globalSettingSpecs = []globalSettingSpec{
 	{key: "language",
 		completion: func(_ config.GlobalSettings) cmdNode {
-			return cmdNode{Desc: uiText("language_setting"), NeedsArg: true, Children: uiLanguageOptions()}
+			return cmdNode{Desc: currentDesc(uiText("language_setting"), uiLanguages[uiLanguage.Load()]), NeedsArg: true, Children: uiLanguageOptions()}
 		},
 		format: func(_ config.GlobalSettings, _ *config.Keystore) string { return uiLanguages[uiLanguage.Load()] },
 	},
 	{key: "skill_repositories",
 		completion: func(gs config.GlobalSettings) cmdNode {
-			return cmdNode{Desc: uiText("skill_repositories_description"), NeedsArg: true,
+			return cmdNode{Desc: currentDesc(uiText("skill_repositories_description"), formatSkillRepositories(gs.SkillRepositories)), NeedsArg: true,
 				Children: settingValueHint("<owner/repo,...>", formatSkillRepositories(gs.SkillRepositories))}
 		},
 		format: func(gs config.GlobalSettings, _ *config.Keystore) string {
@@ -409,7 +409,7 @@ var globalSettingSpecs = []globalSettingSpec{
 	),
 	globalField("tool_output_context_lines", func(gs *config.GlobalSettings) *int { return &gs.ToolOutputContextLines },
 		func(current int) cmdNode {
-			return cmdNode{Desc: uiText("tool_output_context_lines_desc"), NeedsArg: true, Children: settingValueHint("<lines>", strconv.Itoa(max(1, current)))}
+			return cmdNode{Desc: currentDesc(uiText("tool_output_context_lines_desc"), strconv.Itoa(max(1, current))), NeedsArg: true, Children: settingValueHint("<lines>", strconv.Itoa(max(1, current)))}
 		},
 		"%d", func(v string) (int, string) {
 			n, err := strconv.Atoi(v)
@@ -448,7 +448,7 @@ var globalSettingSpecs = []globalSettingSpec{
 	},
 	{key: "interrupt_mode",
 		completion: func(gs config.GlobalSettings) cmdNode {
-			return cmdNode{Desc: uiText("interrupt_mode"), NeedsArg: true, Children: []cmdNode{{Name: "steer", Desc: uiText("interrupt_steer"), AutoGo: true}, {Name: "immediate", Desc: uiText("interrupt_immediate"), AutoGo: true}}}
+			return cmdNode{Desc: currentDesc(uiText("interrupt_mode"), gs.InterruptMode), NeedsArg: true, Children: []cmdNode{{Name: "steer", Desc: uiText("interrupt_steer"), AutoGo: true}, {Name: "immediate", Desc: uiText("interrupt_immediate"), AutoGo: true}}}
 		},
 		format: func(gs config.GlobalSettings, _ *config.Keystore) string { return gs.InterruptMode },
 		apply: func(gs *config.GlobalSettings, _ *config.Keystore, v string) (string, bool) {
@@ -462,7 +462,7 @@ var globalSettingSpecs = []globalSettingSpec{
 	},
 	{key: "image_search_provider",
 		completion: func(gs config.GlobalSettings) cmdNode {
-			return cmdNode{Desc: uiText("image_provider"), NeedsArg: true, Children: []cmdNode{{Name: "openverse", Desc: uiText("image_openverse"), AutoGo: true}, {Name: "google", Desc: uiText("google_images_warning"), AutoGo: true}}}
+			return cmdNode{Desc: currentDesc(uiText("image_provider"), gs.ImageSearchProvider), NeedsArg: true, Children: []cmdNode{{Name: "openverse", Desc: uiText("image_openverse"), AutoGo: true}, {Name: "google", Desc: uiText("google_images_warning"), AutoGo: true}}}
 		},
 		format: func(gs config.GlobalSettings, _ *config.Keystore) string { return gs.ImageSearchProvider },
 		apply: func(gs *config.GlobalSettings, _ *config.Keystore, v string) (string, bool) {
@@ -656,6 +656,26 @@ var globalSettingSpecs = []globalSettingSpec{
 	floatLimit("affect_sentiment_bias_cap", func() string { return uiText("sentiment_bias_cap_cur_3g") }, func(limits *affect.AffectLimits) *float64 { return &limits.SentimentBiasCap }),
 }
 
+func providerOptions(base string, names bool) ([]cmdNode, string) {
+	var options []cmdNode
+	current := ""
+	for _, preset := range providerPresets {
+		name, desc := preset.baseURL, uiText("provider_base_url")
+		if names {
+			name, desc = preset.id, uiText("provider_preset")
+			if name == "custom" {
+				name = "ollama"
+			}
+			if strings.TrimSuffix(base, "/") == strings.TrimSuffix(preset.baseURL, "/") {
+				current = name
+			}
+		}
+		options = append(options, cmdNode{Name: name, Desc: desc, AutoGo: true})
+	}
+	markCurrent(options, current)
+	return options, current
+}
+
 var agentSettingSpecs = []agentSettingSpec{
 	{key: "name",
 		completion: func(ag config.AgentConfig, _ CompletionContext) cmdNode {
@@ -678,15 +698,8 @@ var agentSettingSpecs = []agentSettingSpec{
 	},
 	{key: "base_url",
 		completion: func(ag config.AgentConfig, _ CompletionContext) cmdNode {
-			return cmdNode{Desc: fmt.Sprintf(uiText("api_base_url_cur_s"), ag.BaseURL), NeedsArg: true, Children: settingOptions([]string{
-				"https://openrouter.ai/api/v1",
-				"https://api.openai.com/v1",
-				"https://api.anthropic.com/v1",
-				"https://generativelanguage.googleapis.com/v1beta",
-				"https://generativelanguage.googleapis.com/v1beta/openai/",
-				"https://chatgpt.com/backend-api/codex",
-				"http://localhost:11434/v1",
-			}, uiText("provider_base_url"))}
+			options, _ := providerOptions(ag.BaseURL, false)
+			return cmdNode{Desc: fmt.Sprintf(uiText("api_base_url_cur_s"), ag.BaseURL), NeedsArg: true, Children: options}
 		},
 		format: func(ag config.AgentConfig, _ bool, _ bool) string { return ag.BaseURL },
 		apply: func(edit agentSettingEdit) agentSettingResult {
@@ -697,8 +710,9 @@ var agentSettingSpecs = []agentSettingSpec{
 		},
 	},
 	{key: "provider",
-		completion: func(_ config.AgentConfig, _ CompletionContext) cmdNode {
-			return cmdNode{Desc: uiText("quick_preset_for_base_url"), NeedsArg: true, Children: settingOptions([]string{"openrouter", "openai", "anthropic", "gemini", "gemini_openai", "oauth", "ollama"}, uiText("provider_preset"))}
+		completion: func(ag config.AgentConfig, _ CompletionContext) cmdNode {
+			options, current := providerOptions(ag.BaseURL, true)
+			return cmdNode{Desc: currentDesc(uiText("quick_preset_for_base_url"), current), NeedsArg: true, Children: options}
 		},
 		apply: func(edit agentSettingEdit) agentSettingResult {
 			m := edit.model
@@ -741,8 +755,8 @@ var agentSettingSpecs = []agentSettingSpec{
 		},
 	},
 	{key: "backstory",
-		completion: func(_ config.AgentConfig, _ CompletionContext) cmdNode {
-			return cmdNode{Desc: uiText("persona_system_backstory"), NeedsArg: true, Children: []cmdNode{{Name: "<backstory_text...>", Desc: uiText("multi_word_backstory_allowed"), HintOnly: true, Variadic: true}}}
+		completion: func(ag config.AgentConfig, _ CompletionContext) cmdNode {
+			return cmdNode{Desc: currentDesc(uiText("persona_system_backstory"), credentialStatus(ag.Backstory != "")), NeedsArg: true, Children: []cmdNode{{Name: "<backstory_text...>", Desc: uiText("multi_word_backstory_allowed"), HintOnly: true, Variadic: true}}}
 		},
 		apply: func(edit agentSettingEdit) agentSettingResult {
 			target := edit.agent
@@ -994,7 +1008,7 @@ var agentSettingSpecs = []agentSettingSpec{
 	},
 	{key: "enabled_tools",
 		completion: func(ag config.AgentConfig, ctx CompletionContext) cmdNode {
-			return cmdNode{Desc: fmt.Sprintf(uiText("safe_mode_tools_d"), len(ag.EnabledTools)), NeedsArg: true, Children: agentToolListChildren(ctx)}
+			return cmdNode{Desc: fmt.Sprintf(uiText("safe_mode_tools_d"), len(ag.EnabledTools)), NeedsArg: true, Children: agentToolListChildren(ctx, ag.EnabledTools)}
 		},
 		format: func(ag config.AgentConfig, _ bool, _ bool) string {
 			return fmt.Sprintf("[%s]", strings.Join(ag.EnabledTools, ", "))
@@ -1003,7 +1017,7 @@ var agentSettingSpecs = []agentSettingSpec{
 	},
 	{key: "disabled_tools",
 		completion: func(ag config.AgentConfig, ctx CompletionContext) cmdNode {
-			return cmdNode{Desc: fmt.Sprintf(uiText("force_disabled_tools_d"), len(ag.DisabledTools)), NeedsArg: true, Children: agentToolListChildren(ctx)}
+			return cmdNode{Desc: fmt.Sprintf(uiText("force_disabled_tools_d"), len(ag.DisabledTools)), NeedsArg: true, Children: agentToolListChildren(ctx, ag.DisabledTools)}
 		},
 		format: func(ag config.AgentConfig, _ bool, _ bool) string {
 			return fmt.Sprintf("[%s]", strings.Join(ag.DisabledTools, ", "))

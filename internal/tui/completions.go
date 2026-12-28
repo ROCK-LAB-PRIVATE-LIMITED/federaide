@@ -20,6 +20,7 @@ package tui
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -28,9 +29,11 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/rock-lab/fedlite/internal/affect"
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/video"
 )
 
 type CompletionCandidate struct {
+	Current  bool
 	Insert   string
 	Label    string
 	Desc     string
@@ -39,19 +42,22 @@ type CompletionCandidate struct {
 }
 
 type CompletionContext struct {
-	Agents       []config.AgentConfig
-	ActiveAgent  config.AgentConfig
-	WorkspaceDir string
-	Themes       []string
-	MCPTools     []string
-	Global       config.GlobalSettings
-	GetSessions  func() []SessionEntry
-	GetMCPServs  func() []string
-	GetTeams     func() []string
-	GetPeerTeams func() []string
+	Theme, Team, Mode string
+	Mouse, Expanded   bool
+	Agents            []config.AgentConfig
+	ActiveAgent       config.AgentConfig
+	WorkspaceDir      string
+	Themes            []string
+	MCPTools          []string
+	Global            config.GlobalSettings
+	GetSessions       func() []SessionEntry
+	GetMCPServs       func() []string
+	GetTeams          func() []string
+	GetPeerTeams      func() []string
 }
 
 type cmdNode struct {
+	Current  bool
 	Name     string
 	Desc     string
 	AutoGo   bool
@@ -70,24 +76,58 @@ var builtinToolNames = []string{
 	"visual_computer_operation", "send_file_to_telegram",
 }
 
+// Only show the server origin. Paths, userinfo and query strings can contain credentials.
+func endpointLabel(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" {
+		return credentialStatus(raw != "")
+	}
+	return u.Scheme + "://" + u.Host
+}
+
+// Keep values in descriptions so accepting a suggestion inserts only the command.
+func currentDesc(description, value string) string {
+	if value = oneLine(safeChatText(value)); value == "" {
+		return description
+	}
+	return description + " (" + fmt.Sprintf(uiText("current_s"), value) + ")"
+}
+
+// The option names are command tokens, even when yes/no are localized in the UI.
+func markCurrent(options []cmdNode, value string) []cmdNode {
+	if value == "" {
+		return options
+	}
+	for i := range options {
+		opt := &options[i]
+		if opt.HintOnly {
+			continue
+		}
+		if strings.EqualFold(opt.Name, value) || (opt.Name == "yes" || opt.Name == "no") && settingBoolText(opt.Name == "yes") == value {
+			opt.Current = true
+		}
+	}
+	return options
+}
+
 func animationSettingNodes(gs config.GlobalSettings) []cmdNode {
 	animationNodes := []cmdNode{{Name: "list", Desc: uiText("show_current_animation_timings"), AutoGo: true}}
 	for _, p := range animationParameters(&gs.Animation) {
 		cur := p.displayValue()
-		animationNodes = append(animationNodes, cmdNode{Name: p.key, Desc: p.title + " (cur: " + cur + ")", NeedsArg: true, Children: settingValueHint("<value>", cur)})
+		animationNodes = append(animationNodes, cmdNode{Name: p.key, Desc: currentDesc(p.title, cur), NeedsArg: true, Children: settingValueHint("<value>", cur)})
 	}
 
 	var directions []cmdNode
 	for _, direction := range shortcutScrollDirections() {
 		directions = append(directions, cmdNode{Name: direction.Value, Desc: direction.Key, AutoGo: true})
 	}
-	animationNodes = append(animationNodes, cmdNode{Name: shortcutDirectionKey, Desc: uiText("animation_shortcut_direction"), NeedsArg: true, Children: directions})
+	animationNodes = append(animationNodes, cmdNode{Name: shortcutDirectionKey, Desc: currentDesc(uiText("animation_shortcut_direction"), gs.Animation.ShortcutDirection), NeedsArg: true, Children: directions})
 
 	var curves []cmdNode
 	for _, curve := range flourishCurves() {
 		curves = append(curves, cmdNode{Name: curve.Value, Desc: curve.Key, AutoGo: true})
 	}
-	return append(animationNodes, cmdNode{Name: flourishCurveKey, Desc: uiText("animation_flourish_curve"), NeedsArg: true, Children: curves})
+	return append(animationNodes, cmdNode{Name: flourishCurveKey, Desc: currentDesc(uiText("animation_flourish_curve"), gs.Animation.FlourishCurve), NeedsArg: true, Children: curves})
 }
 
 func standaloneSetting(key string) string {
@@ -120,6 +160,9 @@ func globalSettingNodes(gs config.GlobalSettings) []cmdNode {
 			}
 		} else {
 			node = spec.completion(gs)
+			if !spec.secret && spec.format != nil && len(node.Children) > 0 && !node.Children[0].HintOnly {
+				markCurrent(node.Children, spec.format(gs, nil))
+			}
 		}
 		node.Name = spec.key
 		nodes = append(nodes, node)
@@ -140,21 +183,24 @@ func agentSettingNodesFor(ag config.AgentConfig, ctx CompletionContext) []cmdNod
 	nodes := make([]cmdNode, 0, 1+len(agentSettingSpecs))
 	nodes = append(nodes, cmdNode{Name: "list", Desc: fmt.Sprintf(uiText("show_all_settings_for_s"), ag.Name), AutoGo: true})
 	if !iphoneMode.Load() {
-		nodes = append(nodes, agentVoiceNode())
+		nodes = append(nodes, agentVoiceNode(ag, ctx.Global))
 	}
 	for _, spec := range agentSettingSpecs {
 		node := spec.completion(ag, ctx)
+		if spec.format != nil && len(node.Children) > 0 && !node.Children[0].HintOnly {
+			markCurrent(node.Children, spec.format(ag, false, false))
+		}
 		node.Name = spec.key
 		nodes = append(nodes, node)
 	}
 	return nodes
 }
 
-func agentToolListChildren(ctx CompletionContext) []cmdNode {
+func agentToolListChildren(ctx CompletionContext, selected []string) []cmdNode {
 	toolPickNodes := func() []cmdNode {
 		seen := map[string]bool{}
 		var out []cmdNode
-		hasSkillRepositories := len(config.LoadGlobalSettings().SkillRepositories) > 0
+		hasSkillRepositories := len(ctx.Global.SkillRepositories) > 0
 		for _, t := range builtinToolNames {
 			if t == "send_team_dispatch" && (ctx.GetPeerTeams == nil || len(ctx.GetPeerTeams()) == 0) {
 				continue
@@ -175,6 +221,9 @@ func agentToolListChildren(ctx CompletionContext) []cmdNode {
 				seen[t] = true
 				out = append(out, cmdNode{Name: t, Desc: uiText("mcp_tool"), AutoGo: true})
 			}
+		}
+		for _, tool := range selected {
+			markCurrent(out, tool)
 		}
 		return out
 	}
@@ -200,12 +249,12 @@ func buildSlashCommandTree(ctx CompletionContext) []cmdNode {
 		{Name: "/limits", Desc: uiText("ide_limits_title"), AutoGo: true, Dynamic: func(CompletionContext, []string, string) []cmdNode { return limitNodes() }},
 		{Name: "/runsettings", Desc: uiText("configure_ide_executables_and_flags"), AutoGo: true},
 		{Name: "/mkdir", Desc: uiText("ide_create_folder"), AutoGo: true},
-		{Name: "/cd", Desc: uiText("ide_change_folder"), AutoGo: true},
+		{Name: "/cd", Desc: currentDesc(uiText("ide_change_folder"), ctx.WorkspaceDir), AutoGo: true},
 		{Name: "/venv", Desc: uiText("ide_venv_manager"), AutoGo: true},
 	}
 	nodes := []cmdNode{
 		{Name: "/help", Desc: uiText("show_all_commands_shortcuts"), AutoGo: true},
-		{Name: "/theme", Desc: uiText("interactive_theme_picker_or_theme"), AutoGo: true, Dynamic: func(c CompletionContext, _ []string, _ string) []cmdNode {
+		{Name: "/theme", Desc: currentDesc(uiText("interactive_theme_picker_or_theme"), ctx.Theme), AutoGo: true, Dynamic: func(c CompletionContext, _ []string, _ string) []cmdNode {
 			var out []cmdNode
 			for _, t := range c.Themes {
 				out = append(out, cmdNode{Name: t, Desc: uiText("apply_save_theme"), AutoGo: true})
@@ -231,14 +280,14 @@ func buildSlashCommandTree(ctx CompletionContext) []cmdNode {
 				return names
 			}},
 		}},
-		{Name: "/agents", Desc: uiText("interactive_agent_switcher_editor"), AutoGo: true},
+		{Name: "/agents", Desc: currentDesc(uiText("interactive_agent_switcher_editor"), ctx.ActiveAgent.Name), AutoGo: true},
 		{Name: "/animations", Desc: uiText("animation_parameters"), AutoGo: true, Children: animationSettingNodes(config.LoadGlobalSettings())},
 		{Name: "/schedule", Desc: uiText("schedule_title"), AutoGo: true},
 		{Name: "/background", Desc: uiText("background_manager_title"), AutoGo: true},
 		{Name: "/dispatch_permissions", Desc: uiText("dispatch_policy_title"), AutoGo: true},
 		{Name: "/onboarding", Desc: uiText("add_an_agent_with_guided"), AutoGo: true},
 		{Name: "/ide", Desc: uiText("browse_files_or_open_the"), NeedsArg: true, Children: []cmdNode{{Name: "<path>", Desc: uiText("file_or_directory_to_open"), HintOnly: true, NeedsArg: true}}},
-		{Name: "/edit", Desc: uiText("configure_an_existing_agent_or"), NeedsArg: true, Dynamic: func(c CompletionContext, _ []string, _ string) []cmdNode {
+		{Name: "/edit", Desc: currentDesc(uiText("configure_an_existing_agent_or"), ctx.ActiveAgent.Name), NeedsArg: true, Dynamic: func(c CompletionContext, _ []string, _ string) []cmdNode {
 			var out []cmdNode
 			for _, a := range c.Agents {
 				agCopy := a
@@ -261,7 +310,7 @@ func buildSlashCommandTree(ctx CompletionContext) []cmdNode {
 			}
 			return out
 		}},
-		{Name: "/select", Desc: uiText("switch_active_agent"), NeedsArg: true, Dynamic: func(c CompletionContext, _ []string, _ string) []cmdNode {
+		{Name: "/select", Desc: currentDesc(uiText("switch_active_agent"), ctx.ActiveAgent.Name), NeedsArg: true, Dynamic: func(c CompletionContext, _ []string, _ string) []cmdNode {
 			var out []cmdNode
 			for _, a := range c.Agents {
 				out = append(out, cmdNode{Name: a.Name, Desc: a.ActiveModel(), AutoGo: true})
@@ -271,14 +320,14 @@ func buildSlashCommandTree(ctx CompletionContext) []cmdNode {
 		{Name: "/settings", Desc: uiText("open_settings_modal_or_set"), AutoGo: true, Dynamic: func(c CompletionContext, _ []string, _ string) []cmdNode {
 			return globalSettingNodes(c.Global)
 		}},
-		{Name: "/width", Desc: uiText("set_chat_block_width_percentage"), NeedsArg: true, Children: []cmdNode{
+		{Name: "/width", Desc: currentDesc(uiText("set_chat_block_width_percentage"), fmt.Sprintf("%d%%", ctx.Global.ChatWidthPercent)), NeedsArg: true, Children: []cmdNode{
 			{Name: "60", Desc: uiText("60_width"), AutoGo: true},
 			{Name: "70", Desc: uiText("70_width"), AutoGo: true},
 			{Name: "80", Desc: uiText("80_width_default"), AutoGo: true},
 			{Name: "90", Desc: uiText("90_width"), AutoGo: true},
 			{Name: "100", Desc: uiText("full_width"), AutoGo: true},
 		}},
-		{Name: "/align", Desc: uiText("cycle_or_set_chat_alignment"), AutoGo: true, Children: []cmdNode{
+		{Name: "/align", Desc: currentDesc(uiText("cycle_or_set_chat_alignment"), ctx.Global.ChatAlignment), AutoGo: true, Children: []cmdNode{
 			{Name: "user_right", Desc: uiText("user_right_agents_left_default_636"), AutoGo: true},
 			{Name: "agents_right", Desc: uiText("user_left_agents_right_634"), AutoGo: true},
 			{Name: "both_left", Desc: uiText("both_user_and_agents_left"), AutoGo: true},
@@ -310,12 +359,12 @@ func buildSlashCommandTree(ctx CompletionContext) []cmdNode {
 			{Name: "safe_allow", Desc: uiText("allow_tool_with_confirm_in"), NeedsArg: true, Dynamic: func(c CompletionContext, _ []string, _ string) []cmdNode { return mcpToolNodes() }},
 			{Name: "safe_remove", Desc: uiText("remove_tool_from_safe_mode"), NeedsArg: true, Dynamic: func(c CompletionContext, _ []string, _ string) []cmdNode { return mcpToolNodes() }},
 		}},
-		{Name: "/tools", Desc: uiText("manage_active_agent_tools_ctrl"), AutoGo: true},
-		{Name: "/mode", Desc: uiText("show_permission_mode"), AutoGo: true},
+		{Name: "/tools", Desc: currentDesc(uiText("manage_active_agent_tools_ctrl"), ctx.ActiveAgent.Name), AutoGo: true},
+		{Name: "/mode", Desc: currentDesc(uiText("show_permission_mode"), ctx.Mode), AutoGo: true},
 		// Completing a partial command must not raise permissions.
 		{Name: "/semi", Desc: uiText("all_tools_allowed_high_priv")},
 		{Name: "/yolo", Desc: uiText("all_tools_allowed_without_confirmation")},
-		{Name: "/arm", Desc: uiText("cycle_permission_mode"), AutoGo: true},
+		{Name: "/arm", Desc: currentDesc(uiText("cycle_permission_mode"), ctx.Mode), AutoGo: true},
 		{Name: "/safe", Desc: uiText("switch_to_safe_mode"), AutoGo: true},
 		{Name: "/memory", Desc: uiText("inspect_active_agent_core_memory"), AutoGo: true},
 		{Name: "/skills", Desc: uiText("list_active_and_passive_skills"), AutoGo: true},
@@ -344,14 +393,14 @@ func buildSlashCommandTree(ctx CompletionContext) []cmdNode {
 			}
 			return out
 		}},
-		{Name: "/team", Desc: uiText("teams_git_remotes_encrypted_mesh"), NeedsArg: true, Children: []cmdNode{
+		{Name: "/team", Desc: currentDesc(uiText("teams_git_remotes_encrypted_mesh"), ctx.Team), NeedsArg: true, Children: []cmdNode{
 			{Name: "list", Desc: uiText("list_registered_team_workspaces"), AutoGo: true},
 			{Name: "create", Desc: uiText("create_switch_to_a_new"), AutoGo: true, Children: []cmdNode{
 				{Name: "<team_name>", Desc: uiText("display_name_for_new_team"), HintOnly: true, NeedsArg: true, Children: []cmdNode{
 					{Name: "[folder_or_path]", Desc: uiText("optional_directory_name_or_path"), HintOnly: true},
 				}},
 			}},
-			{Name: "switch", Desc: uiText("switch_active_team_workspace"), NeedsArg: true, Dynamic: func(c CompletionContext, _ []string, _ string) []cmdNode {
+			{Name: "switch", Desc: currentDesc(uiText("switch_active_team_workspace"), ctx.Team), NeedsArg: true, Dynamic: func(c CompletionContext, _ []string, _ string) []cmdNode {
 				if c.GetTeams == nil {
 					return nil
 				}
@@ -428,9 +477,9 @@ func buildSlashCommandTree(ctx CompletionContext) []cmdNode {
 			{Name: "device", Desc: uiText("device_code_flow_recommended_for"), AutoGo: true},
 			{Name: "local", Desc: uiText("localhost_browser_callback_flow"), AutoGo: true},
 		}},
-		{Name: "/expand", Desc: uiText("toggle_expanded_tool_thinking_blocks"), AutoGo: true},
+		{Name: "/expand", Desc: currentDesc(uiText("toggle_expanded_tool_thinking_blocks"), settingBoolText(ctx.Expanded)), AutoGo: true},
 		{Name: "/copy", Desc: uiText("copy_last_ai_response_to"), AutoGo: true},
-		{Name: "/mouse", Desc: uiText("toggle_mouse_wheel_capture"), AutoGo: true},
+		{Name: "/mouse", Desc: currentDesc(uiText("toggle_mouse_wheel_capture"), settingBoolText(ctx.Mouse)), AutoGo: true},
 		{Name: "/uninstall", Desc: uiText("uninstall_title"), AutoGo: true, Children: []cmdNode{
 			{Name: "normal", Desc: uiText("uninstall_normal"), AutoGo: true},
 			{Name: "thorough", Desc: uiText("uninstall_thorough"), AutoGo: true},
@@ -442,16 +491,24 @@ func buildSlashCommandTree(ctx CompletionContext) []cmdNode {
 		{Name: "/quit", Desc: uiText("exit_fed_lite"), AutoGo: true},
 	}
 	if !iphoneMode.Load() {
-		nodes = append(nodes, voiceCommandNode(), cmdNode{Name: "/mictest", Desc: uiText("voice_mictest"), AutoGo: true},
+		nodes = append(nodes, voiceCommandNode(ctx.Global), cmdNode{Name: "/mictest", Desc: uiText("voice_mictest"), AutoGo: true},
 			cmdNode{Name: "/readback", Desc: uiText("voice_readback"), AutoGo: true},
-			cmdNode{Name: "/video", Desc: uiText("video_frames_description"), NeedsArg: true, Children: []cmdNode{
+			cmdNode{Name: "/video", Desc: currentDesc(uiText("video_frames_description"), fmt.Sprint(video.FrameCount(ctx.Global.VideoFrames))), NeedsArg: true, Children: []cmdNode{
 				{Name: "default", Desc: uiText("video_frames_default")},
 			}})
 	} else {
-		nodes = append(nodes, cmdNode{Name: "/themebg", Desc: uiText("themebg_toggle"), AutoGo: true, Children: []cmdNode{
+		nodes = append(nodes, cmdNode{Name: "/themebg", Desc: currentDesc(uiText("themebg_toggle"), settingBoolText(ctx.Global.IPhoneThemeBackground)), AutoGo: true, Children: []cmdNode{
 			{Name: "on", Desc: uiText("themebg_on"), AutoGo: true},
 			{Name: "off", Desc: uiText("themebg_off"), AutoGo: true},
 		}})
+	}
+	switch ctx.Mode {
+	case uiText("badge_safe"):
+		markCurrent(nodes, "/safe")
+	case uiText("mode_semi_auto"):
+		markCurrent(nodes, "/semi")
+	case uiText("mode_full_auto"):
+		markCurrent(nodes, "/yolo")
 	}
 	return append(nodes, ideActions...)
 }
@@ -518,6 +575,30 @@ func nodeChildren(n cmdNode, ctx CompletionContext, consumed []string, curTok st
 	}
 	if n.Dynamic != nil {
 		out = append(out, n.Dynamic(ctx, consumed, curTok)...)
+	}
+	switch n.Name {
+	case "/theme":
+		markCurrent(out, ctx.Theme)
+	case "/select", "/edit":
+		markCurrent(out, ctx.ActiveAgent.Name)
+	case "/width":
+		markCurrent(out, fmt.Sprint(ctx.Global.ChatWidthPercent))
+	case "/align":
+		markCurrent(out, ctx.Global.ChatAlignment)
+	case "/themebg":
+		if ctx.Global.IPhoneThemeBackground {
+			markCurrent(out, "on")
+		} else {
+			markCurrent(out, "off")
+		}
+	case shortcutDirectionKey:
+		markCurrent(out, ctx.Global.Animation.ShortcutDirection)
+	case flourishCurveKey:
+		markCurrent(out, ctx.Global.Animation.FlourishCurve)
+	case "switch":
+		if len(consumed) > 0 && consumed[0] == "/team" {
+			markCurrent(out, ctx.Team)
+		}
 	}
 	return out
 }
@@ -622,10 +703,11 @@ func nodesToCandidates(nodes []cmdNode) []CompletionCandidate {
 			}
 		}
 		out = append(out, CompletionCandidate{
-			Insert: ins,
-			Label:  label,
-			Desc:   n.Desc,
-			AutoGo: n.AutoGo,
+			Insert:  ins,
+			Current: n.Current,
+			Label:   label,
+			Desc:    n.Desc,
+			AutoGo:  n.AutoGo,
 		})
 	}
 	return out
@@ -854,6 +936,13 @@ func renderSlashCompletionsPopup(sty Styles, items []CompletionCandidate, select
 			}
 			labelStyle = sty.PopupSelected.Padding(0)
 			descStyle = labelStyle.Bold(false)
+		}
+		if item.Current {
+			if compact {
+				item.Label = "* " + item.Label
+			} else {
+				item.Label = "✓ " + item.Label
+			}
 		}
 		label := marker + TruncateANSI(oneLine(item.Label), width-2, "…")
 		description := oneLine(item.Desc)

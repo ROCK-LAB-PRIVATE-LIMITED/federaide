@@ -79,9 +79,13 @@ func limitValue(spec config.IDELimit, values config.IDELimits) string {
 }
 
 func limitNodes() []cmdNode {
+	var values config.IDELimits
+	if p := currentIDELimits.Load(); p != nil {
+		values = *p
+	}
 	nodes := []cmdNode{{Name: "reset", Desc: uiText("ide_limits_reset"), AutoGo: true}}
 	for _, spec := range limitSpecs {
-		nodes = append(nodes, cmdNode{Name: spec.Key, Desc: uiText(limitLabels[spec.Key]), NeedsArg: true, Children: []cmdNode{
+		nodes = append(nodes, cmdNode{Name: spec.Key, Desc: currentDesc(uiText(limitLabels[spec.Key]), limitValue(spec, values)), NeedsArg: true, Children: []cmdNode{
 			{Name: "unlimited", AutoGo: true, Desc: uiText("ide_limits_unlimited")},
 			{Name: "reset", AutoGo: true, Desc: uiText("ide_limits_reset")},
 		}})
