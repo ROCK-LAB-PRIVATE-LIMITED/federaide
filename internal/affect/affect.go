@@ -1317,6 +1317,7 @@ func evolveStateInPlace(paths *config.Paths, state *InnerState, dtSeconds float6
 		resilience = 1.0
 	}
 	resilience = clamp(resilience, 0.25, 4.0)
+	duration := agent.AffectDurations.Effective()
 	hours := dtSeconds / 3600.0
 
 	var connThresh, purpThresh float64 = 0.60, 0.28
@@ -1329,8 +1330,8 @@ func evolveStateInPlace(paths *config.Paths, state *InnerState, dtSeconds float6
 		}
 		span := ax.Max - ax.Min
 		if isGlobalAffectGroup(ax.LayerGroup) {
-			aHL := math.Max(1.0, ax.AcuteHalfLifeSec)
-			mHL := math.Max(1.0, ax.MoodHalfLifeSec)
+			aHL := math.Max(1.0, ax.AcuteHalfLifeSec*duration.AcuteDuration)
+			mHL := math.Max(1.0, ax.MoodHalfLifeSec*duration.MoodDuration)
 			state.Acute[ax.ID] = clamp(state.Acute[ax.ID]*math.Pow(0.5, dtSeconds/aHL), axisAcuteMin(ax), span)
 			curMood := ax.Baseline
 			if v, ok := state.Mood[ax.ID]; ok {
@@ -1348,18 +1349,18 @@ func evolveStateInPlace(paths *config.Paths, state *InnerState, dtSeconds float6
 			if v, ok := state.Drives[ax.ID]; ok {
 				curD = v
 			}
-			drift := ax.OfflineDriftPerHour
+			drift := ax.OfflineDriftPerHour / duration.DriveDuration
 			if drift > 0.0 {
 				curD = clamp(curD+drift*hours, ax.Min, ax.Max)
 			} else if drift < 0.0 {
 				if curD > ax.Baseline {
 					curD = math.Max(ax.Baseline, curD+drift*hours)
 				} else {
-					dHL := math.Max(1.0, ax.HalfLifeSec)
+					dHL := math.Max(1.0, ax.HalfLifeSec*duration.DriveDuration)
 					curD = ax.Baseline + (curD-ax.Baseline)*math.Pow(0.5, dtSeconds/dHL)
 				}
 			} else {
-				dHL := math.Max(1.0, ax.HalfLifeSec)
+				dHL := math.Max(1.0, ax.HalfLifeSec*duration.DriveDuration)
 				curD = ax.Baseline + (curD-ax.Baseline)*math.Pow(0.5, dtSeconds/dHL)
 			}
 			state.Drives[ax.ID] = clamp(curD, ax.Min, ax.Max)
@@ -1414,8 +1415,8 @@ func evolveStateInPlace(paths *config.Paths, state *InnerState, dtSeconds float6
 				} else if entBias < 0.0 && (ax.ID == "irritation" || ax.ID == "guardedness") {
 					effBase = clamp(ax.Baseline+(-entBias), ax.Min, ax.Max)
 				}
-				aHL := math.Max(1.0, ax.AcuteHalfLifeSec)
-				mHL := math.Max(1.0, ax.MoodHalfLifeSec)
+				aHL := math.Max(1.0, ax.AcuteHalfLifeSec*duration.RelationalAcuteDuration)
+				mHL := math.Max(1.0, ax.MoodHalfLifeSec*duration.RelationalMoodDuration)
 				rdata.Acute[ax.ID] = clamp(rdata.Acute[ax.ID]*math.Pow(0.5, dtSeconds/aHL), axisAcuteMin(ax), span)
 				curM := effBase
 				if v, ok := rdata.Mood[ax.ID]; ok {
@@ -2603,7 +2604,7 @@ INNER LIFE & EMOTIONAL AUTHENTICITY:
   - Your feelings toward the User and each teammate evolve independently through shared experiences and persist across conversations, even when earlier emotional readouts are absent.
   - When an interaction changes how you feel toward a teammate, use their exact roster name as the target of your self-appraisal. For example, if a teammate named Ada spotted a subtle error you missed:
     <AFFECT_UPDATE target="Ada" admiration="+0.08" thought="I appreciated how carefully Ada checked my work" />
-  - Use ` + "`update_inner_life`" + ` to preserve meaningful bonds, shared moments and lasting sentiments about that person.
+  - Use `+"`update_inner_life`"+` to preserve meaningful bonds, shared moments and lasting sentiments about that person.
 - PRIVATE SELF-APPRAISAL (<AFFECT_UPDATE>):
   - At the very end of a visible final text response when an interaction meaningfully moved you, append a compact hidden marker (stripped automatically before the user sees it) with sparse relative deltas (-0.25 to +0.25) on whichever categories shifted and an optional short thought:
     - Self-contained states: calmness, interest, joy, amusement, excitement, satisfaction, relief, awe, entrancement, nostalgia, surprise, confusion, awkwardness, boredom, anxiety, anger, horror, sadness, pride, disappointment, guilt

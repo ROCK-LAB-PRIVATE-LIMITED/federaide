@@ -28,6 +28,8 @@ func TestEditingAnotherAgentPersistsWithoutSwitchingOrLeakingKeys(t *testing.T) 
 		"backup_model secondary-model", "backup_base_url https://secondary.invalid/v1", "backup_api_key fixture-secondary-secret", "use_backup true",
 		"reasoning_effort high", "temperature 0.3", "max_tokens 64000", "token_equivalent_char_number 4.5",
 		"enable_streaming false", "is_capable_vision true", "backstory Review release notes",
+		"acute_duration 0.01", "mood_duration 100", "relational_acute_duration 0.5", "relational_mood_duration 2", "drive_duration 1.25",
+		"acute_duration 0.009", "mood_duration 100.1", "relational_acute_duration NaN", "relational_mood_duration +Inf", "drive_duration 0",
 		"affect_history persistent", "affect_position suffix", "affect_history invalid", "affect_position invalid", "timeout 900", "timeout 0", "timeout -1", "timeout 1.5", "reasoning_effort xhigh", "reasoning_effort two words", "temperature invalid", "max_tokens invalid", "enable_streaming unknown",
 	} {
 		submit("/edit Ada " + setting)
@@ -37,6 +39,9 @@ func TestEditingAnotherAgentPersistsWithoutSwitchingOrLeakingKeys(t *testing.T) 
 	}
 	reloaded := session.NewAgentManager(o.Paths, o.Keystore)
 	a, ok := reloaded.GetAgent("Ada")
+	if a.AffectDurations != (config.AffectDurations{AcuteDuration: 0.01, MoodDuration: 100, RelationalAcuteDuration: 0.5, RelationalMoodDuration: 2, DriveDuration: 1.25}) || o.ActiveAgent().DriveDuration != 1 {
+		t.Fatalf("duration settings changed or leaked: %+v", a.AffectDurations)
+	}
 	if !ok || a.Backstory != "Review release notes" || a.ReasoningEffort != "xhigh" || a.AffectHistory != "persistent" || a.AffectPosition != "suffix" || a.TimeoutSeconds != 900 || a.MaxTokens != 64000 || a.Temperature != 0.3 || a.TokenEquivalentCharNumber != 4.5 || a.EnableStreaming == nil || *a.EnableStreaming || !a.IsCapableVision || !a.UseBackup {
 		t.Fatalf("saved agent differs: %+v", a)
 	}

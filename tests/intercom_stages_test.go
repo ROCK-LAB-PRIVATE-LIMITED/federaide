@@ -532,6 +532,10 @@ func TestIntercomNestedSerialDispatcher(t *testing.T) {
 	intercomGroup(t, calls, "Rita")["Rita"].reply <- "@Ada lead @Rita conclude"
 	intercomGroup(t, calls, "Ada")["Ada"].reply <- "@Cal investigate"
 	intercomGroup(t, calls, "Cal")["Cal"].reply <- "@Ada @Rita reporting @Dan verify"
+	// These are live serial assignments. The final Rita review must still
+	// happen after Dan, separately from the return explicitly requested here.
+	intercomGroup(t, calls, "Ada")["Ada"].reply <- "ada-response"
+	intercomGroup(t, calls, "Rita")["Rita"].reply <- "rita-response"
 	intercomGroup(t, calls, "Dan")["Dan"].reply <- "verified-result"
 	final := intercomGroup(t, calls, "Rita")["Rita"]
 	assertChatMarkers(t, final.Messages, []string{"verified-result"}, nil)
@@ -580,5 +584,88 @@ func TestIntercomParallelThenSelfQueue(t *testing.T) {
 	pair["Ada"].reply <- "one"
 	pair["Ben"].reply <- "two"
 	intercomGroup(t, calls, "Rita")["Rita"].reply <- "combined"
+	waitForChatIdle(t, o)
+}
+
+func TestIntercomSerialConversation(t *testing.T) {
+	o, calls := intercomFixture(t)
+	if err := o.SubmitPrompt("@Rita discuss then @Fox conclude"); err != nil {
+		t.Fatal(err)
+	}
+	current := intercomGroup(t, calls, "Rita")["Rita"]
+	for i := range 6 {
+		current.reply <- "@Ada what do you think?"
+		ada := intercomGroup(t, calls, "Ada")["Ada"]
+		assertChatMarkers(t, ada.Messages, nil, []string{"unavailable for nested dispatch"})
+		if i%2 == 0 {
+			ada.reply <- "@Ben another view?"
+			intercomGroup(t, calls, "Ben")["Ben"].reply <- "@Rita here's my take"
+		} else {
+			ada.reply <- "@Rita here's mine"
+		}
+		current = intercomGroup(t, calls, "Rita")["Rita"]
+		_, steps, _, _ := o.QueueDisplay()
+		if len(steps) != 2 || !steps[0].Active || len(steps[0].Path) != 0 || steps[1].Names[0] != "Fox" {
+			t.Fatalf("round %d: %+v", i, steps)
+		}
+	}
+	current.reply <- "discussion-complete"
+	fox := intercomGroup(t, calls, "Fox")["Fox"]
+	assertChatMarkers(t, fox.Messages, []string{"discussion-complete", "here's my take", "here's mine"}, nil)
+	fox.reply <- "done"
+	waitForChatIdle(t, o)
+}
+
+func TestIntercomSerialReturnResume(t *testing.T) {
+	o, calls := intercomFixture(t)
+	if err := o.SubmitPrompt("start"); err != nil {
+		t.Fatal(err)
+	}
+	intercomGroup(t, calls, "Rita")["Rita"].reply <- "@Ada check @Rita review @Ben close"
+	intercomGroup(t, calls, "Ada")["Ada"].reply <- "@Cal take a look"
+	intercomGroup(t, calls, "Cal")["Cal"].reply <- "@Rita ready"
+	review := intercomGroup(t, calls, "Rita")["Rita"]
+	_, timeline, _, _ := o.QueueTimeline()
+	if len(timeline) != 5 || !timeline[3].Members[0].Active {
+		t.Fatalf("duplicate scheduled return: %+v", timeline)
+	}
+	review.reply <- "@askuser need approval"
+	waitForChatIdle(t, o)
+	if _, pending, paused, _ := o.AgentTurnStatus(); !paused || !slices.Equal(pending, []string{"Rita", "Ben"}) {
+		t.Fatal(pending, paused)
+	}
+	if err := o.SubmitPrompt("@resume approved-fixture"); err != nil {
+		t.Fatal(err)
+	}
+	resumed := intercomGroup(t, calls, "Rita")["Rita"]
+	assertChatMarkers(t, resumed.Messages, []string{"approved-fixture"}, nil)
+	resumed.reply <- "approved"
+	intercomGroup(t, calls, "Ben")["Ben"].reply <- "done"
+	waitForChatIdle(t, o)
+}
+
+func TestIntercomSerialToParallelProtection(t *testing.T) {
+	o, calls := intercomFixture(t)
+	if err := o.SubmitPrompt("@Rita start @Fox finish"); err != nil {
+		t.Fatal(err)
+	}
+	intercomGroup(t, calls, "Rita")["Rita"].reply <- "@Ada lead"
+	intercomGroup(t, calls, "Ada")["Ada"].reply <- "@@Ben @@Cal independent checks @Rita summarize"
+	pair := intercomGroup(t, calls, "Ben", "Cal")
+	pair["Ben"].reply <- "@Dan check"
+	pair["Cal"].reply <- "cal-private @Rita"
+	intercomGroup(t, calls, "Dan")["Dan"].reply <- "@Eve verify"
+	eve := intercomGroup(t, calls, "Eve")["Eve"]
+	assertChatMarkers(t, eve.Messages, nil, []string{"cal-private"})
+	eve.reply <- "@Dan @Ben @Ada @Rita @Cal @@Rita attempted callbacks"
+	review := intercomGroup(t, calls, "Ben")["Ben"]
+	assertChatMarkers(t, review.Messages, []string{"attempted callbacks"}, []string{"cal-private"})
+	review.reply <- "ben-final @Rita"
+	rita := intercomGroup(t, calls, "Rita")["Rita"]
+	assertChatMarkers(t, rita.Messages, []string{"cal-private", "ben-final"}, nil)
+	rita.reply <- "@Ada continue"
+	intercomGroup(t, calls, "Ada")["Ada"].reply <- "@Rita serial again"
+	intercomGroup(t, calls, "Rita")["Rita"].reply <- "done"
+	intercomGroup(t, calls, "Fox")["Fox"].reply <- "finished"
 	waitForChatIdle(t, o)
 }

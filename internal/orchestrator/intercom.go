@@ -22,8 +22,12 @@ type workflow struct {
 	asker            *assignment
 	prompt, lead     string
 	originalStages   int
+	cursor           int // Next root stage, retained across @resume.
 }
 type stage struct {
+	// Root stages run iteratively. Keep their open serial callers for the
+	// timeline and for protection when a handoff starts a parallel group.
+	callers          []string
 	parallel, joined bool
 	members          []*assignment
 }
@@ -56,8 +60,12 @@ type QueueStep struct {
 	Parallel, Review, Active bool
 }
 
-func collectSteps(stages []*stage, path []string, steps *[]QueueStep, showActive bool) {
+func collectSteps(stages []*stage, parentPath []string, steps *[]QueueStep, showActive bool) {
 	for _, s := range stages {
+		path := parentPath
+		if s.callers != nil {
+			path = s.callers
+		}
 		if s.joined {
 			continue
 		}
@@ -189,30 +197,65 @@ func (c *coordinator) run(sm *session.SessionManager) {
 	defer worker.Recover(func() {
 		logTurnFailure(c.hooks, "System", i18n.T("error_turn_worker_stopped", "The turn stopped unexpectedly."))
 	})
-	// Snapshot the root slice under the same lock used to append new
-	// recipients. Check for late submissions atomically with going idle.
-	for start := 0; ; {
+	// Read one root stage at a time. Serial handoffs splice new work directly
+	// after the current stage; concurrent submissions can still append at the end.
+	for {
 		c.turnLock.Lock()
 		if c.flow != c.workflow || c.currentBatchID != c.batch {
 			c.turnLock.Unlock()
 			return
 		}
-		stages := c.stages
-		if start == len(stages) {
+		if c.cursor == len(c.stages) {
 			c.cancelSteeringLocked()
 			c.flow = nil
 			c.turnLock.Unlock()
 			return
 		}
+		current := c.stages[c.cursor]
 		c.turnLock.Unlock()
-		if !c.walk(sm, stages[start:], nil) {
+		if !c.walk(sm, []*stage{current}, current.callers) {
 			if c.ctx.Err() != nil {
-				visitOpenBranches(stages, func(a *assignment) { a.view.DiscardBranch() })
+				visitOpenBranches([]*stage{current}, func(a *assignment) { a.view.DiscardBranch() })
 			}
 			return
 		}
-		start = len(stages)
+		c.turnLock.Lock()
+		c.cursor++
+		c.turnLock.Unlock()
 	}
+}
+
+// A serial reply returns to any earlier speaker without opening another
+// recursive frame. Each pending sibling retains its own original caller path.
+// Called under turnLock only for a completed serial turn outside any fork.
+func (c *coordinator) enqueueSerialLocked(a *assignment) {
+	if len(a.children) == 0 {
+		return
+	}
+	next := c.cursor + 1
+	path := c.stages[c.cursor].callers
+	extended := append(path[:len(path):len(path)], a.name)
+	children := a.children
+	a.children = nil
+	for i, s := range children {
+		s.callers = extended
+		if s.parallel {
+			continue
+		}
+		name := s.members[0].name
+		if at := slices.Index(extended, name); at >= 0 {
+			s.callers = extended[:at:at]
+			// Reuse only an adjacent, already scheduled return. Leave explicit
+			// repeats, parallel stages and any intervening work in declaration order.
+			if i == len(children)-1 && name != a.name && next < len(c.stages) {
+				pending := c.stages[next]
+				if !pending.parallel && pending.members[0].name == name {
+					children = children[:i]
+				}
+			}
+		}
+	}
+	c.stages = slices.Insert(c.stages, next, children...)
 }
 
 func (c *coordinator) walk(parent *session.SessionManager, stages []*stage, blocked []string) bool {
@@ -229,9 +272,9 @@ func (c *coordinator) walk(parent *session.SessionManager, stages []*stage, bloc
 			if s.parallel {
 				reserved = append(reserved, a.name)
 			}
-			// Protect every dispatcher on the open branch, including
-			// serial intermediaries, regardless of who finished first.
-			if a.origin != "" && a.origin != a.name && !slices.Contains(reserved, a.origin) {
+			// Root callers are already captured on the stage. Inside a fork
+			// every dispatcher stays protected, even along a serial chain.
+			if parent.IsBranch() && a.origin != "" && a.origin != a.name && !slices.Contains(reserved, a.origin) {
 				reserved = append(reserved, a.origin)
 			}
 			if a.done || a.review {
@@ -394,7 +437,7 @@ func (c *coordinator) execute(ctx context.Context, a *assignment, parallel bool,
 	if parallel || a.review {
 		hint += "\nThis parallel branch is isolated. Return your findings in plain text. The harness runs the remaining stages."
 	}
-	if len(blocked) > 0 {
+	if a.view.IsBranch() && len(blocked) > 0 {
 		hint += "\nResults are delivered automatically. These agents are unavailable for nested dispatch in this branch: " + strings.Join(blocked, ", ") + "."
 	}
 	for {
@@ -407,7 +450,7 @@ func (c *coordinator) execute(ctx context.Context, a *assignment, parallel bool,
 				if name == a.name {
 					return parallel || a.review || len(accepted) == 0
 				}
-				if slices.Contains(blocked, name) {
+				if (a.view.IsBranch() || p.Parallel) && slices.Contains(blocked, name) {
 					logTo(c.hooks, a.name, i18n.Tf("intercom_blocked", "Cannot dispatch %s again inside their own delegation or parallel group.", name))
 					return true
 				}
@@ -442,7 +485,9 @@ func (c *coordinator) execute(ctx context.Context, a *assignment, parallel bool,
 			c.turnLock.Unlock()
 			continue
 		}
-		if (parallel || a.review) && len(a.children) > 0 {
+		if !a.view.IsBranch() {
+			c.enqueueSerialLocked(a)
+		} else if (parallel || a.review) && len(a.children) > 0 {
 			a.returnDue = true
 		}
 		a.done = true
@@ -520,8 +565,12 @@ func (o *Orchestrator) QueueTimeline() (running []string, steps []TimelineStep, 
 	return running, steps, paused, o.busyLocked()
 }
 
-func appendTimeline(out []TimelineStep, stages []*stage, path []string) []TimelineStep {
+func appendTimeline(out []TimelineStep, stages []*stage, parentPath []string) []TimelineStep {
 	for _, s := range stages {
+		path := parentPath
+		if s.callers != nil {
+			path = s.callers
+		}
 		group := TimelineStep{Path: path, Parallel: s.parallel}
 		for _, a := range s.members {
 			group.Members = append(group.Members, TimelineMember{a.name, a.running && !a.review})

@@ -584,6 +584,17 @@
 /edit Rita mood_resilience 1.5
 /edit Rita enable_emotions no
 /edit Rita enable_emotions yes</code></pre>
+<h3>How long feelings last</h3>
+<p>In the terminal, Mobile and Desktop, use <code>/edit</code> in chat. Type <code>/edit Rita </code> with a trailing space to see Rita’s current values. Each multiplier accepts 0.01 to 100. Set it to 1 to restore the usual timing. A value of 2 doubles the duration, while 0.5 halves it.</p>
+<ul>
+<li><code>acute_duration</code> controls how quickly immediate emotional reactions fade.</li>
+<li><code>mood_duration</code> controls how long the underlying mood lingers.</li>
+<li><code>relational_acute_duration</code> and <code>relational_mood_duration</code> control immediate and lingering feelings toward individual people or teammates.</li>
+<li><code>drive_duration</code> scales both decay and hourly drift of drives such as curiosity and fatigue.</li>
+</ul>
+<p>For example, these settings let Rita’s immediate reactions fade quickly while her longer-term feelings toward teammates linger.</p>
+<pre><code>/edit Rita acute_duration 0.5
+/edit Rita relational_mood_duration 2</code></pre>
 <h3>Emotional history and placement</h3>
 <p>In Mobile and Desktop, open <strong>Manage Active Agent → Inner Life</strong>. In the terminal, use <code>/edit</code>. Both settings are independent for each agent.</p>
 <p><strong>Emotional history</strong> defaults to <code>ephemeral</code>. The agent sees a current readout. With <code>persistent</code>, the agent keeps a dated readout from the start of each turn, including its feelings, needs and relevant sentiments. Only the latest readout describes current triggers. Earlier ones use context space until history compression removes those turns.</p>
@@ -717,7 +728,7 @@ active theme. Open either picker directly with <code>/settings user_message_high
 <p>The queue highlights agents as they work and expands when they delegate. Each parallel branch sees its own conversation until the group finishes. Later stages wait for every branch to finish or exhaust its retries, then use the available results.</p>
 <h3>Who gets the next turn?</h3>
 <p>Nested work runs before the enclosing queue continues. Even a lone <code>@@Maya</code> starts a parallel stage. If Maya delegates, she automatically gets a review turn after her delegates finish. A serial handoff has no automatic return. A dispatching agent can put its own name later in the serial queue to review the result.</p>
-<p>Agents cannot call an ancestor dispatcher or another member of an open parallel group back into their branch. Mentions in examples and code can trigger real turns. Write <code>at_Maya</code> or <code>atat_Maya</code> when discussing the syntax.</p>
+<p>In a serial conversation, any agent can pass the turn back to an earlier speaker with <code>@</code>. If that speaker is already scheduled to return immediately, the queue uses that turn. Inside a parallel branch, even serial delegates cannot call an ancestor dispatcher or another member of an open parallel group. Mentions in examples and code can trigger real turns. Write <code>at_Maya</code> or <code>atat_Maya</code> when discussing the syntax.</p>
 <p>An agent can send <code>@user</code> or <code>@askuser</code> to stop the whole tree. Send <code>@resume</code> followed by your answer to continue the paused queue. For a question that can wait, an agent can use the clarification tool.</p>
         </section>
 

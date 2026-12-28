@@ -162,6 +162,27 @@ type VoiceTTSRoute struct {
 	Guidance    *bool  `json:"guidance,omitempty"`
 }
 
+// AffectDurations scales elapsed-time dynamics independently of reaction strength.
+type AffectDurations struct {
+	AcuteDuration           float64 `json:"acute_duration"`
+	MoodDuration            float64 `json:"mood_duration"`
+	RelationalAcuteDuration float64 `json:"relational_acute_duration"`
+	RelationalMoodDuration  float64 `json:"relational_mood_duration"`
+	DriveDuration           float64 `json:"drive_duration"`
+}
+
+func ValidDurationMultiplier(v float64) bool { return v >= 0.01 && v <= 100 }
+
+// Older agents and zero-value configurations use the original timing.
+func (d AffectDurations) Effective() AffectDurations {
+	for _, v := range []*float64{&d.AcuteDuration, &d.MoodDuration, &d.RelationalAcuteDuration, &d.RelationalMoodDuration, &d.DriveDuration} {
+		if !ValidDurationMultiplier(*v) {
+			*v = 1
+		}
+	}
+	return d
+}
+
 type AgentConfig struct {
 	VoxFederaide              string   `json:"voxfederaide,omitempty"`
 	VoxFederaideTTS           *bool    `json:"voxfederaide_tts,omitempty"`
@@ -199,9 +220,10 @@ type AgentConfig struct {
 	EnableEmotions            bool     `json:"enable_emotions"`
 	EmotionalSensitivity      float64  `json:"emotional_sensitivity"`
 	MoodResilience            float64  `json:"mood_resilience"`
-	AffectHistory             string   `json:"affect_history"`
-	AffectPosition            string   `json:"affect_position"`
-	EmotionalExpressiveness   string   `json:"emotional_expressiveness"`
+	AffectDurations
+	AffectHistory           string `json:"affect_history"`
+	AffectPosition          string `json:"affect_position"`
+	EmotionalExpressiveness string `json:"emotional_expressiveness"`
 
 	VoiceTTSRoutes map[string]VoiceTTSRoute `json:"voice_tts_routes,omitempty"`
 }
@@ -319,6 +341,7 @@ func DefaultAgentConfig(name string) AgentConfig {
 		EnableEmotions:            true,
 		EmotionalSensitivity:      1.0,
 		MoodResilience:            1.0,
+		AffectDurations:           AffectDurations{}.Effective(),
 		AffectHistory:             "ephemeral", AffectPosition: "prefix",
 		EmotionalExpressiveness: "balanced",
 	}

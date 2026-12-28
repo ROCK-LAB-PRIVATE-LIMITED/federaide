@@ -143,3 +143,39 @@ func TestRegressionInnerLife(t *testing.T) {
 		t.Fatal("disabled agent still processes emotions")
 	}
 }
+
+func TestAgentDurationMultipliers(t *testing.T) {
+	schema := DefaultAffectSchema()
+	paths := config.NewPaths(t.TempDir())
+	agent := config.DefaultAgentConfig("Ada")
+	// At one hour, these factors give each of the four emotional layers a
+	// one-hour half-life. Both upward and downward drive drift run at half speed.
+	agent.AffectDurations = config.AffectDurations{AcuteDuration: 4, MoodDuration: 0.1, RelationalAcuteDuration: 3, RelationalMoodDuration: 1.0 / 24, DriveDuration: 2}
+	advance := func(a config.AgentConfig, fatigue float64) InnerState {
+		s := makeFreshState(schema)
+		s.Acute["joy"], s.Mood["joy"] = 1, 1
+		s.Relations["User"].Acute["admiration"], s.Relations["User"].Mood["admiration"] = 1, 1
+		s.Drives["mental_fatigue"] = fatigue
+		evolveStateInPlace(paths, &s, 3600, a, schema, true)
+		return s
+	}
+	s := advance(agent, 0.7)
+	near := func(label string, got, want float64) {
+		if math.Abs(got-want) > 1e-9 {
+			t.Errorf("%s got %v want %v", label, got, want)
+		}
+	}
+	near("acute", s.Acute["joy"], .5)
+	near("mood", s.Mood["joy"], .5)
+	near("relational acute", s.Relations["User"].Acute["admiration"], .5)
+	near("relational mood", s.Relations["User"].Mood["admiration"], .5)
+	near("rising drive", s.Drives["curiosity"], .4075)
+	near("falling drive", s.Drives["mental_fatigue"], .6)
+	near("drive decay", advance(agent, 0).Drives["mental_fatigue"], .1-.1*math.Pow(.5, 1.0/8))
+	for _, a := range []config.AgentConfig{config.DefaultAgentConfig("Other"), {Name: "Legacy"}} {
+		original := advance(a, .7)
+		near("default acute", original.Acute["joy"], .0625)
+		near("default mood", original.Mood["joy"], math.Pow(.5, .1))
+		near("default drive", original.Drives["mental_fatigue"], .5)
+	}
+}

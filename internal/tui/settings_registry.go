@@ -719,6 +719,28 @@ func affectChoice(key, invalid string, field func(*config.AgentConfig) *string, 
 	}
 }
 
+func durationSetting(key string, field func(*config.AffectDurations) *float64) agentSettingSpec {
+	current := func(a config.AgentConfig) string {
+		d := a.AffectDurations.Effective()
+		return strconv.FormatFloat(*field(&d), 'f', -1, 64) + "×"
+	}
+	const bounds = "0.01–100×"
+	return agentSettingSpec{key: key,
+		completion: func(a config.AgentConfig, _ CompletionContext) cmdNode {
+			return cmdNode{Desc: currentDesc(bounds, current(a)), NeedsArg: true, Children: settingValueHint(bounds, current(a))}
+		},
+		format: func(a config.AgentConfig, _, _ bool) string { return current(a) },
+		apply: func(edit agentSettingEdit) agentSettingResult {
+			v, err := strconv.ParseFloat(edit.value, 64)
+			if err != nil || !config.ValidDurationMultiplier(v) {
+				return agentSettingResult{cmd: edit.model.showToast(toastError, key+" "+bounds), done: true}
+			}
+			*field(&edit.agent.AffectDurations) = v
+			return agentSettingResult{message: fmt.Sprintf(uiText("agent_setting_updated"), edit.agent.Name, key, current(*edit.agent))}
+		},
+	}
+}
+
 var agentSettingSpecs = []agentSettingSpec{
 	{key: "name",
 		completion: func(ag config.AgentConfig, _ CompletionContext) cmdNode {
@@ -1034,6 +1056,11 @@ var agentSettingSpecs = []agentSettingSpec{
 			return agentSettingResult{message: fmt.Sprintf("%s emotional_sensitivity = %.2f", target.Name, f)}
 		},
 	},
+	durationSetting("acute_duration", func(d *config.AffectDurations) *float64 { return &d.AcuteDuration }),
+	durationSetting("mood_duration", func(d *config.AffectDurations) *float64 { return &d.MoodDuration }),
+	durationSetting("relational_acute_duration", func(d *config.AffectDurations) *float64 { return &d.RelationalAcuteDuration }),
+	durationSetting("relational_mood_duration", func(d *config.AffectDurations) *float64 { return &d.RelationalMoodDuration }),
+	durationSetting("drive_duration", func(d *config.AffectDurations) *float64 { return &d.DriveDuration }),
 	{key: "mood_resilience",
 		completion: func(ag config.AgentConfig, _ CompletionContext) cmdNode {
 			return cmdNode{Desc: fmt.Sprintf(uiText("mood_resilience_cur_2f"), ag.MoodResilience), NeedsArg: true, Children: settingValueHint("<0.25..4.0>", fmt.Sprintf("%.2f", ag.MoodResilience))}

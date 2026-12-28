@@ -51,6 +51,9 @@ func TestSlashCurrentValues(t *testing.T) {
 	check("/mouse", "/mouse", settingBoolText(true))
 	check("/yolo", "/yolo", "✓")
 	check("/edit ", "provider", "openai")
+	check("/edit mood_duration", "mood_duration", "1×")
+	ctx.ActiveAgent.MoodDuration = 2.5
+	check("/edit mood_duration", "mood_duration", "2.5×")
 	check("/edit provider ", "openai", "✓")
 	if !iphoneMode.Load() {
 		check("/voice ", "server", "voice.test")
