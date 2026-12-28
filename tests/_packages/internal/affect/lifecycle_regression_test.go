@@ -7,6 +7,26 @@ import (
 	"testing"
 )
 
+func TestRelationshipGuidance(t *testing.T) {
+	p := config.NewPaths(t.TempDir())
+	a := config.DefaultAgentConfig("Rita")
+	a.EnableEmotions = true
+	for _, mode := range []string{"ephemeral", "persistent"} {
+		a.AffectHistory = mode
+		prompt := GetSystemPromptSection(p, a, false)
+		if !strings.Contains(prompt, "persist across conversations") || !strings.Contains(prompt, `<AFFECT_UPDATE target="Ada"`) {
+			t.Errorf("missing relationship guidance in %s mode", mode)
+		}
+	}
+	if GetSystemPromptSection(p, a, true) != "" {
+		t.Error("unexpected guidance in no-memory chat")
+	}
+	a.EnableEmotions = false
+	if GetSystemPromptSection(p, a, false) != "" {
+		t.Error("unexpected guidance with emotions disabled")
+	}
+}
+
 func TestRegressionInnerLife(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

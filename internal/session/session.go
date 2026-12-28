@@ -55,7 +55,7 @@ Here in FEDERaiDE, you are valued for your unique personality, skills and insigh
 When helping the user with FEDERaiDE itself, consult the live user manual at https://federaide.rocklab.in/manual.html
 
 OPERATIONAL RULES:
-1. Use the latest message timestamp for the date and time. Earlier timestamps describe when those messages were sent. Dispatch notes apply only to the turn they accompany.
+1. Use the latest message timestamp for the date and time. Earlier timestamps describe when those messages were sent. The harness supplies message timestamps automatically. Never append one to your reply yourself. Dispatch notes apply only to the turn they accompany.
    {platform}
 2. You are a Specialist Agent. Your aim is to fulfill the user's instructions as best as possible, given your abilities. Use the team backstories below to decide who should contribute to each new task.
 3. CONTINUOUS EXECUTION MANDATE:
@@ -1047,9 +1047,7 @@ func (sm *SessionManager) appendTargeted(agentName string, msg HistoryMessage) {
 		sm.branch.events = append(sm.branch.events, branchEvent{sender: agentName, targeted: true, msg: msg})
 	}
 	sm.activeSessions[agentName] = append(history, msg)
-	if sm.backgroundState != nil && sm.backgroundState.Memory && sm.mem != nil {
-		go sm.mem.IndexMessage(agentName, sm.CurrentSessionID(), len(history), StripUserPromptTime(msg.Content), "", nil)
-	}
+	sm.indexAppended(agentName, sm.activeSessions[agentName], len(history))
 	sm.saveSessionLocked(agentName)
 }
 
@@ -1178,6 +1176,7 @@ func (sm *SessionManager) JoinConversation(fromAgentName string, toAgent config.
 }
 
 func (sm *SessionManager) syncHistoryDelta(srcName string, srcHist []HistoryMessage, dstAgent config.AgentConfig, dstHist []HistoryMessage) []HistoryMessage {
+	startLen := len(dstHist)
 	dstName := dstAgent.Name
 	noAffect := sm.AffectDisabled()
 	existing := make(map[string]bool, len(dstHist))
@@ -1264,7 +1263,23 @@ func (sm *SessionManager) syncHistoryDelta(srcName string, srcHist []HistoryMess
 			}
 		}
 	}
+	sm.indexAppended(dstName, dstHist, startLen)
 	return dstHist
+}
+
+// Index only what actually reached this participant. Branches publish on join.
+func (sm *SessionManager) indexAppended(agent string, hist []HistoryMessage, start int) {
+	if sm.mem == nil || sm.branch != nil || sm.IsNoMemory() || start >= len(hist) {
+		return
+	}
+	sid := sm.CurrentSessionID()
+	indexer := sm.mem.HistoryIndexer()
+	appended := append([]HistoryMessage(nil), hist[start:]...)
+	go func() {
+		for offset, msg := range appended {
+			indexer.IndexHistoryMessage(agent, sid, start+offset, msg.Role, msg.Content, "", msg.AffectSnapshot)
+		}
+	}()
 }
 
 func (sm *SessionManager) BroadcastMessage(senderName, content string, isAI bool, toolOutputs []ToolOutputRecord, toolCalls []ToolCallRecord, affectSnapshot *affect.AffectSnapshot) {
@@ -1341,8 +1356,7 @@ func (sm *SessionManager) BroadcastTurn(senderName string, isAI bool, msg Histor
 		msg.ToolOutputs = publicOutputs
 		sm.branch.events = append(sm.branch.events, branchEvent{sender: senderName, ai: isAI, msg: msg})
 	}
-	isNoMem, noAffect := sm.IsNoMemory(), sm.AffectDisabled()
-	sessIDCopy := sm.CurrentSessionID()
+	noAffect := sm.AffectDisabled()
 	for agentName, hist := range sm.activeSessions {
 		msgIdx := len(hist)
 		if isAI {
@@ -1354,9 +1368,6 @@ func (sm *SessionManager) BroadcastTurn(senderName string, isAI bool, msg Histor
 					ToolOutputs:    publicOutputs,
 					AffectSnapshot: affectSnapshot,
 				})
-				if !isNoMem && sm.mem != nil {
-					go sm.mem.IndexMessage(agentName, sessIDCopy, msgIdx, content, "", affectSnapshot)
-				}
 			} else {
 				peerAgent, ok := sm.agentMgr.GetAgent(agentName)
 				if !ok {
@@ -1393,17 +1404,19 @@ func (sm *SessionManager) BroadcastTurn(senderName string, isAI bool, msg Histor
 			}
 		} else {
 			hist = append(hist, HistoryMessage{Role: "human", Content: content})
-			if !isNoMem && sm.mem != nil {
-				go sm.mem.IndexMessage(agentName, sessIDCopy, msgIdx, content, "", nil)
-			}
 		}
 		sm.activeSessions[agentName] = hist
+		sm.indexAppended(agentName, hist, msgIdx)
 		sm.saveSessionLocked(agentName)
 	}
 }
 
 func (sm *SessionManager) SyncAllSessions() {
 	defer worker.Recover(nil)
+	var indexer memory.HistoryIndexer
+	if sm.mem != nil {
+		indexer = sm.mem.HistoryIndexer()
+	}
 
 	for _, sDir := range []string{sm.paths.SessionsDir(), sm.paths.NoMemSessionsDir()} {
 		entries, err := os.ReadDir(sDir)
@@ -1441,9 +1454,7 @@ func (sm *SessionManager) SyncAllSessions() {
 					continue
 				}
 				if sDir == sm.paths.SessionsDir() && sm.mem != nil && sm.mem.CanEmbed() && strings.TrimSpace(msg.Content) != "" {
-					if !sm.mem.IsIndexed(agentName, sessionID, idx) {
-						sm.mem.IndexMessage(agentName, sessionID, idx, msg.Content, "", msg.AffectSnapshot)
-					}
+					indexer.SyncHistoryMessage(agentName, sessionID, idx, msg.Role, msg.Content, msg.AffectSnapshot)
 				}
 				for _, out := range msg.ToolOutputs {
 					if out.GlobalID != 0 {

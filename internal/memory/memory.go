@@ -394,6 +394,7 @@ MEMORY MANAGEMENT RULES:
 // =========================================================================
 
 type SearchMatch struct {
+	Speaker       string
 	ID            int64
 	Text          string
 	Score         float64
@@ -464,9 +465,10 @@ func (e *Engine) Reconnect(dbPath string) error {
 			vector BLOB,
 			affect_json TEXT,
 			salience REAL DEFAULT 0.0,
+ speaker TEXT,
 			timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
 		);`,
-		`CREATE INDEX IF NOT EXISTS idx_agent ON embeddings(agent_name);`,
+		`CREATE INDEX IF NOT EXISTS idx_agent_message ON embeddings(agent_name,session_id,message_idx);`,
 	}
 	for _, s := range stmts {
 		if _, err := conn.Exec(s); err != nil {
@@ -486,6 +488,12 @@ func (e *Engine) Reconnect(dbPath string) error {
 			}
 		}
 		_ = rows.Close()
+	}
+	if !cols["speaker"] {
+		if _, err := conn.Exec("ALTER TABLE embeddings ADD COLUMN speaker TEXT"); err != nil {
+			_ = conn.Close()
+			return err
+		}
 	}
 	if !cols["affect_json"] {
 		_, _ = conn.Exec(`ALTER TABLE embeddings ADD COLUMN affect_json TEXT;`)
@@ -711,6 +719,23 @@ func cosineSimilarity(a, b []float64) float64 {
 }
 
 func (e *Engine) IndexMessage(agentName, sessionID string, messageIdx int, text, modelName string, affectSnapshot *affect.AffectSnapshot) {
+	e.HistoryIndexer().IndexHistoryMessage(agentName, sessionID, messageIdx, "", text, modelName, affectSnapshot)
+}
+
+// HistoryIndexer binds asynchronous writes to the database that received the
+// turn. An embedding request can finish after the user switches teams.
+type HistoryIndexer struct {
+	*Engine
+	target *sql.DB
+}
+
+func (e *Engine) HistoryIndexer() HistoryIndexer {
+	e.dbMu.Lock()
+	defer e.dbMu.Unlock()
+	return HistoryIndexer{e, e.conn}
+}
+
+func (e HistoryIndexer) IndexHistoryMessage(agentName, sessionID string, messageIdx int, role, text, modelName string, affectSnapshot *affect.AffectSnapshot) {
 	defer worker.Recover(nil)
 	if !e.CanEmbed() || strings.TrimSpace(text) == "" || strings.HasPrefix(sessionID, "sess_nomem_") {
 		return
@@ -727,19 +752,32 @@ func (e *Engine) IndexMessage(agentName, sessionID string, messageIdx int, text,
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	_ = e.indexMessageErr(ctx, agentName, sessionID, messageIdx, text, modelName, affectSnapshot, 0, nil)
+	_ = e.indexMessageErr(ctx, agentName, sessionID, messageIdx, text, modelName, messageSpeaker(agentName, role, text), affectSnapshot, 0, nil)
+}
+
+func (e HistoryIndexer) SyncHistoryMessage(agent, sess string, idx int, role, text string, snapshot *affect.AffectSnapshot) {
+	if indexed, missing := e.indexStatus(agent, sess, idx); !indexed {
+		e.IndexHistoryMessage(agent, sess, idx, role, text, "", snapshot)
+	} else if missing {
+		e.backfillSpeaker(agent, sess, idx, role, text)
+	}
 }
 
 func (e *Engine) IsIndexed(agentName, sessionID string, messageIdx int) bool {
+	indexed, _ := e.indexStatus(agentName, sessionID, messageIdx)
+	return indexed
+}
+
+func (e *Engine) indexStatus(agentName, sessionID string, messageIdx int) (bool, bool) {
 	e.dbMu.Lock()
 	defer e.dbMu.Unlock()
 	if e.conn == nil {
-		return false
+		return false, false
 	}
-	var one int
-	err := e.conn.QueryRow(`SELECT 1 FROM embeddings WHERE agent_name = ? AND session_id = ? AND message_idx = ? LIMIT 1`,
-		agentName, sessionID, messageIdx).Scan(&one)
-	return err == nil
+	var missing bool
+	err := e.conn.QueryRow(`SELECT COUNT(speaker)<COUNT(*) FROM embeddings WHERE agent_name = ? AND session_id = ? AND message_idx = ? HAVING COUNT(*)>0`,
+		agentName, sessionID, messageIdx).Scan(&missing)
+	return err == nil, missing
 }
 
 func (e *Engine) Search(ctx context.Context, agentName, query string, limit int, excludeSessionID string, queryAffect *affect.AffectSnapshot) ([]SearchMatch, error) {
@@ -761,10 +799,10 @@ func (e *Engine) Search(ctx context.Context, agentName, query string, limit int,
 	}
 	var rows *sql.Rows
 	if excludeSessionID != "" {
-		rows, err = e.conn.Query(`SELECT id, text, vector, session_id, message_idx, affect_json, salience FROM embeddings WHERE agent_name = ? AND session_id != ?`,
+		rows, err = e.conn.Query(`SELECT id, text, vector, session_id, message_idx, affect_json, salience, COALESCE(speaker, 'Unknown') FROM embeddings WHERE agent_name = ? AND session_id != ?`,
 			agentName, excludeSessionID)
 	} else {
-		rows, err = e.conn.Query(`SELECT id, text, vector, session_id, message_idx, affect_json, salience FROM embeddings WHERE agent_name = ?`,
+		rows, err = e.conn.Query(`SELECT id, text, vector, session_id, message_idx, affect_json, salience, COALESCE(speaker, 'Unknown') FROM embeddings WHERE agent_name = ?`,
 			agentName)
 	}
 	if err != nil {
@@ -778,12 +816,12 @@ func (e *Engine) Search(ctx context.Context, agentName, query string, limit int,
 	var matches []SearchMatch
 	for rows.Next() {
 		var id int64
-		var text, sessID string
+		var text, sessID, speaker string
 		var msgIdx int
 		var blob []byte
 		var affNull sql.NullString
 		var rowSal sql.NullFloat64
-		if scanErr := rows.Scan(&id, &text, &blob, &sessID, &msgIdx, &affNull, &rowSal); scanErr != nil {
+		if scanErr := rows.Scan(&id, &text, &blob, &sessID, &msgIdx, &affNull, &rowSal, &speaker); scanErr != nil {
 			continue
 		}
 		vec := bytesToFloat64s(blob)
@@ -809,6 +847,7 @@ func (e *Engine) Search(ctx context.Context, agentName, query string, limit int,
 			affLbl = rowAffect.Label
 		}
 		matches = append(matches, SearchMatch{
+			Speaker:       speaker,
 			ID:            id,
 			Text:          text,
 			Score:         score,
@@ -870,10 +909,7 @@ func RetrieveEpisodicMemory(
 		if msg.Role == "system" {
 			continue
 		}
-		roleDisp := "Agent"
-		if msg.Role == "human" {
-			roleDisp = "User"
-		}
+		roleDisp := messageSpeaker(agent.Name, msg.Role, msg.Content)
 		txt := msg.Content
 		for _, out := range msg.ToolOutputs {
 			c := out.Content

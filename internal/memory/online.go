@@ -29,6 +29,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -615,11 +616,45 @@ func (e *Engine) embeddingRowStats(expectedDim int) (totalRows int, mismatchRows
 	return totalRows, mismatchRows
 }
 
-func (e *Engine) indexMessageErr(
+var peerHeader = regexp.MustCompile(`^<AGENT_INTERCOM\s+sender="([^"]+)"[^>]*>`)
+var toolHeader = regexp.MustCompile(`^<AGENT_INTERCOM_TOOL_RESPONSE agent="([^"]+)" tool="([^"]+)"`)
+
+// Attribute the entire message before sentence splitting. Only received messages
+// carry trusted intercom envelopes. An assistant may quote one in its own reply.
+func messageSpeaker(agent, role, text string) string {
+	if strings.HasPrefix(text, "### [SYSTEM HISTORICAL RECALL SUMMARY]") || strings.HasPrefix(text, "### [Images preserved from compressed history]") {
+		return "Session summary"
+	}
+	switch role {
+	case "ai", "assistant":
+		return agent + " (self)"
+	case "human", "user":
+		if m := peerHeader.FindStringSubmatch(text); m != nil {
+			return m[1] + " (teammate)"
+		}
+		if m := toolHeader.FindStringSubmatch(text); m != nil {
+			return "Tool " + m[2] + " via " + m[1]
+		}
+		return "User"
+	}
+	return "Unknown"
+}
+
+// Older indexes have no speaker. A history index may have been reused after
+// compression, so only label sentences still present in the saved message.
+func (e HistoryIndexer) backfillSpeaker(agent, sess string, idx int, role, text string) {
+	e.dbMu.Lock()
+	defer e.dbMu.Unlock()
+	if e.conn != nil && e.conn == e.target {
+		_, _ = e.conn.Exec(`UPDATE embeddings SET speaker=? WHERE agent_name=? AND session_id=? AND message_idx=? AND speaker IS NULL AND instr(?,text)>0`, messageSpeaker(agent, role, text), agent, sess, idx, text)
+	}
+}
+
+func (e HistoryIndexer) indexMessageErr(
 	ctx context.Context,
 	agentName, sessionID string,
 	messageIdx int,
-	text, modelName string,
+	text, modelName, speaker string,
 	affectSnapshot *affect.AffectSnapshot,
 	maxRetries int,
 	onRetry func(attempt, maxAttempts int, delay time.Duration, reason string),
@@ -673,7 +708,7 @@ func (e *Engine) indexMessageErr(
 
 	e.dbMu.Lock()
 	defer e.dbMu.Unlock()
-	if e.conn == nil {
+	if e.conn == nil || e.conn != e.target {
 		return nil
 	}
 	e.ensureMetaTableLocked()
@@ -692,14 +727,21 @@ func (e *Engine) indexMessageErr(
 		}
 		salience = affectSnapshot.Salience
 	}
-	stmt, err := tx.Prepare(`INSERT INTO embeddings (agent_name, session_id, message_idx, sentence_idx, text, vector, affect_json, salience) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+	// A startup scan and a live delivery can finish concurrently. Match each
+	// sentence since compression can reuse an index for a different message.
+	stmt, err := tx.Prepare(`INSERT INTO embeddings (agent_name, session_id, message_idx, sentence_idx, text, vector, affect_json, salience, speaker)
+ SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9 WHERE NOT EXISTS (
+ SELECT 1 FROM embeddings WHERE agent_name=?1 AND session_id=?2 AND message_idx=?3 AND sentence_idx=?4 AND text=?5 AND speaker=?9)`)
 	if err != nil {
 		_ = tx.Rollback()
 		return err
 	}
 	defer stmt.Close()
 	for sIdx, res := range results {
-		_, _ = stmt.Exec(agentName, sessionID, messageIdx, sIdx, res.Text, float64sToBytes(res.Vector), affJSON, salience)
+		if _, err = stmt.Exec(agentName, sessionID, messageIdx, sIdx, res.Text, float64sToBytes(res.Vector), affJSON, salience, speaker); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
 	}
 	return tx.Commit()
 }
@@ -735,7 +777,7 @@ func (e *Engine) SearchToolOutput(ctx context.Context, agentName, query, current
 		if res.AffectLabel != "" {
 			feelTag = fmt.Sprintf(" [Feeling: %s]", res.AffectLabel)
 		}
-		sb.WriteString(fmt.Sprintf("%d. [Relevance: %d%%]%s (Session: %s)\n   \"%s\"\n\n", i+1, pct, feelTag, res.SessionID, res.Text))
+		sb.WriteString(fmt.Sprintf("%d. [Speaker: %s] [Relevance: %d%%]%s (Session: %s)\n   \"%s\"\n\n", i+1, res.Speaker, pct, feelTag, res.SessionID, res.Text))
 	}
 	return sb.String()
 }
@@ -795,6 +837,7 @@ func (e *Engine) ReindexAllSessionsProgress(
 		return ReindexResult{}, err
 	}
 	type msgTask struct {
+		role   string
 		agent  string
 		sess   string
 		idx    int
@@ -826,7 +869,7 @@ func (e *Engine) ReindexAllSessionsProgress(
 			if msg.Role == "system" || strings.TrimSpace(msg.Content) == "" {
 				continue
 			}
-			tasksList = append(tasksList, msgTask{agent: agentName, sess: sessID, idx: idx, text: strings.TrimSpace(msg.Content), affect: msg.AffectSnapshot})
+			tasksList = append(tasksList, msgTask{role: msg.Role, agent: agentName, sess: sessID, idx: idx, text: strings.TrimSpace(msg.Content), affect: msg.AffectSnapshot})
 		}
 	}
 
@@ -846,7 +889,8 @@ func (e *Engine) ReindexAllSessionsProgress(
 		sess  string
 		idx   int
 	}
-	doneSet := map[msgKey]bool{}
+	missingSpeaker := map[msgKey]bool{}
+	indexer := e.HistoryIndexer()
 
 	e.dbMu.Lock()
 	var prevSig string
@@ -872,18 +916,23 @@ func (e *Engine) ReindexAllSessionsProgress(
 	}
 
 	e.dbMu.Lock()
+	if e.conn != indexer.target {
+		e.dbMu.Unlock()
+		return ReindexResult{}, errors.New("team changed during indexing")
+	}
 	if e.conn != nil {
 		e.ensureMetaTableLocked()
 		if needWipe {
 			_, _ = e.conn.Exec(`DELETE FROM embeddings;`)
 			_, _ = e.conn.Exec(`VACUUM;`)
 		} else {
-			if rows, qErr := e.conn.Query(`SELECT DISTINCT agent_name, session_id, message_idx FROM embeddings`); qErr == nil {
+			if rows, qErr := e.conn.Query(`SELECT agent_name, session_id, message_idx, COUNT(speaker) < COUNT(*) FROM embeddings GROUP BY agent_name, session_id, message_idx`); qErr == nil {
 				for rows.Next() {
 					var a, s string
 					var idx int
-					if rows.Scan(&a, &s, &idx) == nil {
-						doneSet[msgKey{agent: a, sess: s, idx: idx}] = true
+					var missing bool
+					if rows.Scan(&a, &s, &idx, &missing) == nil {
+						missingSpeaker[msgKey{agent: a, sess: s, idx: idx}] = missing
 					}
 				}
 				_ = rows.Close()
@@ -901,7 +950,10 @@ func (e *Engine) ReindexAllSessionsProgress(
 	var pending []msgTask
 	skipped := 0
 	for _, t := range tasksList {
-		if doneSet[msgKey{agent: t.agent, sess: t.sess, idx: t.idx}] {
+		if missing, ok := missingSpeaker[msgKey{agent: t.agent, sess: t.sess, idx: t.idx}]; ok {
+			if missing {
+				indexer.backfillSpeaker(t.agent, t.sess, t.idx, t.role, t.text)
+			}
 			skipped++
 		} else {
 			pending = append(pending, t)
@@ -926,7 +978,7 @@ func (e *Engine) ReindexAllSessionsProgress(
 		if ctx.Err() != nil {
 			return ReindexResult{Embedded: embedded, Skipped: skipped, Total: total}, ctx.Err()
 		}
-		err := e.indexMessageErr(ctx, t.agent, t.sess, t.idx, t.text, st.Model, t.affect, 5, func(attempt, maxAttempts int, delay time.Duration, reason string) {
+		err := indexer.indexMessageErr(ctx, t.agent, t.sess, t.idx, t.text, st.Model, messageSpeaker(t.agent, t.role, t.text), t.affect, 5, func(attempt, maxAttempts int, delay time.Duration, reason string) {
 			if onProgress != nil {
 				secs := int(delay.Seconds() + 0.5)
 				if secs < 1 {

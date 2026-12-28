@@ -134,16 +134,25 @@ func TestRegressionIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	recall := RetrieveEpisodicMemory(ctx, p, nil, nil, config.DefaultAgentConfig("Rita"), "20260302_010203", "", nil)
-	if !strings.Contains(recall, "major scale") || !strings.Contains(recall, "Play piano") {
+	if !strings.Contains(recall, "major scale") || !strings.Contains(recall, "[User]: Play piano") || !strings.Contains(recall, "[Rita (self)]: Try chords") {
 		t.Fatal(recall)
 	}
 	for i, fresh := range []bool{false, false, true} {
+		if i == 1 {
+			if _, err := e.conn.Exec("UPDATE embeddings SET speaker=NULL"); err != nil {
+				t.Fatal(err)
+			}
+		}
 		calls = 0
 		var last ReindexProgress
 		res, err := e.ReindexAllSessionsProgress(ctx, dir, "", fresh, func(p ReindexProgress) { last = p })
 		want := 2
 		if i == 1 {
 			want = 0
+		}
+		var labeled int
+		if err := e.conn.QueryRow("SELECT count(*) FROM embeddings WHERE (message_idx=1 AND speaker='User') OR (message_idx=2 AND speaker='Rita (self)')").Scan(&labeled); err != nil || labeled != 2 {
+			t.Fatalf("pass %d labels %d err %v", i, labeled, err)
 		}
 		if err != nil || res.Embedded != want || res.Skipped != 2-want || last.Done != 2 || calls != want {
 			t.Fatalf("pass %d %+v %+v calls %d err %v", i, res, last, calls, err)
@@ -153,7 +162,37 @@ func TestRegressionIndex(t *testing.T) {
 		t.Fatal("wrong message indexed")
 	}
 	out := e.SearchToolOutput(ctx, "Rita", "piano", "other", nil)
-	if !strings.Contains(out, "piano") {
+	if !strings.Contains(out, "piano") || !strings.Contains(out, "[Speaker: Rita (self)]") || !strings.Contains(out, "[Speaker: User]") {
 		t.Fatal(out)
+	}
+}
+
+func TestLegacySpeakerMigration(t *testing.T) {
+	p := regPaths(t)
+	path := filepath.Join(t.TempDir(), "legacy.db")
+	e, err := NewEngine(path, config.NewKeystore(p, false), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	for _, q := range []string{
+		"ALTER TABLE embeddings DROP COLUMN speaker",
+		"INSERT INTO embeddings (agent_name,session_id,message_idx,sentence_idx,text,vector) VALUES ('Leo','sess_1',2,1,'Second sentence.',x'1234'), ('Leo','sess_1',2,2,'Unrelated.',x'5678')",
+	} {
+		if _, err := e.conn.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.Reconnect(path); err != nil {
+		t.Fatal(err)
+	}
+	text := `<AGENT_INTERCOM sender="Rita" mood="calm">First sentence. Second sentence.</AGENT_INTERCOM>`
+	e.HistoryIndexer().SyncHistoryMessage("Leo", "sess_1", 2, "human", text, nil)
+	var count int
+	if err := e.conn.QueryRow("SELECT COUNT(*) FROM embeddings WHERE (speaker='Rita (teammate)' AND vector=x'1234') OR (speaker IS NULL AND vector=x'5678')").Scan(&count); err != nil || count != 2 {
+		t.Fatalf("backfilled %d, err %v", count, err)
+	}
+	if messageSpeaker("Leo", "ai", text) != "Leo (self)" {
+		t.Fatal("assistant's quoted intercom changed its speaker")
 	}
 }

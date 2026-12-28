@@ -1,15 +1,19 @@
 package tests
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/memory"
+	"github.com/rock-lab/fedlite/internal/session"
+	"github.com/rock-lab/fedlite/internal/store"
 )
 
 func TestEpisodicSearchRespectsAgentSessionAndTeamBoundaries(t *testing.T) {
@@ -69,9 +73,11 @@ func TestEpisodicSearchRespectsAgentSessionAndTeamBoundaries(t *testing.T) {
 	if hits := search("sess_4", 5); len(hits) != 1 || hits[0].SessionID != "sess_3" {
 		t.Fatalf("exclusion %+v", hits)
 	}
+	oldTeam := engine.HistoryIndexer()
 	if err := engine.Reconnect(filepath.Join(t.TempDir(), "other.db")); err != nil {
 		t.Fatal(err)
 	}
+	oldTeam.IndexHistoryMessage("Rita", "sess_5", 1, "ai", "apples.", "", nil)
 	if hits := search("", 5); len(hits) != 0 {
 		t.Fatalf("team switch leaked %+v", hits)
 	}
@@ -80,5 +86,99 @@ func TestEpisodicSearchRespectsAgentSessionAndTeamBoundaries(t *testing.T) {
 	}
 	if hits := search("", 5); len(hits) != 2 {
 		t.Fatalf("reopen lost messages %+v", hits)
+	}
+}
+
+func TestEpisodicLiveSpeakers(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	p := config.NewPaths(t.TempDir())
+	gs := config.LoadGlobalSettings()
+	gs.EmbeddingProvider = "openai"
+	gs.EmbeddingBaseURL = "http://127.0.0.1:9234"
+	gs.EmbeddingModel = "test-model"
+	gs.ToolResultVisibility = "public"
+	if err := config.SaveGlobalSettings(gs); err != nil {
+		t.Fatal(err)
+	}
+	transport := http.DefaultTransport
+	defer func() { http.DefaultTransport = transport }()
+	http.DefaultTransport = embeddingTransport(func(req *http.Request) (*http.Response, error) {
+		var body struct{ Input []string }
+		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+			return nil, err
+		}
+		var rows []string
+		for i := range body.Input {
+			rows = append(rows, fmt.Sprintf(`{"index":%d,"embedding":[1,0]}`, i))
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"data":[` + strings.Join(rows, ",") + `]}`))}, nil
+	})
+	keys := config.NewKeystore(p, false)
+	e, err := memory.NewEngine(filepath.Join(home, "memory.db"), keys, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	db, err := store.Open(filepath.Join(home, "store.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	sm := session.NewDetachedSession(p, db, session.NewAgentManager(p, keys), e)
+	const sid = "sess_100"
+	sm.SetCurrentSession(sid, map[string][]session.HistoryMessage{"Rita": {}, "Leo": {}})
+	sm.BroadcastMessage("User", "Find apples.", false, nil, nil, nil)
+	sm.BroadcastMessage("Rita", "I searched. Apples grow here. Pears too.", true, []session.ToolOutputRecord{{Name: "search", Content: "Three orchards."}}, nil, nil)
+	sm.JoinConversation("Leo", config.DefaultAgentConfig("Ada"), nil)
+	for _, name := range []string{"Rita", "Leo", "Ada"} {
+		for i := range sm.GetHistory(name) {
+			if name == "Ada" && i == 0 {
+				continue
+			}
+			until := time.Now().Add(4 * time.Second)
+			for !e.IsIndexed(name, sid, i) {
+				if time.Now().After(until) {
+					t.Fatalf("%s message %d missing", name, i)
+				}
+				time.Sleep(time.Millisecond * 10)
+			}
+		}
+	}
+	check := func(name string) int {
+		hits, err := e.Search(t.Context(), name, "apples", 40, "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sources := map[string]string{}
+		for _, hit := range hits {
+			if strings.Contains(hit.Text, "Apples grow here") && !strings.Contains(hit.Text, "sender=") {
+				sources["reply"] = hit.Speaker
+			}
+			if strings.Contains(hit.Text, "Three orchards") {
+				sources["tool"] = hit.Speaker
+			}
+			if strings.Contains(hit.Text, "Find apples") {
+				sources["request"] = hit.Speaker
+			}
+		}
+		want := "Rita (teammate)"
+		if name == "Rita" {
+			want = "Rita (self)"
+		} else if sources["tool"] != "Tool search via Rita" {
+			t.Fatalf("%s tool: %+v", name, hits)
+		}
+		if sources["reply"] != want || sources["request"] != "User" {
+			t.Fatalf("%s labels: %+v", name, hits)
+		}
+		return len(hits)
+	}
+	check("Rita")
+	n := check("Leo")
+	check("Ada")
+	sm.SyncAllSessions()
+	if check("Leo") != n {
+		t.Fatal("startup duplicated live memories")
 	}
 }
