@@ -112,6 +112,9 @@ func TestRegressionPeerPolicy(t *testing.T) {
 		return p
 	}
 	p := open()
+	if !p.state.Memory || p.state.Affect || len(p.allowed) != 0 {
+		t.Fatalf("unexpected peer defaults: state=%+v tools=%v", p.state, p.allowed)
+	}
 	regPress(m, tea.KeyEnter, tea.KeyDown, tea.KeyEnter, tea.KeyDown, tea.KeyEnter, tea.KeyCtrlS)
 	save := func() {
 		regPress(m, "test password")
@@ -126,8 +129,8 @@ func TestRegressionPeerPolicy(t *testing.T) {
 		t.Fatal(p.err)
 	}
 	p = open()
-	if !p.state.Memory || !p.state.Affect || len(p.allowed) != 1 {
-		t.Fatal("policy lost")
+	if p.state.Memory || !p.state.Affect || len(p.allowed) != 1 {
+		t.Fatalf("saved peer policy lost: state=%+v tools=%v", p.state, p.allowed)
 	}
 	regPress(m, tea.KeyEnter, tea.KeyCtrlS)
 	identity("fixture two")
@@ -136,7 +139,7 @@ func TestRegressionPeerPolicy(t *testing.T) {
 		t.Fatal("changed peer accepted")
 	}
 	p = open()
-	if p.state.Memory || p.state.Affect || len(p.allowed) != 0 {
+	if !p.state.Memory || p.state.Affect || len(p.allowed) != 0 {
 		t.Fatal("new peer inherited policy")
 	}
 }
