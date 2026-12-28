@@ -695,6 +695,30 @@ func providerOptions(base string, names bool) ([]cmdNode, string) {
 	return options, current
 }
 
+func affectChoice(key, invalid string, field func(*config.AgentConfig) *string, choices []string) agentSettingSpec {
+	current := func(a config.AgentConfig) string {
+		value := *field(&a)
+		if value == "" {
+			return choices[0]
+		}
+		return value
+	}
+	return agentSettingSpec{key: key,
+		completion: func(a config.AgentConfig, _ CompletionContext) cmdNode {
+			return cmdNode{Desc: currentDesc(uiText(key), current(a)), NeedsArg: true, Children: settingOptions(choices, uiText(key))}
+		},
+		format: func(a config.AgentConfig, _, _ bool) string { return current(a) },
+		apply: func(edit agentSettingEdit) agentSettingResult {
+			v := strings.ToLower(edit.value)
+			if v != choices[0] && v != choices[1] {
+				return agentSettingResult{cmd: edit.model.showToast(toastError, uiText(invalid)), done: true}
+			}
+			*field(edit.agent) = v
+			return agentSettingResult{message: fmt.Sprintf(uiText("agent_setting_updated"), edit.agent.Name, key, v)}
+		},
+	}
+}
+
 var agentSettingSpecs = []agentSettingSpec{
 	{key: "name",
 		completion: func(ag config.AgentConfig, _ CompletionContext) cmdNode {
@@ -972,6 +996,8 @@ var agentSettingSpecs = []agentSettingSpec{
 			return agentSettingResult{message: fmt.Sprintf(uiText("agent_setting_updated"), target.Name, edit.key, settingBoolText(b))}
 		},
 	},
+	affectChoice("affect_history", "affect_history_options", func(a *config.AgentConfig) *string { return &a.AffectHistory }, []string{"ephemeral", "persistent"}),
+	affectChoice("affect_position", "affect_position_options", func(a *config.AgentConfig) *string { return &a.AffectPosition }, []string{"prefix", "suffix"}),
 	{key: "emotional_expressiveness",
 		completion: func(ag config.AgentConfig, _ CompletionContext) cmdNode {
 			return cmdNode{Desc: fmt.Sprintf(uiText("expressiveness_cur_s"), ag.EmotionalExpressiveness), NeedsArg: true, Children: settingOptions([]string{"subtle", "balanced", "expressive"}, uiText("emotional_tone"))}

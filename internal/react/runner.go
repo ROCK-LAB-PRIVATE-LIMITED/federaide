@@ -20,6 +20,7 @@ package react
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1150,7 +1151,13 @@ func execSetToolResult(db *store.DB, sm *session.SessionManager, callerAgent str
 	return fmt.Sprintf("Tool result ID %d toggled to %s.", updated.ID, statusDesc)
 }
 
+func (res RunResult) HistoryMessage() session.HistoryMessage {
+	return session.HistoryMessage{Content: res.FullAIResponse, ToolOutputs: res.ToolOutputs, ToolCalls: res.ToolCalls, AffectSnapshot: res.AffectSnapshot, Turn: res.Turn, SentAt: res.SentAt}
+}
+
 type RunResult struct {
+	Turn           *llm.TurnContext
+	SentAt         string
 	FullAIResponse string
 	ToolCalls      []session.ToolCallRecord
 	ToolOutputs    []session.ToolOutputRecord
@@ -1158,7 +1165,15 @@ type RunResult struct {
 	Aborted        bool
 }
 
+func (r *Runner) WithAssignment(hint string) *Runner {
+	scoped := *r
+	scoped.assignment = hint
+	return &scoped
+}
+
 type Runner struct {
+	assignment       string
+	retryState       string
 	intercomBrake    func()
 	paths            *config.Paths
 	db               *store.DB
@@ -1303,6 +1318,34 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 			return nil
 		})
 	}
+	// Capture persistent state once, after OnTurnStart. Ephemeral state stays
+	// live across tools, including changes made by update_inner_life.
+	stateTime := time.Now().Format(time.RFC3339)
+	readState := func() string {
+		participants := []string{"User"}
+		if name := config.LoadGlobalSettings().UserName; name != "" {
+			participants = append(participants, name)
+		}
+		participants = append(participants, r.sm.ActiveAgentNames()...)
+		block := affect.BuildTurnInnerStateBlock(r.paths, agent, participants, incomingPrompt, noAffect, r.sm.CurrentSessionID(), allAgents)
+		return secrets.Redact(strings.Replace(block, "<INNER_STATE ", `<INNER_STATE timestamp="`+stateTime+`" `, 1))
+	}
+	persistent := emotionsActive && agent.AffectHistory == "persistent"
+	turn := llm.TurnContext{Assignment: r.assignment, Suffix: agent.AffectPosition == "suffix"}
+	if persistent {
+		if r.retryState != "" {
+			turn.InnerState = r.retryState
+		} else {
+			turn.InnerState = readState()
+		}
+	}
+	var stored *llm.TurnContext
+	if emotionsActive || turn.Assignment != "" {
+		turn.ID = rand.Text()
+		stored = &turn
+	}
+	firstReply := true
+	var sentAt string
 	var streamFilter *affect.AffectStreamFilter
 	var turnAffectUpdates []affect.AffectUpdate
 	if emotionsActive {
@@ -1451,6 +1494,8 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 				preprocessed := activeMessages
 				if r.scheduled == nil {
 					preprocessed = r.client.PreprocessMessagesWithAttachmentWarnings(ctx, activeMessages, agent.IsCapableVision, r.paths.WorkspaceDir(), warnAttachment)
+				} else {
+					preprocessed = slices.Clone(activeMessages)
 				}
 				if emotionsActive {
 					for pi := range preprocessed {
@@ -1458,46 +1503,12 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 							preprocessed[pi].Content = affect.StripAffectTags(preprocessed[pi].Content)
 						}
 					}
-					participants := []string{}
-					if uName := config.LoadGlobalSettings().UserName; uName != "" {
-						participants = append(participants, uName)
-					}
-					participants = append(participants, "User")
-					participants = append(participants, r.sm.ActiveAgentNames()...)
-					if innerBlock := affect.BuildTurnInnerStateBlock(r.paths, agent, participants, incomingPrompt, noAffect, r.sm.CurrentSessionID(), allAgents); innerBlock != "" {
-						targetIdx := -1
-						fallbackIdx := -1
-						for pi := len(preprocessed) - 1; pi >= 0; pi-- {
-							if preprocessed[pi].Role != llm.RoleUser {
-								continue
-							}
-							if fallbackIdx == -1 {
-								fallbackIdx = pi
-							}
-							isCompanion := false
-							if len(preprocessed[pi].Parts) > 0 && preprocessed[pi].Parts[0].Type == "text" {
-								tTxt := preprocessed[pi].Parts[0].Text
-								if strings.HasPrefix(tTxt, "[Attached Image:") || tTxt == "[Dynamic Visual Output]:" || tTxt == "[Historical screen state omitted to ensure focus on the latest state]" {
-									isCompanion = true
-								}
-							}
-							if !isCompanion {
-								targetIdx = pi
-								break
-							}
-						}
-						if targetIdx == -1 {
-							targetIdx = fallbackIdx
-						}
-						if targetIdx != -1 {
-							if len(preprocessed[targetIdx].Parts) > 0 {
-								preprocessed[targetIdx].Parts = append([]llm.ContentPart{{Type: "text", Text: innerBlock}}, preprocessed[targetIdx].Parts...)
-							} else {
-								preprocessed[targetIdx].Content = innerBlock + "\n\n" + preprocessed[targetIdx].Content
-							}
-						}
-					}
 				}
+				live := turn
+				if emotionsActive && !persistent {
+					live.InnerState = readState()
+				}
+				preprocessed = projectTurns(preprocessed, live, stored, persistent)
 
 				var currentAIText, privateThought strings.Builder
 				mountedBox := false
@@ -1604,6 +1615,14 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 					Role:      llm.RoleAssistant,
 					Content:   secrets.Redact(respContent),
 					ToolCalls: resp.ToolCalls,
+				}
+				if firstReply {
+					aiMsg.Turn = stored
+					firstReply = false
+				}
+				if len(resp.ToolCalls) == 0 {
+					sentAt = time.Now().Format(time.RFC3339)
+					aiMsg.SentAt = sentAt
 				}
 				activeMessages = append(activeMessages, aiMsg)
 				stepCounter++
@@ -1823,7 +1842,7 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 		if turnErr != nil {
 			if ctx.Err() != nil {
 				// Interrupted / aborted: heal any incomplete tool_calls and persist partial work.
-				r.healAndSaveAborted(agent, fullAIResponse.String(), collectedCalls, &collectedOutputs, allAgents)
+				r.healAndSaveAborted(agent, fullAIResponse.String(), collectedCalls, &collectedOutputs, allAgents, stored)
 				return RunResult{
 					FullAIResponse: fullAIResponse.String(),
 					ToolCalls:      collectedCalls,
@@ -1893,7 +1912,7 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 					}
 				}
 				if err := waitForProviderRetry(ctx, r.hooks, agent.Name, failure, providerFailures+1, providerAttempts, retryDelay, log); err != nil {
-					r.healAndSaveAborted(agent, fullAIResponse.String(), collectedCalls, &collectedOutputs, allAgents)
+					r.healAndSaveAborted(agent, fullAIResponse.String(), collectedCalls, &collectedOutputs, allAgents, stored)
 					return RunResult{Aborted: true}, err
 				}
 				continue
@@ -1929,7 +1948,9 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 					r.hooks.OnLog(agent.Name, i18n.T("log_state_recovery", "State Corruption or API Error Detected. Performing Automated Recovery..."))
 				}
 				newThread := fmt.Sprintf("%s_rst_%d", threadID, time.Now().Unix())
-				return r.run(ctx, provider, mode, newThread, incomingPrompt, firstProviderFailure, toolInput)
+				retry := *r
+				retry.retryState = turn.InnerState
+				return retry.run(ctx, provider, mode, newThread, incomingPrompt, firstProviderFailure, toolInput)
 			}
 			_ = r.sm.WhileCurrent(func() error { return r.db.DeleteThreadCheckpoints(threadID) })
 			return RunResult{}, turnErr
@@ -1957,7 +1978,7 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 		})
 	}
 	return RunResult{
-		FullAIResponse: finalResp,
+		FullAIResponse: finalResp, Turn: stored, SentAt: sentAt,
 		ToolCalls:      collectedCalls,
 		ToolOutputs:    collectedOutputs,
 		AffectSnapshot: affectSnap,
@@ -2045,7 +2066,7 @@ func matchToolOutputs(calls []session.ToolCallRecord, outputs []session.ToolOutp
 	return matched
 }
 
-func (r *Runner) healAndSaveAborted(agent config.AgentConfig, partialAI string, calls []session.ToolCallRecord, outputs *[]session.ToolOutputRecord, allAgents []config.AgentConfig) {
+func (r *Runner) healAndSaveAborted(agent config.AgentConfig, partialAI string, calls []session.ToolCallRecord, outputs *[]session.ToolOutputRecord, allAgents []config.AgentConfig, turns ...*llm.TurnContext) {
 	if !r.sm.IsCurrent() {
 		return
 	}
@@ -2076,7 +2097,11 @@ func (r *Runner) healAndSaveAborted(agent config.AgentConfig, partialAI string, 
 		if resp == "" {
 			resp = "[Operation Aborted by User]"
 		}
-		r.sm.BroadcastMessage(agent.Name, resp, true, *outputs, calls, abortSnap)
+		msg := session.HistoryMessage{Content: resp, ToolOutputs: *outputs, ToolCalls: calls, AffectSnapshot: abortSnap}
+		if len(turns) > 0 {
+			msg.Turn = turns[0]
+		}
+		r.sm.BroadcastTurn(agent.Name, true, msg)
 	}
 }
 
@@ -2094,7 +2119,7 @@ func hydrateMessages(history []session.HistoryMessage, isVisionCapable bool, hoo
 		case "system":
 			msgs = append(msgs, llm.Message{Role: llm.RoleSystem, Content: content})
 		case "human":
-			msgs = append(msgs, llm.Message{Role: llm.RoleUser, Content: content, PromptID: hm.PromptID})
+			msgs = append(msgs, llm.Message{Role: llm.RoleUser, Content: content, SentAt: hm.SentAt, PromptID: hm.PromptID})
 		case "ai":
 			tcs := make([]llm.ToolCall, 0, len(hm.ToolCalls))
 			for _, tc := range hm.ToolCalls {
@@ -2111,7 +2136,7 @@ func hydrateMessages(history []session.HistoryMessage, isVisionCapable bool, hoo
 				})
 			}
 			msgs = append(msgs, llm.Message{
-				Role:      llm.RoleAssistant,
+				Role: llm.RoleAssistant, Turn: hm.Turn, SentAt: hm.SentAt,
 				Content:   content,
 				ToolCalls: tcs,
 			})
@@ -2172,6 +2197,11 @@ func hydrateMessages(history []session.HistoryMessage, isVisionCapable bool, hoo
 }
 
 func messageKey(m llm.Message) string {
+	// A checkpoint holds separate assistant steps, while history combines
+	// the same turn into a single reply. Match their shared first step once.
+	if m.Role == llm.RoleAssistant && m.Turn != nil && m.Turn.ID != "" {
+		return "turn:" + m.Turn.ID
+	}
 	if m.Role == llm.RoleUser && m.PromptID != "" {
 		return "targeted:" + m.PromptID
 	}

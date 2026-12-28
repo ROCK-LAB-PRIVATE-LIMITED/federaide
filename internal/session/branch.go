@@ -90,10 +90,10 @@ func (sm *SessionManager) JoinBranch() error {
 	}
 	for _, e := range b.events {
 		if e.targeted {
-			parent.AppendTargetedUserMessage(e.sender, e.msg.Content)
+			parent.appendTargeted(e.sender, e.msg)
 			continue
 		}
-		parent.BroadcastMessage(e.sender, e.msg.Content, e.ai, e.msg.ToolOutputs, e.msg.ToolCalls, e.msg.AffectSnapshot)
+		parent.BroadcastTurn(e.sender, e.ai, e.msg)
 	}
 	return moveErr
 }

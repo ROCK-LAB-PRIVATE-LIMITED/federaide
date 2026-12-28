@@ -81,3 +81,113 @@ func TestIntercomSystemPromptRefreshesExistingCheckpoint(t *testing.T) {
 		}
 	}
 }
+
+func TestPersistentTurnAcrossToolRetryAndReload(t *testing.T) {
+	_, o, _ := newChatTestModel(t)
+	a := o.ActiveAgent()
+	a.AffectHistory = "persistent"
+	a.AffectPosition = "suffix"
+	a.EnableEmotions = true
+	stream := false
+	a.EnableStreaming = &stream
+	a.BaseURL = "http://127.0.0.1:9234/v1"
+	if err := o.Keystore.SetAgentAPIKey(a.Name, false, "fixture"); err != nil {
+		t.Fatal(err)
+	}
+	document := strings.Repeat("abc ", 17500)
+	o.Sessions.SetHistory(a.Name, []session.HistoryMessage{{Role: "system", Content: "unchanged"}, {Role: "human", Content: document}})
+	old := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = old })
+	var requests [][]llm.Message
+	http.DefaultTransport = embeddingTransport(func(req *http.Request) (*http.Response, error) {
+		var body struct{ Messages []llm.Message }
+		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+			return nil, err
+		}
+		requests = append(requests, body.Messages)
+		switch len(requests) {
+		case 1:
+			return chatResponse("Checking.", llm.ToolCall{ID: "lookup", Type: "function", Function: llm.FunctionCall{Name: "list_skills", Arguments: "{}"}})
+		case 2:
+			return chatResponse("")
+		default:
+			return chatResponse("Done.")
+		}
+	})
+	res, err := o.Runner.WithAssignment("First stage").RunWithToolInput(t.Context(), a, react.ModeSafe, "test-turn", "hello", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Turn == nil || !strings.Contains(res.Turn.InnerState, `<INNER_STATE timestamp="`) || res.SentAt == "" || len(requests) != 3 {
+		t.Fatal("missing turn metadata or retry")
+	}
+	o.Sessions.BroadcastTurn(a.Name, true, res.HistoryMessage())
+	o.Sessions.AppendTargetedUserMessage(a.Name, "continue")
+	a.AffectPosition = "prefix"
+	for _, thread := range []string{"test-turn", "after-reload"} {
+		if _, err := o.Runner.RunWithToolInput(t.Context(), a, react.ModeSafe, thread, "continue", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := requests[0][1].Content
+	if !strings.HasPrefix(first, document) || !strings.Contains(first, "First stage") || !strings.HasSuffix(first, res.Turn.InnerState) {
+		t.Fatal("misplaced context")
+	}
+	for i, req := range requests {
+		if req[0].Content != "unchanged" || req[1].Content != first {
+			t.Fatalf("prefix changed at %d", i)
+		}
+		count := 0
+		for _, m := range req {
+			count += strings.Count(m.Content, "<INNER_STATE ")
+		}
+		if i < 3 && count != 1 || i >= 3 && count != 2 {
+			t.Errorf("request %d contains %d readouts", i, count)
+		}
+		if i >= 3 && !strings.HasPrefix(req[len(req)-1].Content, "<INNER_STATE ") {
+			t.Error("new position ignored")
+		}
+	}
+	a.EnableEmotions = false
+	if _, err := o.Runner.RunWithToolInput(t.Context(), a, react.ModeSafe, "disabled", "continue", nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range requests[len(requests)-1] {
+		if strings.Contains(m.Content, "<INNER_STATE ") {
+			t.Error("disabled emotions replayed state")
+		}
+	}
+}
+
+func TestPrivateTurnSurvivesNestedJoin(t *testing.T) {
+	_, o, _ := newChatTestModel(t)
+	owner := o.ActiveAgent()
+	peer := config.DefaultAgentConfig("Mira")
+	peer.EnableEmotions = false
+	if err := o.Agents.SaveAgent(peer); err != nil {
+		t.Fatal(err)
+	}
+	o.Sessions.SetCurrentSession("sess_12345", map[string][]session.HistoryMessage{
+		owner.Name: {{Role: "system", Content: "owner"}}, peer.Name: {{Role: "system", Content: "peer"}},
+	})
+	branch := o.Sessions.Fork(owner.Name)
+	child := branch.Fork(owner.Name)
+	child.AppendTargetedUserMessage(owner.Name, "private input")
+	target := child.GetHistory(owner.Name)[1]
+	const stamp = "2026-12-28T23:58:00+05:30"
+	child.BroadcastTurn(owner.Name, true, session.HistoryMessage{Content: "answer", SentAt: stamp, Turn: &llm.TurnContext{ID: "unique", Assignment: "assignment", InnerState: "private feelings"}})
+	if err := child.JoinBranch(); err != nil {
+		t.Fatal(err)
+	}
+	if err := branch.JoinBranch(); err != nil {
+		t.Fatal(err)
+	}
+	saved := o.Sessions.GetHistory(owner.Name)
+	if len(saved) != 3 || saved[1].PromptID != target.PromptID || saved[1].Content != target.Content || saved[2].SentAt != stamp || saved[2].Turn == nil || saved[2].Turn.InnerState != "private feelings" {
+		t.Fatal("changed private context on join")
+	}
+	other := o.Sessions.GetHistory(peer.Name)
+	if len(other) != 2 || other[1].SentAt != stamp || other[1].Turn != nil || !strings.Contains(other[1].Content, "answer") || strings.Contains(other[1].Content, "private") {
+		t.Fatal("incorrect peer history")
+	}
+}

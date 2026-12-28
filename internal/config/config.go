@@ -199,6 +199,8 @@ type AgentConfig struct {
 	EnableEmotions            bool     `json:"enable_emotions"`
 	EmotionalSensitivity      float64  `json:"emotional_sensitivity"`
 	MoodResilience            float64  `json:"mood_resilience"`
+	AffectHistory             string   `json:"affect_history"`
+	AffectPosition            string   `json:"affect_position"`
 	EmotionalExpressiveness   string   `json:"emotional_expressiveness"`
 
 	VoiceTTSRoutes map[string]VoiceTTSRoute `json:"voice_tts_routes,omitempty"`
@@ -317,7 +319,8 @@ func DefaultAgentConfig(name string) AgentConfig {
 		EnableEmotions:            true,
 		EmotionalSensitivity:      1.0,
 		MoodResilience:            1.0,
-		EmotionalExpressiveness:   "balanced",
+		AffectHistory:             "ephemeral", AffectPosition: "prefix",
+		EmotionalExpressiveness: "balanced",
 	}
 }
 

@@ -34,7 +34,7 @@ var (
 	replayIntercomRe     = regexp.MustCompile(`(?s)^<AGENT_INTERCOM\s+sender="([^"]+)"[^>]*>([\s\S]*?)</AGENT_INTERCOM>$`)
 	replayIntercomToolRe = regexp.MustCompile(`(?s)^<AGENT_INTERCOM_TOOL_RESPONSE\s+agent="([^"]+)"\s+tool="([^"]+)"[^>]*>([\s\S]*?)</AGENT_INTERCOM_TOOL_RESPONSE>$`)
 	replayTimePrefixRe   = regexp.MustCompile(`(?i)^\s*(?:\[(?:Time|Today's date)[^\]]*\]\s*)+`)
-	replayTimeExtractRe  = regexp.MustCompile(`(?i)\[Time:\s*(\d{1,2}:\d{2})(?::\d{2}(?:\.\d+)?)?(?:\s+Date:\s*\d{2}/\d{2}/\d{4})?\]`)
+	replayTimeExtractRe  = regexp.MustCompile(`(?i)\[Time:\s*(\d{1,2}:\d{2})(?::\d{2}(?:\.\d+)?)?(?:\s+Date:\s*(?:\d{2}/\d{2}/\d{4}|\d{4}-\d{2}-\d{2} [+-]\d{2}:\d{2}))?\]`)
 	replayB64TagRe       = regexp.MustCompile(`\[ImageBase64:\s*[^\]]+\]`)
 	replayB64DataRe      = regexp.MustCompile(`data:image/[a-zA-Z]+;base64,[A-Za-z0-9+/=\s]{20,}`)
 	replayAttachDirRe    = regexp.MustCompile(`(?s)<!--\s*FEDLITE_ATTACH_DIR\s+path="([^"]*)"\s+count="(\d+)"\s+files="([^"]*)"\s*-->[\s\S]*?<!--\s*/FEDLITE_ATTACH_DIR\s*-->`)
@@ -140,7 +140,7 @@ func (m *Model) replayChat() {
 	}
 	appendRemarks := func(remarks []string) {
 		for _, remark := range remarks {
-			newItems = append(newItems, &UserMsgItem{Author: uName, Color: uColor, Text: cleanReplayUserAttachments(secrets.Redact(remark))})
+			newItems = append(newItems, &UserMsgItem{Author: uName, Color: uColor, Text: cleanReplayUserAttachments(secrets.Redact(session.StripUserPromptTime(remark)))})
 		}
 	}
 

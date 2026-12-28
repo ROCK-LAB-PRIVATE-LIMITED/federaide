@@ -56,7 +56,13 @@ func EstimateHistoryTokens(history []session.HistoryMessage, agent config.AgentC
 	}
 	totalChars := 0
 	for _, hm := range history {
-		totalChars += len(hm.Content)
+		totalChars += len(hm.Content) + len(hm.SentAt)
+		if hm.Turn != nil {
+			totalChars += len(hm.Turn.Assignment)
+			if agent.EnableEmotions && agent.AffectHistory == "persistent" {
+				totalChars += len(hm.Turn.InnerState)
+			}
+		}
 		if len(hm.ToolCalls) > 0 {
 			if b, err := json.Marshal(hm.ToolCalls); err == nil {
 				totalChars += len(b)

@@ -169,7 +169,7 @@ func (o *Orchestrator) toolInput(ctx context.Context, batchID int64, name string
 			if ctx.Err() != nil {
 				return nil, nil
 			}
-			expanded = append(expanded, text)
+			expanded = append(expanded, session.StampUserPrompt(text, time.Now()))
 		}
 		return expanded, func() {
 			for _, remark := range remarks {

@@ -244,7 +244,7 @@ func (o *Orchestrator) runBackgroundChat(ctx context.Context, previous <-chan st
 			}
 			return
 		}
-		sm.BroadcastMessage(agent.Name, result.FullAIResponse, true, result.ToolOutputs, result.ToolCalls, result.AffectSnapshot)
+		sm.BroadcastTurn(agent.Name, true, result.HistoryMessage())
 		if runCtx.Err() == nil && sm.IsCurrent() {
 			emitVoiceReply(hooks, agent, strings.TrimSpace(result.FullAIResponse), result.AffectSnapshot)
 		}

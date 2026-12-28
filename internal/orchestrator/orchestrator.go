@@ -699,9 +699,6 @@ func (c *coordinator) runAgentTask(ctx context.Context, sm *session.SessionManag
 	allAgents := o.Agents.AllAgents()
 	cache := o.Agents.LoadTranslatedBackstories()
 	sys := session.BuildFullSystemPrompt(o.Paths, agent, allAgents, cache, sm.IsNoMemory())
-	if hint != "" {
-		sys += "\n" + hint
-	}
 	sm.UpdateSystemPrompt(agent.Name, sys)
 
 	incoming := prompt
@@ -740,7 +737,7 @@ func (c *coordinator) runAgentTask(ctx context.Context, sm *session.SessionManag
 				go o.dispatchJobFollowUps()
 			}
 		}}
-	res, err := o.Runner.ForSession(sm).WithTerminalRuntime(runtime).WithIntercomBrake(brake).RunWithToolInput(o.videoContext(ctx, agent.Name), agent, mode, "", incoming, o.toolInput(ctx, batchID, agent.Name, hooks))
+	res, err := o.Runner.ForSession(sm).WithTerminalRuntime(runtime).WithIntercomBrake(brake).WithAssignment(hint).RunWithToolInput(o.videoContext(ctx, agent.Name), agent, mode, "", incoming, o.toolInput(ctx, batchID, agent.Name, hooks))
 	if err != nil {
 		o.turnLock.Lock()
 		isStaleNow := batchID != o.currentBatchID
@@ -761,7 +758,7 @@ func (c *coordinator) runAgentTask(ctx context.Context, sm *session.SessionManag
 
 	if strings.TrimSpace(res.FullAIResponse) != "" || len(res.ToolOutputs) > 0 || len(res.ToolCalls) > 0 {
 		aiResp := strings.TrimSpace(res.FullAIResponse)
-		sm.BroadcastMessage(agent.Name, aiResp, true, res.ToolOutputs, res.ToolCalls, res.AffectSnapshot)
+		sm.BroadcastTurn(agent.Name, true, res.HistoryMessage())
 		if !sm.IsCurrent() {
 			return
 		}

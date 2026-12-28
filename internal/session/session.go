@@ -39,6 +39,7 @@ import (
 
 	"github.com/rock-lab/fedlite/internal/affect"
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/llm"
 	"github.com/rock-lab/fedlite/internal/memory"
 	"github.com/rock-lab/fedlite/internal/mesh"
 	"github.com/rock-lab/fedlite/internal/store"
@@ -54,7 +55,7 @@ Here in FEDERaiDE, you are valued for your unique personality, skills and insigh
 When helping the user with FEDERaiDE itself, consult the live user manual at https://federaide.rocklab.in/manual.html
 
 OPERATIONAL RULES:
-1. Today's date is {date}.
+1. Use the latest message timestamp for the date and time. Earlier timestamps describe when those messages were sent. Dispatch notes apply only to the turn they accompany.
    {platform}
 2. You are a Specialist Agent. Your aim is to fulfill the user's instructions as best as possible, given your abilities. Use the team backstories below to decide who should contribute to each new task.
 3. CONTINUOUS EXECUTION MANDATE:
@@ -690,7 +691,6 @@ func BuildFullSystemPrompt(paths *config.Paths, host config.AgentConfig, allAgen
 }
 
 func buildSystemPrompt(paths *config.Paths, host config.AgentConfig, allAgents []config.AgentConfig, cache map[string]BackstoryCacheEntry, noMemory, noAffect bool) string {
-	dateStr := time.Now().Format("Monday, January 02, 2006")
 	var teamInfo strings.Builder
 	for _, a := range allAgents {
 		desc := a.Backstory
@@ -716,7 +716,8 @@ func buildSystemPrompt(paths *config.Paths, host config.AgentConfig, allAgents [
 	if peers := mesh.DiscoverPeerTeams(paths, ""); len(peers) > 0 && host.ToolPermission("send_team_dispatch") != config.ToolDisabled {
 		var peerBuf strings.Builder
 		peerBuf.WriteString("--- PEER TEAMS IN FLEET (via Mesh Relay) ---\n")
-		for pName, pCharter := range peers {
+		for _, pName := range slices.Sorted(maps.Keys(peers)) {
+			pCharter := peers[pName]
 			peerBuf.WriteString(fmt.Sprintf("- Team `%s`:\n  %s\n  Dispatch tool: send_team_dispatch(target_team=\"%s\", instruction=\"...\")\n", pName, pCharter, pName))
 		}
 		peerBuf.WriteString("\n")
@@ -724,7 +725,6 @@ func buildSystemPrompt(paths *config.Paths, host config.AgentConfig, allAgents [
 	}
 
 	body := strings.NewReplacer(
-		"{date}", dateStr,
 		"{platform}", PlatformGuidance(),
 		"{team_charter}", teamCharter,
 		"{team_info}", teamInfoStr,
@@ -802,6 +802,8 @@ func AppendToolRemarks(output string, remarks []string) string {
 }
 
 type HistoryMessage struct {
+	Turn           *llm.TurnContext       `json:"turn_context,omitempty"`
+	SentAt         string                 `json:"sent_at,omitempty"`
 	Role           string                 `json:"role"`
 	Content        string                 `json:"content"`
 	ToolCalls      []ToolCallRecord       `json:"tool_calls,omitempty"`
@@ -1028,6 +1030,10 @@ func (sm *SessionManager) SetHistory(agentName string, hist []HistoryMessage) {
 // history. Keep an internal ID so repeated text in the same minute survives
 // checkpoint synchronization.
 func (sm *SessionManager) AppendTargetedUserMessage(agentName, text string) {
+	sm.appendTargeted(agentName, HistoryMessage{Role: "human", Content: StampUserPrompt(text, time.Now()), Targeted: true, PromptID: rand.Text()})
+}
+
+func (sm *SessionManager) appendTargeted(agentName string, msg HistoryMessage) {
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
 	if !sm.IsCurrent() {
@@ -1038,13 +1044,11 @@ func (sm *SessionManager) AppendTargetedUserMessage(agentName, text string) {
 		return
 	}
 	if sm.branch != nil {
-		sm.branch.events = append(sm.branch.events, branchEvent{sender: agentName, targeted: true, msg: HistoryMessage{Content: text}})
+		sm.branch.events = append(sm.branch.events, branchEvent{sender: agentName, targeted: true, msg: msg})
 	}
-	sm.activeSessions[agentName] = append(history, HistoryMessage{
-		Role: "human", Content: StampUserPrompt(text, time.Now()), Targeted: true, PromptID: rand.Text(),
-	})
+	sm.activeSessions[agentName] = append(history, msg)
 	if sm.backgroundState != nil && sm.backgroundState.Memory && sm.mem != nil {
-		go sm.mem.IndexMessage(agentName, sm.CurrentSessionID(), len(history), text, "", nil)
+		go sm.mem.IndexMessage(agentName, sm.CurrentSessionID(), len(history), StripUserPromptTime(msg.Content), "", nil)
 	}
 	sm.saveSessionLocked(agentName)
 }
@@ -1218,7 +1222,7 @@ func (sm *SessionManager) syncHistoryDelta(srcName string, srcHist []HistoryMess
 			sigKey := srcName + "\x00" + strings.TrimSpace(msg.Content)
 			if !existing[intercomContent] && !existingSigs[sigKey] {
 				existingSigs[sigKey] = true
-				dstHist = append(dstHist, HistoryMessage{Role: "human", Content: intercomContent})
+				dstHist = append(dstHist, HistoryMessage{Role: "human", Content: intercomContent, SentAt: msg.SentAt})
 				existing[intercomContent] = true
 				for _, out := range msg.ToolOutputs {
 					var toolContent string
@@ -1264,6 +1268,14 @@ func (sm *SessionManager) syncHistoryDelta(srcName string, srcHist []HistoryMess
 }
 
 func (sm *SessionManager) BroadcastMessage(senderName, content string, isAI bool, toolOutputs []ToolOutputRecord, toolCalls []ToolCallRecord, affectSnapshot *affect.AffectSnapshot) {
+	sm.BroadcastTurn(senderName, isAI, HistoryMessage{Content: content, ToolOutputs: toolOutputs, ToolCalls: toolCalls, AffectSnapshot: affectSnapshot})
+}
+
+func (sm *SessionManager) BroadcastTurn(senderName string, isAI bool, msg HistoryMessage) {
+	if isAI && msg.SentAt == "" {
+		msg.SentAt = time.Now().Format(time.RFC3339)
+	}
+	content, toolOutputs, toolCalls, affectSnapshot := msg.Content, msg.ToolOutputs, msg.ToolCalls, msg.AffectSnapshot
 	allAgents := sm.agentMgr.AllAgents()
 	var notifyPeers []config.AgentConfig
 
@@ -1326,7 +1338,8 @@ func (sm *SessionManager) BroadcastMessage(senderName, content string, isAI bool
 	}
 
 	if sm.branch != nil {
-		sm.branch.events = append(sm.branch.events, branchEvent{sender: senderName, ai: isAI, msg: HistoryMessage{Content: content, ToolOutputs: publicOutputs, ToolCalls: toolCalls, AffectSnapshot: affectSnapshot}})
+		msg.ToolOutputs = publicOutputs
+		sm.branch.events = append(sm.branch.events, branchEvent{sender: senderName, ai: isAI, msg: msg})
 	}
 	isNoMem, noAffect := sm.IsNoMemory(), sm.AffectDisabled()
 	sessIDCopy := sm.CurrentSessionID()
@@ -1335,7 +1348,7 @@ func (sm *SessionManager) BroadcastMessage(senderName, content string, isAI bool
 		if isAI {
 			if agentName == senderName {
 				hist = append(hist, HistoryMessage{
-					Role:           "ai",
+					Role: "ai", Turn: msg.Turn, SentAt: msg.SentAt,
 					Content:        content,
 					ToolCalls:      toolCalls,
 					ToolOutputs:    publicOutputs,
@@ -1351,7 +1364,7 @@ func (sm *SessionManager) BroadcastMessage(senderName, content string, isAI bool
 				}
 				peerAgent = sm.AgentWithBackgroundState(peerAgent)
 				intercomContent := affect.FormatIntercomTag(senderName, peerAgent, content, affectSnapshot, noAffect)
-				hist = append(hist, HistoryMessage{Role: "human", Content: intercomContent})
+				hist = append(hist, HistoryMessage{Role: "human", Content: intercomContent, SentAt: msg.SentAt})
 				if !noAffect && sm.branch == nil {
 					notifyPeers = append(notifyPeers, peerAgent)
 				}

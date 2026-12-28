@@ -94,7 +94,19 @@ type FunctionDefinition struct {
 	Parameters  map[string]any `json:"parameters,omitempty"`
 }
 
+// TurnContext belongs to the responding agent. The runner projects it at
+// the input boundary without changing the original message or peer copies.
+type TurnContext struct {
+	ID         string `json:"id,omitempty"`
+	Assignment string `json:"assignment,omitempty"`
+	InnerState string `json:"inner_state,omitempty"`
+	Suffix     bool   `json:"suffix,omitempty"`
+}
+
 type Message struct {
+	Turn   *TurnContext `json:"turn_context,omitempty"`
+	SentAt string       `json:"sent_at,omitempty"`
+
 	Role       Role          `json:"role"`
 	Name       string        `json:"name,omitempty"`
 	Content    string        `json:"content,omitempty"`

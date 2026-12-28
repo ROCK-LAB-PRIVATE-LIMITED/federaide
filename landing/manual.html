@@ -584,6 +584,13 @@
 /edit Rita mood_resilience 1.5
 /edit Rita enable_emotions no
 /edit Rita enable_emotions yes</code></pre>
+<h3>Emotional history and placement</h3>
+<p>In Mobile and Desktop, open <strong>Manage Active Agent → Inner Life</strong>. In the terminal, use <code>/edit</code>. Both settings are independent for each agent.</p>
+<p><strong>Emotional history</strong> defaults to <code>ephemeral</code>. The agent sees a current readout. With <code>persistent</code>, the agent keeps a dated readout from the start of each turn, including its feelings, needs and relevant sentiments. Only the latest readout describes current triggers. Earlier ones use context space until history compression removes those turns.</p>
+<p>Readouts stay in that agent’s session history and can sync through your private team repository. Intercom still shares only the usual mood label alongside replies. Turning emotions off or returning to ephemeral mode stops replaying previous readouts without deleting them. Switching back to persistent makes retained readouts available again.</p>
+<p><strong>Emotional readout placement</strong> defaults to <code>prefix</code>, before the input. Choose <code>suffix</code> to place it after the input. This can help providers reuse a long document when only the readout changes. Changing placement affects future turns.</p>
+<pre><code>/edit Rita affect_history persistent
+/edit Rita affect_position suffix</code></pre>
 <h3>Advanced controls in the terminal</h3>
 <p>Open <code>/settings</code> and find <strong>4-Timescale Affect &amp; Decay Limits</strong>. These settings cover the size of changes per turn, the number of active desires, how many sentiments enter the prompt and how much one agent’s state can influence another through intercom. Start with the individual agent controls above if only one agent needs adjusting.</p>
 <p>For example, inspect <code>/settings affect_max_acute_delta_per_turn</code> before changing it. Write down the existing value. To limit sudden reactions, try <code>/settings affect_max_acute_delta_per_turn 0.2</code>, then compare the acute values in <code>/mood</code> after several turns. Restore the original value with the same command.</p>

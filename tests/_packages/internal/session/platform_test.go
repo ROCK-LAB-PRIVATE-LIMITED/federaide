@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/rock-lab/fedlite/internal/config"
+	"github.com/rock-lab/fedlite/internal/mesh"
 )
 
 func TestPlatformGuidance(t *testing.T) {
@@ -97,5 +98,31 @@ func TestRestoredChatUsesCurrentClient(t *testing.T) {
 	prompt := history[0].Content
 	if !strings.Contains(prompt, "terminal interface") || !strings.Contains(prompt, "iOS (iSH shell") || strings.Contains(prompt, "FEDERaiDE Desktop") {
 		t.Fatal("restored prompt retained the wrong client or shell")
+	}
+}
+
+func TestStablePeerPrompt(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", t.TempDir())
+	paths := config.NewPaths(t.TempDir())
+	settings := paths.LoadTeamSettings()
+	settings.MeshRelayURL = "https://example.org/example/relay.git"
+	if err := paths.SaveTeamSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"Zulu", "Bravo", "Alpha"} {
+		if err := os.MkdirAll(filepath.Join(mesh.RelayLocalDir(paths, ""), "teams", name), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := config.DefaultAgentConfig("Theo")
+	previous := ""
+	for range 12 {
+		prompt := BuildFullSystemPrompt(paths, a, nil, nil, false)
+		alpha, bravo, zulu := strings.Index(prompt, "Team `Alpha`"), strings.Index(prompt, "Team `Bravo`"), strings.Index(prompt, "Team `Zulu`")
+		if alpha < 0 || bravo <= alpha || zulu <= bravo || previous != "" && previous != prompt || strings.Contains(prompt, "Today's date is") {
+			t.Fatal("system prompt is missing peers or unstable")
+		}
+		previous = prompt
 	}
 }

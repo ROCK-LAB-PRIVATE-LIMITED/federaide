@@ -121,7 +121,7 @@ func TestPromptQueueFollowsToolThenResponseThenQueuedAgent(t *testing.T) {
 	close(finishTool)
 	messages := receiveChatEvent(t, finalRequest)
 	last := messages[len(messages)-1]
-	if last.Role != llm.RoleUser || last.Content != "@Rita "+duringTool {
+	if last.Role != llm.RoleUser || session.StripUserPromptTime(last.Content) != "@Rita "+duringTool || session.StripUserPromptTime(last.Content) == last.Content {
 		t.Fatalf("steering must be a user message: %+v", last)
 	}
 	first, skipped := messages[len(messages)-3], messages[len(messages)-2]
