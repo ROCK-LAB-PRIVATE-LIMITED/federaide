@@ -396,7 +396,7 @@ func TestIntercomLiveNestedQueue(t *testing.T) {
 	pair := intercomGroup(t, calls, "Ada", "Ben")
 	capture.waitFor(t, "Queue: [Ada ∥ Ben] → Rita")
 	pair["Ada"].reply <- "@@Cal @@Dan compare"
-	capture.waitFor(t, "Queue: [Ada ∥ Ben] → Ada › [Cal ∥ Dan] → ↩ Ada → Rita")
+	capture.waitFor(t, "Queue: [Ada → [Cal ∥ Dan] → Ada ∥ Ben] → Rita")
 	pair["Ben"].reply <- "finished"
 	nested := intercomGroup(t, calls, "Cal", "Dan")
 	check := func(want ...bool) {
@@ -563,5 +563,22 @@ func TestIntercomReviewRoundsStayFlat(t *testing.T) {
 	final := intercomGroup(t, calls, "Rita")["Rita"]
 	assertChatMarkers(t, final.Messages, []string{"other-branch", "final-check"}, nil)
 	final.reply <- "done"
+	waitForChatIdle(t, o)
+}
+
+func TestIntercomParallelThenSelfQueue(t *testing.T) {
+	hooks := tui.NewHooks()
+	t.Cleanup(hooks.Close)
+	o, calls := intercomWithHooks(t, hooks)
+	m := tui.NewModel(o, hooks)
+	p, capture := startChatRenderer(t, &m, hooks, false, 110)
+	defer o.Abort()
+	sendChatCommand(p, "Delegate the investigation")
+	intercomGroup(t, calls, "Rita")["Rita"].reply <- "@@Ada @@Ben investigate then @Rita synthesize"
+	pair := intercomGroup(t, calls, "Ada", "Ben")
+	capture.waitFor(t, "Queue: Rita → [Ada ∥ Ben] → Rita")
+	pair["Ada"].reply <- "one"
+	pair["Ben"].reply <- "two"
+	intercomGroup(t, calls, "Rita")["Rita"].reply <- "combined"
 	waitForChatIdle(t, o)
 }

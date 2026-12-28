@@ -429,33 +429,54 @@ func (m *Model) renderAgentStatus(width int) []string {
 		lines = append(lines, ansi.Truncate(prefix, width, "")+m.rollLine("active-status."+name, strings.TrimPrefix(label, " "), width-ansi.StringWidth(prefix), false))
 	}
 	if len(queued) > 0 {
-		names := make([]string, 0, len(queued))
-		for _, step := range queued {
-			var group []string
-			for _, member := range step.Members {
+		var line strings.Builder
+		// The timeline is depth-first. Consume each member's child stages
+		// and returns before printing its next parallel sibling.
+		var writeStage func()
+		writeStage = func() {
+			step := queued[0]
+			queued = queued[1:]
+			if step.Parallel {
+				line.WriteByte('[')
+			}
+			for j, member := range step.Members {
+				if j > 0 {
+					line.WriteString(" ∥ ")
+				}
 				name := oneLine(safeChatText(member.Name))
 				if member.Active && !paused {
 					name = agentStyle(member.Name).Render(name)
 				}
-				group = append(group, name)
+				line.WriteString(name)
+				if step.Review {
+					continue
+				}
+				for len(queued) > 0 {
+					next := queued[0]
+					depth := len(step.Path)
+					child := len(next.Path) == depth+1 && next.Path[depth] == member.Name
+					review := next.Review && len(next.Path) == depth && len(next.Members) == 1 && next.Members[0].Name == member.Name
+					if !child && !review {
+						break
+					}
+					line.WriteString(" → ")
+					writeStage()
+				}
 			}
-			label := strings.Join(group, " ∥ ")
 			if step.Parallel {
-				label = "[" + label + "]"
+				line.WriteByte(']')
 			}
-			if step.Review {
-				label = "↩ " + label
-			}
-			if len(step.Path) > 0 {
-				label = oneLine(safeChatText(strings.Join(step.Path, " › "))) + " › " + label
-			}
-			names = append(names, label)
+		}
+		writeStage()
+		for len(queued) > 0 {
+			line.WriteString(" → ")
+			writeStage()
 		}
 		title := uiText("queued_agents")
 		if paused {
 			title = uiText("paused_agents")
 		}
-		lines = append(lines, m.rollLine("agent-queue", title+" "+strings.Join(names, " → "), width, false))
+		lines = append(lines, m.rollLine("agent-queue", title+" "+line.String(), width, false))
 	}
 	return lines
 }
