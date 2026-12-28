@@ -59,6 +59,7 @@ type settingsFormState struct {
 	agentMessageHighlightColor string
 
 	researchAgents, researchContext, researchLength, researchAttempts string
+	thinkingMode                                                      string
 	interruptMode                                                     string
 	imageSearchProvider                                               string
 	searchProvider                                                    string
@@ -176,6 +177,7 @@ func (m *Model) startSettingsForm() tea.Cmd {
 		userMessageHighlightColor:  gs.UserMessageHighlightColor,
 		agentMessageHighlightColor: gs.AgentMessageHighlightColor,
 
+		thinkingMode:        gs.ThinkingMode,
 		interruptMode:       gs.InterruptMode,
 		imageSearchProvider: gs.ImageSearchProvider,
 		searchProvider:      gs.SearchProvider,
@@ -300,6 +302,11 @@ func (m *Model) startSettingsForm() tea.Cmd {
 				Title(uiText("keep_verbatim_count")).
 				Value(&sf.keepVerbatimStr).
 				Validate(intValidator(1)),
+			huh.NewSelect[string]().Title(uiText("thinking_mode")).Options(
+				huh.NewOption(uiText("thinking_hide"), "hide"),
+				huh.NewOption(uiText("thinking_compact"), "compact"),
+				huh.NewOption(uiText("thinking_show"), "show"),
+			).Value(&sf.thinkingMode),
 			huh.NewSelect[string]().Title(uiText("interrupt_mode")).Options(
 				huh.NewOption(uiText("interrupt_steer"), "steer"), huh.NewOption(uiText("interrupt_immediate"), "immediate"),
 			).Value(&sf.interruptMode),
@@ -467,6 +474,7 @@ func (m *Model) finishSettingsForm() tea.Cmd {
 	gs.ResearchMinLength, _ = strconv.Atoi(strings.TrimSpace(sf.researchLength))
 	gs.ResearchReportAttempts, _ = strconv.Atoi(strings.TrimSpace(sf.researchAttempts))
 	gs.SearchProvider = sf.searchProvider
+	gs.ThinkingMode = sf.thinkingMode
 	gs.InterruptMode = sf.interruptMode
 	gs.ImageSearchProvider = sf.imageSearchProvider
 	if su := strings.TrimSpace(sf.searxngURL); su != "" {

@@ -446,6 +446,25 @@ var globalSettingSpecs = []globalSettingSpec{
 			return settingBoolText(useOS), true
 		},
 	},
+	{key: "thinking_mode",
+		completion: func(gs config.GlobalSettings) cmdNode {
+			return cmdNode{Desc: currentDesc(uiText("thinking_mode"), gs.ThinkingMode), NeedsArg: true, Children: []cmdNode{
+				{Name: "hide", Desc: uiText("thinking_hide"), AutoGo: true},
+				{Name: "compact", Desc: uiText("thinking_compact"), AutoGo: true},
+				{Name: "show", Desc: uiText("thinking_show"), AutoGo: true},
+			}}
+		},
+		format: func(gs config.GlobalSettings, _ *config.Keystore) string { return gs.ThinkingMode },
+		apply: func(gs *config.GlobalSettings, _ *config.Keystore, v string) (string, bool) {
+			value := strings.ToLower(strings.TrimSpace(v))
+			switch value {
+			case "hide", "compact", "show":
+				gs.ThinkingMode = value
+				return value, true
+			}
+			return uiText("thinking_options"), false
+		},
+	},
 	{key: "interrupt_mode",
 		completion: func(gs config.GlobalSettings) cmdNode {
 			return cmdNode{Desc: currentDesc(uiText("interrupt_mode"), gs.InterruptMode), NeedsArg: true, Children: []cmdNode{{Name: "steer", Desc: uiText("interrupt_steer"), AutoGo: true}, {Name: "immediate", Desc: uiText("interrupt_immediate"), AutoGo: true}}}
@@ -832,6 +851,20 @@ var agentSettingSpecs = []agentSettingSpec{
 			return agentSettingResult{message: fmt.Sprintf(uiText("agent_setting_updated"), target.Name, edit.key, settingBoolText(b))}
 		},
 	},
+	{key: "timeout",
+		completion: func(ag config.AgentConfig, _ CompletionContext) cmdNode {
+			return cmdNode{Desc: fmt.Sprintf(uiText("agent_timeout_seconds"), ag.RequestTimeoutSeconds()), NeedsArg: true}
+		},
+		format: func(ag config.AgentConfig, _ bool, _ bool) string { return strconv.Itoa(ag.RequestTimeoutSeconds()) },
+		apply: func(edit agentSettingEdit) agentSettingResult {
+			n, err := strconv.ParseInt(edit.value, 10, 32)
+			if err != nil || n <= 0 {
+				return agentSettingResult{cmd: edit.model.showToast(toastError, uiText("agent_timeout_invalid")), done: true}
+			}
+			edit.agent.TimeoutSeconds = int(n)
+			return agentSettingResult{message: fmt.Sprintf("%s timeout = %ds", edit.agent.Name, n)}
+		},
+	},
 	{key: "reasoning_effort",
 		completion: func(ag config.AgentConfig, _ CompletionContext) cmdNode {
 			return cmdNode{Desc: fmt.Sprintf(uiText("reasoning_effort_cur_s"), ag.ReasoningEffort), NeedsArg: true, Children: settingOptions([]string{"none", "low", "medium", "high"}, uiText("reasoning_effort_level"))}
@@ -841,9 +874,13 @@ var agentSettingSpecs = []agentSettingSpec{
 			m := edit.model
 			target := edit.agent
 			val := edit.value
-			e := strings.ToLower(val)
-			if e != "none" && e != "low" && e != "medium" && e != "high" {
-				return agentSettingResult{cmd: m.showToast(toastError, uiText("reasoning_effort_must_be_none")), done: true}
+			e := val
+			switch strings.ToLower(val) {
+			case "none", "low", "medium", "high":
+				e = strings.ToLower(val)
+			}
+			if len(strings.Fields(e)) != 1 {
+				return agentSettingResult{cmd: m.showToast(toastError, uiText("agent_effort_invalid")), done: true}
 			}
 			target.ReasoningEffort = e
 			return agentSettingResult{message: fmt.Sprintf("%s reasoning_effort = %s", target.Name, e)}

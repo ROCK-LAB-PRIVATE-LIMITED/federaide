@@ -893,7 +893,7 @@ func translateCodexResponseToChatCompletions(input io.Reader, output io.Writer, 
 	return json.NewEncoder(output).Encode(resp)
 }
 
-func executeCodexRoundTrip(ctx context.Context, oauthStore *OAuthTokenStore, chatPayload []byte, isStream bool, redact func([]byte) ([]byte, error)) (*http.Response, error) {
+func executeCodexRoundTrip(ctx context.Context, client *http.Client, oauthStore *OAuthTokenStore, chatPayload []byte, isStream bool, redact func([]byte) ([]byte, error)) (*http.Response, error) {
 	tok, err := oauthStore.GetToken(ctx)
 	if err != nil {
 		return nil, err
@@ -924,7 +924,7 @@ func executeCodexRoundTrip(ctx context.Context, oauthStore *OAuthTokenStore, cha
 		req.Header.Set("chatgpt-account-id", tok.AccountID)
 	}
 
-	resp, err := (&http.Client{Timeout: 120 * time.Second}).Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}

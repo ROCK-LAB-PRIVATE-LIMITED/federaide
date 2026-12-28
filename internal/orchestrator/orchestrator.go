@@ -858,6 +858,7 @@ func (o *Orchestrator) TranslateBackstory(ctx context.Context, cfg config.AgentC
 		cfg.Name, pronounInst, cfg.Backstory)
 
 	res, err := o.LLMClient.Invoke(ctx, llm.ChatRequest{
+		TimeoutSeconds:  cfg.RequestTimeoutSeconds(),
 		Model:           model,
 		BaseURL:         baseURL,
 		APIKey:          apiKey,
@@ -906,11 +907,12 @@ func (o *Orchestrator) translateTeamBackstories(ctx context.Context, host config
 			a.Name, pronounInst, a.Backstory)
 
 		res, err := llm.ResilientInvoke(ctx, o.LLMClient, o.Pacer, llm.ChatRequest{
-			Model:       model,
-			BaseURL:     baseURL,
-			APIKey:      apiKey,
-			Messages:    []llm.Message{{Role: llm.RoleUser, Content: prompt}},
-			Temperature: 0,
+			TimeoutSeconds: a.RequestTimeoutSeconds(),
+			Model:          model,
+			BaseURL:        baseURL,
+			APIKey:         apiKey,
+			Messages:       []llm.Message{{Role: llm.RoleUser, Content: prompt}},
+			Temperature:    0,
 		}, func(m string) { logTo(hooks, "System", m) })
 		if err != nil {
 			logTo(hooks, i18n.T("system", "System"), i18n.Tf("log_translation_failed", "Translation failed for %s: %v", a.Name, err))
@@ -951,11 +953,12 @@ func (o *Orchestrator) ForceUpdateAllBackstories(ctx context.Context) {
 		prompt := fmt.Sprintf("Convert the following AI agent backstory from 1st/2nd person to 3rd person. Start with '%s is...'.%s Only return the converted backstory, nothing else.\n\nOriginal: %s",
 			a.Name, pronounInst, a.Backstory)
 		res, err := llm.ResilientInvoke(ctx, o.LLMClient, o.Pacer, llm.ChatRequest{
-			Model:       model,
-			BaseURL:     baseURL,
-			APIKey:      apiKey,
-			Messages:    []llm.Message{{Role: llm.RoleUser, Content: prompt}},
-			Temperature: 0,
+			TimeoutSeconds: a.RequestTimeoutSeconds(),
+			Model:          model,
+			BaseURL:        baseURL,
+			APIKey:         apiKey,
+			Messages:       []llm.Message{{Role: llm.RoleUser, Content: prompt}},
+			Temperature:    0,
 		}, func(m string) { o.log("System", m) })
 		if err != nil {
 			o.log(i18n.T("system", "System"), i18n.Tf("log_translation_failed", "Translation failed for %s: %v", a.Name, err))
@@ -1005,6 +1008,7 @@ func (o *Orchestrator) triggerBackgroundNaming(ctx context.Context, sm *session.
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	res, err := o.LLMClient.Invoke(ctx, llm.ChatRequest{
+		TimeoutSeconds:  agent.RequestTimeoutSeconds(),
 		Model:           model,
 		BaseURL:         baseURL,
 		APIKey:          apiKey,

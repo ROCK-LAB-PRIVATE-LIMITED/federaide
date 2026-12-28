@@ -95,7 +95,8 @@ func draftMCPAddition(ctx context.Context, client *llm.Client, agent config.Agen
 	defer cancel()
 	model, endpoint, auth := client.ResolveEndpoint(agent)
 	reply, err := client.Invoke(ctx, llm.ChatRequest{
-		Model: model, BaseURL: endpoint, APIKey: auth, MaxOutputTokens: 2000,
+		TimeoutSeconds: agent.RequestTimeoutSeconds(),
+		Model:          model, BaseURL: endpoint, APIKey: auth, MaxOutputTokens: 2000,
 		Messages: []llm.Message{
 			{Role: llm.RoleSystem, Content: mcp.SetupDraftInstructions + " Include exactly one server under the exact name supplied."},
 			{Role: llm.RoleUser, Content: "Exact server name: " + name + "\nInstallation notes:\n" + example},

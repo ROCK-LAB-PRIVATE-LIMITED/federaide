@@ -528,6 +528,8 @@
 <li>Choose a name and describe the agent’s role. You can adjust <a href="#affect">Enable emotions</a> independently for each agent. Select <strong>Initialize Agent &amp; Start</strong> and send a short test message.</li>
 <li>Use the picker beside Send to add or switch agents. Open <strong>Manage Active Agent</strong> to edit the selected agent. Scroll to <strong>Tools</strong> or enter <code>/tools</code> to review its permissions.</li>
 </ol>
+<p>In <strong>Manage Active Agent</strong>, set <strong>Request timeout (seconds)</strong> for the primary and backup models. The default is 300 seconds. For a slow local model, try <code>/edit Rita timeout 900</code>. Under <strong>Reasoning effort</strong>, select a preset or type a provider-specific value such as <code>xhigh</code>.</p>
+<p>In <strong>Global Harness Settings</strong>, <strong>Reasoning display</strong> controls the reasoning a model returns during chat. By default, tap or click the hint to expand an agent’s reasoning. With the chat input focused, <strong>Ctrl+E</strong> toggles all reasoning blocks. Use <code>/settings thinking_mode hide</code> to hide them or <code>/settings thinking_mode show</code> to open them automatically. Restore the default with <code>/settings thinking_mode compact</code>.</p>
 <h3>Start, steer and revisit a conversation</h3>
 <p>Choose <strong>New Chat</strong> for a fresh conversation. <strong>Deep Research</strong> and <strong>Make a game</strong> fill the composer with editable examples. Start another chat for new suggestions. For a no-memory chat, use the ghost button before the first message. This also disables affect for that chat. Use the sidebar’s recent conversations to return to a saved thread.</p>
 <p>Use the mode control beside Send to select <a href="#steering">Safe, Semi or YOLO</a>. Type <code>/</code> to browse available commands. Address agents with <code>@</code> or <code>@@</code> and watch the <a href="#dispatch">live queue</a>. Highlighted names show who is working. The queue grows when agents delegate.</p>
@@ -685,6 +687,9 @@ On the <strong>Agent Color</strong> step, use the arrow keys to browse named col
 to fine-tune RGB. Enter saves the agent. To configure an existing agent, run:</p>
 <pre><code class="language-text">/edit Rita
 </code></pre>
+<p>Each agent allows 300 seconds per model request by default, including streaming. For a slow local model, try <code>/edit Rita timeout 900</code>. Use a positive whole number of seconds. The same limit applies to the backup model. Use <code>/edit Rita list</code> to check settings.</p>
+<p>In terminal chat, <code>/settings thinking_mode compact</code> (default) shows a hint when a model supplies reasoning. Press <strong>Ctrl+E</strong> to expand or collapse it along with tool output. Choose <code>hide</code> to keep reasoning hidden even when expanded, or <code>show</code> to keep it visible (last eight lines when collapsed). This changes only what you see.</p>
+<p>For reasoning effort, choose <code>none</code> (default), <code>low</code>, <code>medium</code>, <code>high</code>, or type a value supported by the provider, such as <code>/edit Rita reasoning_effort xhigh</code>.</p>
 <p>Type <code>/help</code> anytime inside the terminal to explore all commands, shortcuts, and capabilities.</p>
 <p>Choose <strong>Input Border</strong> in <code>/settings</code> or run <code>/settings input_border &lt;style&gt;</code>
 with <code>rounded</code>, <code>double</code>, <code>bold</code>, or <code>none</code>. Toggle the theme background with

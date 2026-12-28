@@ -51,7 +51,7 @@ type Client struct {
 
 func NewClient(ks *config.Keystore, oauth *OAuthTokenStore) *Client {
 	return &Client{
-		httpClient: &http.Client{Timeout: 150 * time.Second},
+		httpClient: &http.Client{Timeout: config.DefaultTimeoutSeconds * time.Second},
 		keystore:   ks,
 		oauthStore: oauth,
 	}
@@ -276,13 +276,23 @@ func (c *Client) redactPayload(payload []byte) ([]byte, error) {
 	return filter.RedactJSON(payload)
 }
 
+// Keep per-agent deadlines independent while sharing the underlying transport.
+func (c *Client) requestClient(req ChatRequest) *http.Client {
+	if req.TimeoutSeconds <= 0 {
+		return c.httpClient
+	}
+	client := *c.httpClient
+	client.Timeout = time.Duration(req.TimeoutSeconds) * time.Second
+	return &client
+}
+
 func (c *Client) doHTTP(ctx context.Context, req ChatRequest) (*http.Response, error) {
 	payload, endpoint, isCodexOAuth, err := c.buildRequestPayload(req)
 	if err != nil {
 		return nil, err
 	}
 	if isCodexOAuth && c.oauthStore != nil {
-		return executeCodexRoundTrip(ctx, c.oauthStore, payload, req.Stream, c.redactPayload)
+		return executeCodexRoundTrip(ctx, c.requestClient(req), c.oauthStore, payload, req.Stream, c.redactPayload)
 	}
 	payload, err = c.redactPayload(payload)
 	if err != nil {
@@ -301,7 +311,7 @@ func (c *Client) doHTTP(ctx context.Context, req ChatRequest) (*http.Response, e
 	if req.APIKey != "" {
 		httpReq.Header.Set("Authorization", "Bearer "+req.APIKey)
 	}
-	return c.httpClient.Do(httpReq)
+	return c.requestClient(req).Do(httpReq)
 }
 
 type providerError struct {

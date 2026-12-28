@@ -132,7 +132,8 @@ func (m *Model) draftMCPSetup() tea.Cmd {
 		}
 		model, endpoint, auth := client.ResolveEndpoint(agent)
 		response, err := client.Invoke(ctx, llm.ChatRequest{
-			Model: model, BaseURL: endpoint, APIKey: auth, MaxOutputTokens: 2000,
+			TimeoutSeconds: agent.RequestTimeoutSeconds(),
+			Model:          model, BaseURL: endpoint, APIKey: auth, MaxOutputTokens: 2000,
 			Messages: []llm.Message{
 				{Role: llm.RoleSystem, Content: mcp.SetupDraftInstructions},
 				{Role: llm.RoleUser, Content: text},

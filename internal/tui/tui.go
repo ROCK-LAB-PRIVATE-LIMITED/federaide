@@ -320,6 +320,7 @@ func NewModel(orch *orchestrator.Orchestrator, hooks *Hooks) Model {
 	ts := orch.Paths.LoadTeamSettings()
 	customThemes, _ := readCustomThemes()
 	sty := buildStyles(themePalette(ts.Theme, customThemes))
+	sty.thinkingMode = initGS.ThinkingMode
 	sty.setMessageHighlights(initGS.UserMessageHighlightColor, initGS.AgentMessageHighlightColor)
 
 	ta := textarea.New()
@@ -2827,7 +2828,9 @@ func (m *Model) applyThemePalette(palette ThemePalette) {
 			*state = nativeChatScrollback{pendingClearBeforeFlush: true}
 		}
 	}
+	thinkingMode := m.sty.thinkingMode
 	m.sty = buildStyles(palette)
+	m.sty.thinkingMode = thinkingMode
 	m.background.set(palette.BgBase)
 	m.sty.setMessageHighlights(userHighlight, agentHighlight)
 	styleComposerInputs(m.sty.Palette, &m.input, &m.passInput)
@@ -2842,7 +2845,8 @@ func (m *Model) applyThemePalette(palette ThemePalette) {
 
 func (m *Model) applyChatAppearance(gs config.GlobalSettings) {
 	m.inputBorder, m.inputHighlight = gs.InputBorder, gs.InputHighlight
-	if m.sty.setMessageHighlights(gs.UserMessageHighlightColor, gs.AgentMessageHighlightColor) {
+	if m.sty.setMessageHighlights(gs.UserMessageHighlightColor, gs.AgentMessageHighlightColor) || m.sty.thinkingMode != gs.ThinkingMode {
+		m.sty.thinkingMode = gs.ThinkingMode
 		if m.chatViewport != nil {
 			m.chatViewport.dirty = true
 		} else if m.flushedCount > 0 {

@@ -125,6 +125,7 @@ type GlobalSettings struct {
 	UseOSKeychain              bool        `json:"use_os_keychain"`
 	SkillRepositories          []string    `json:"skill_repositories,omitempty"`
 	SkillRepositoriesOptedIn   bool        `json:"skill_repositories_opted_in,omitempty"`
+	ThinkingMode               string      `json:"thinking_mode"`
 	InterruptMode              string      `json:"interrupt_mode"`
 	ImageSearchProvider        string      `json:"image_search_provider"`
 	SearchProvider             string      `json:"search_provider"`
@@ -189,6 +190,7 @@ type AgentConfig struct {
 	Pronouns                  string   `json:"pronouns"`
 	DisableAllTools           bool     `json:"disable_all_tools"`
 	EnableStreaming           *bool    `json:"enable_streaming,omitempty"`
+	TimeoutSeconds            int      `json:"timeout_seconds,omitempty"`
 	ReasoningEffort           string   `json:"reasoning_effort"`
 	Temperature               float64  `json:"temperature"`
 	MaxTokens                 int      `json:"max_tokens"`
@@ -278,6 +280,15 @@ func (a AgentConfig) ActiveModel() string {
 	return strings.TrimSpace(a.Model)
 }
 
+const DefaultTimeoutSeconds = 300
+
+func (a AgentConfig) RequestTimeoutSeconds() int {
+	if a.TimeoutSeconds <= 0 || int64(a.TimeoutSeconds) > 1<<31-1 {
+		return DefaultTimeoutSeconds
+	}
+	return a.TimeoutSeconds
+}
+
 func (a AgentConfig) StreamingEnabled() bool {
 	if a.EnableStreaming != nil {
 		return *a.EnableStreaming
@@ -297,6 +308,7 @@ func DefaultAgentConfig(name string) AgentConfig {
 		EnabledTools:              []string{},
 		DisabledTools:             []string{"visual_computer_operation", "send_file_to_telegram"},
 		Pronouns:                  "she/her",
+		TimeoutSeconds:            DefaultTimeoutSeconds,
 		ReasoningEffort:           "none",
 		Temperature:               1.0,
 		MaxTokens:                 256000,
@@ -332,6 +344,7 @@ func DefaultGlobalSettings() GlobalSettings {
 		ToolResultVisibility:       "private",
 		PrecompressMode:            "self",
 		UseOSKeychain:              true,
+		ThinkingMode:               "compact",
 		InterruptMode:              "steer",
 		ImageSearchProvider:        "openverse",
 		SearchProvider:             "duckduckgo",
@@ -729,6 +742,9 @@ func LoadGlobalSettings() GlobalSettings {
 	}
 	if gs.PrecompressMode == "" {
 		gs.PrecompressMode = "self"
+	}
+	if gs.ThinkingMode != "show" && gs.ThinkingMode != "hide" {
+		gs.ThinkingMode = "compact"
 	}
 	if gs.InterruptMode != "immediate" {
 		gs.InterruptMode = "steer"

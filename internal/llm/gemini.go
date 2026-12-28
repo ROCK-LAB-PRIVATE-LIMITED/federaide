@@ -351,7 +351,7 @@ func (c *Client) invokeGemini(ctx context.Context, req ChatRequest) (ChatRespons
 	if err != nil {
 		return ChatResponse{}, err
 	}
-	resp, err := c.httpClient.Do(httpReq)
+	resp, err := c.requestClient(req).Do(httpReq)
 	if err != nil {
 		return ChatResponse{}, err
 	}
@@ -429,7 +429,7 @@ func (c *Client) streamGemini(ctx context.Context, req ChatRequest, onText func(
 	if err != nil {
 		return ChatResponse{}, err
 	}
-	resp, err := c.httpClient.Do(httpReq)
+	resp, err := c.requestClient(req).Do(httpReq)
 	if err != nil {
 		return ChatResponse{}, err
 	}

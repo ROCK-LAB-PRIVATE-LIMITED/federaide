@@ -333,7 +333,7 @@ func runSubagent(ctx context.Context, worker *subagentWorker, id, workspace stri
 		defer func() { <-iphoneWorkerSlots }()
 	}
 	model, url, key := client.ResolveEndpoint(agent)
-	req := llm.ChatRequest{Model: model, BaseURL: url, APIKey: key, Tools: reg.llmDefs, Temperature: agent.Temperature, ReasoningEffort: agent.ReasoningEffort}
+	req := llm.ChatRequest{TimeoutSeconds: agent.RequestTimeoutSeconds(), Model: model, BaseURL: url, APIKey: key, Tools: reg.llmDefs, Temperature: agent.Temperature, ReasoningEffort: agent.ReasoningEffort}
 	reportAtLimit := func() subagentReport {
 		req.Messages = nil
 		return budget.reportAndRetire(ctx, worker, id, client, req, agent.StreamingEnabled(), hooks, agent.Name, progress, log)

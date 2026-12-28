@@ -100,7 +100,7 @@ func performResearch(ctx context.Context, args map[string]any, workspace string,
 		r.progress = sink.OnSubagentProgress
 	}
 	r.ask = func(ctx context.Context, system, input string, maxOutput int) (string, error) {
-		req := llm.ChatRequest{Model: model, BaseURL: base, APIKey: key, ReasoningEffort: agent.ReasoningEffort, MaxOutputTokens: maxOutput, Messages: []llm.Message{{Role: llm.RoleSystem, Content: system}, {Role: llm.RoleUser, Content: input}}}
+		req := llm.ChatRequest{TimeoutSeconds: agent.RequestTimeoutSeconds(), Model: model, BaseURL: base, APIKey: key, ReasoningEffort: agent.ReasoningEffort, MaxOutputTokens: maxOutput, Messages: []llm.Message{{Role: llm.RoleSystem, Content: system}, {Role: llm.RoleUser, Content: input}}}
 		response, err := subagentCompletion(ctx, client, req, agent.StreamingEnabled(), hooks, agent.Name, log)
 		if err != nil {
 			return "", err

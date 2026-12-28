@@ -948,6 +948,7 @@ PAST CONVERSATION HISTORY (Session %s):
 	}
 
 	res, err := llm.ResilientInvoke(ctx, client, pacer, llm.ChatRequest{
+		TimeoutSeconds:  agent.RequestTimeoutSeconds(),
 		Model:           model,
 		BaseURL:         baseURL,
 		APIKey:          apiKey,

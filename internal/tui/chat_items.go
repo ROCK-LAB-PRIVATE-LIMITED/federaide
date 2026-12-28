@@ -315,13 +315,15 @@ type AIMsgItem struct {
 	cachedBodyTheme     string
 	cachedBodyHighlight string
 
-	cachedFinalOut       string
-	cachedFinalW         int
-	cachedFinalTheme     string
-	cachedFinalExp       bool
-	cachedFinalAlign     string
-	cachedFinalPct       int
-	cachedFinalHighlight string
+	cachedFinalOut          string
+	cachedFinalW            int
+	cachedFinalTheme        string
+	cachedFinalExp          bool
+	cachedFinalAlign        string
+	cachedFinalPct          int
+	cachedFinalThinkingMode string
+	cachedFinalThinkSrc     string
+	cachedFinalHighlight    string
 }
 
 func NewAIMsgItem(sty Styles, agentName, agentColor, modelName string) *AIMsgItem {
@@ -392,8 +394,8 @@ func (a *AIMsgItem) Render(sty Styles, width int, expanded bool) string {
 	if !a.Streaming && a.speechWaitMark == "" && a.cachedFinalOut != "" &&
 		a.cachedFinalW == width && a.cachedFinalTheme == sty.ThemeName &&
 		a.cachedFinalExp == expanded && a.cachedFinalAlign == align && a.cachedFinalPct == pct &&
-		a.cachedFinalHighlight == sty.agentMessageHighlight &&
-		a.cachedThinkSrc == a.Thinking && a.cachedBodySrc == a.Content {
+		a.cachedFinalThinkingMode == sty.thinkingMode && a.cachedFinalHighlight == sty.agentMessageHighlight &&
+		a.cachedFinalThinkSrc == a.Thinking && a.cachedBodySrc == a.Content {
 		return a.cachedFinalOut
 	}
 	cw := capChatWidth(width)
@@ -409,22 +411,29 @@ func (a *AIMsgItem) Render(sty Styles, width int, expanded bool) string {
 	parts = append(parts, agBadge)
 
 	if strings.TrimSpace(a.Thinking) != "" {
-		thinkW := maxInt(16, cw-6)
-		if a.cachedThinkOut == "" || a.cachedThinkSrc != a.Thinking || a.cachedThinkW != thinkW || a.cachedThinkTheme != sty.ThemeName || a.cachedThinkExp != expanded {
-			renderedThink := RenderQuietMarkdown(sty, strings.TrimSpace(a.Thinking), thinkW)
-			tLines := strings.Split(renderedThink, "\n")
-			if !expanded && len(tLines) > 8 {
-				hidden := len(tLines) - 8
-				tLines = append(tLines[len(tLines)-8:], sty.ThinkingLabel.Render(fmt.Sprintf(uiText("d_earlier_thinking_lines_hidden"), hidden)))
+		switch {
+		case sty.thinkingMode == "hide":
+		// Keep the live activity indicator below independent of reasoning visibility.
+		case !expanded && sty.thinkingMode != "show":
+			parts = append(parts, sty.ThinkingLabel.Render(uiText("thinking_hint")))
+		default:
+			thinkW := maxInt(16, cw-6)
+			if a.cachedThinkOut == "" || a.cachedThinkSrc != a.Thinking || a.cachedThinkW != thinkW || a.cachedThinkTheme != sty.ThemeName || a.cachedThinkExp != expanded {
+				renderedThink := RenderQuietMarkdown(sty, strings.TrimSpace(a.Thinking), thinkW)
+				tLines := strings.Split(renderedThink, "\n")
+				if !expanded && len(tLines) > 8 {
+					hidden := len(tLines) - 8
+					tLines = append(tLines[len(tLines)-8:], sty.ThinkingLabel.Render(fmt.Sprintf(uiText("d_earlier_thinking_lines_hidden"), hidden)))
+				}
+				thinkBar := lipgloss.NewStyle().Foreground(lipgloss.Color(sty.Palette.FgMostSubtle)).Render("┆ ")
+				a.cachedThinkOut = prefixBorderLines(strings.Join(tLines, "\n"), thinkBar)
+				a.cachedThinkSrc = a.Thinking
+				a.cachedThinkW = thinkW
+				a.cachedThinkTheme = sty.ThemeName
+				a.cachedThinkExp = expanded
 			}
-			thinkBar := lipgloss.NewStyle().Foreground(lipgloss.Color(sty.Palette.FgMostSubtle)).Render("┆ ")
-			a.cachedThinkOut = prefixBorderLines(strings.Join(tLines, "\n"), thinkBar)
-			a.cachedThinkSrc = a.Thinking
-			a.cachedThinkW = thinkW
-			a.cachedThinkTheme = sty.ThemeName
-			a.cachedThinkExp = expanded
+			parts = append(parts, a.cachedThinkOut)
 		}
-		parts = append(parts, a.cachedThinkOut)
 		if a.Streaming && strings.TrimSpace(a.Content) == "" {
 			parts = append(parts, a.ThinkAnim.Render())
 		}
@@ -467,6 +476,8 @@ func (a *AIMsgItem) Render(sty Styles, width int, expanded bool) string {
 		a.cachedFinalExp = expanded
 		a.cachedFinalAlign = align
 		a.cachedFinalPct = pct
+		a.cachedFinalThinkSrc = a.Thinking
+		a.cachedFinalThinkingMode = sty.thinkingMode
 		a.cachedFinalHighlight = sty.agentMessageHighlight
 	}
 	return out

@@ -137,6 +137,7 @@ type Styles struct {
 
 	userMessageHighlight  string
 	userMessageFill       lipgloss.Style
+	thinkingMode          string
 	agentMessageHighlight string
 	agentMessageFill      lipgloss.Style
 	agentMessageInk       string

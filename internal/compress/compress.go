@@ -150,6 +150,7 @@ Provide a concise, highly technical summary of this tool output. Retain all key 
 		toolName, argsStr, startIdx, endIdx, totalChars, chunk)
 
 	res, err := llm.ResilientInvoke(ctx, client, pacer, llm.ChatRequest{
+		TimeoutSeconds:  agent.RequestTimeoutSeconds(),
 		Model:           model,
 		BaseURL:         baseURL,
 		APIKey:          apiKey,
@@ -211,6 +212,7 @@ Update and synthesize the summary so that it accurately and comprehensively cove
 			toolName, argsStr, summary, startIdx, endIdx, totalChars, chunk)
 
 		res, err = llm.ResilientInvoke(ctx, client, pacer, llm.ChatRequest{
+			TimeoutSeconds:  agent.RequestTimeoutSeconds(),
 			Model:           model,
 			BaseURL:         baseURL,
 			APIKey:          apiKey,
@@ -601,6 +603,7 @@ CONVERSATION TO SUMMARIZE:
 				msg.Parts = append([]llm.ContentPart{{Type: "text", Text: p}}, visionParts...)
 			}
 			res, err := llm.ResilientInvoke(ctx, client, pacer, llm.ChatRequest{
+				TimeoutSeconds:  borrowedAgent.RequestTimeoutSeconds(),
 				Model:           bModel,
 				BaseURL:         bURL,
 				APIKey:          bKey,
@@ -644,6 +647,7 @@ CONVERSATION TO SUMMARIZE:
 				msg.Parts = append([]llm.ContentPart{{Type: "text", Text: p}}, visionParts...)
 			}
 			res, err := llm.ResilientInvoke(ctx, client, pacer, llm.ChatRequest{
+				TimeoutSeconds:  agent.RequestTimeoutSeconds(),
 				Model:           model,
 				BaseURL:         baseURL,
 				APIKey:          apiKey,
@@ -678,6 +682,7 @@ CONVERSATION TO SUMMARIZE:
 				}
 				p := buildPrompt(historyText[start:end], idx > 0 || existingSummary != "", rolling)
 				res, err := llm.ResilientInvoke(ctx, client, pacer, llm.ChatRequest{
+					TimeoutSeconds:  agent.RequestTimeoutSeconds(),
 					Model:           model,
 					BaseURL:         baseURL,
 					APIKey:          apiKey,

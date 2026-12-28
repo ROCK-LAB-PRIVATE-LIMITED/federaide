@@ -170,6 +170,7 @@ func (m Message) MarshalWire() map[string]any {
 }
 
 type ChatRequest struct {
+	TimeoutSeconds  int
 	Model           string
 	BaseURL         string
 	APIKey          string

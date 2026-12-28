@@ -277,7 +277,7 @@ func (m *Model) handleSlashCommand(cmdLine string) (tea.Cmd, bool) {
 						m.appendLog(uiText("image_provider"), uiText("google_images_warning"))
 						return m.showToast(toastWarn, uiText("google_images_warning")), false
 					}
-				case "input_border", "input_highlight", string(userHighlightTarget), string(agentHighlightTarget):
+				case "thinking_mode", "input_border", "input_highlight", string(userHighlightTarget), string(agentHighlightTarget):
 					m.applyChatAppearance(config.LoadGlobalSettings())
 				case "use_os_keychain":
 					m.orch.Keystore.SetUseOSKeychain(config.LoadGlobalSettings().UseOSKeychain)

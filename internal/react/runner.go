@@ -1503,6 +1503,7 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 				mountedBox := false
 
 				chatReq := llm.ChatRequest{
+					TimeoutSeconds:  agent.RequestTimeoutSeconds(),
 					Model:           model,
 					BaseURL:         baseURL,
 					APIKey:          apiKey,

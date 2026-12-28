@@ -130,7 +130,7 @@ func TestRegressionOAuthLifecycle(t *testing.T) {
 		t.Fatal("lookup must allow refresh without performing network I/O")
 	}
 	for _, stream := range []bool{true, false} {
-		resp, err := executeCodexRoundTrip(ctx, store, []byte(`{"model":"fixture","messages":[{"role":"user","content":"private-note"}]}`), stream, func(b []byte) ([]byte, error) {
+		resp, err := executeCodexRoundTrip(ctx, http.DefaultClient, store, []byte(`{"model":"fixture","messages":[{"role":"user","content":"private-note"}]}`), stream, func(b []byte) ([]byte, error) {
 			return []byte(strings.ReplaceAll(string(b), "private-note", "clean")), nil
 		})
 		if err != nil {
@@ -159,5 +159,28 @@ func TestRegressionOAuthLifecycle(t *testing.T) {
 	reject = true
 	if _, err := store.GetToken(ctx); err == nil || store.HasValidToken(ctx) || refreshes != 2 {
 		t.Fatal("failed refresh retained")
+	}
+}
+
+func TestPerAgentTimeoutAndCustomEffort(t *testing.T) {
+	c := NewClient(nil, nil)
+	legacy := config.AgentConfig{}
+	if legacy.RequestTimeoutSeconds() != 300 || config.DefaultAgentConfig("Ada").RequestTimeoutSeconds() != 300 {
+		t.Fatal("new and existing agents should default to 300 seconds")
+	}
+	req := ChatRequest{TimeoutSeconds: 900, ReasoningEffort: "xhigh"}
+	slow := c.requestClient(req)
+	fast := c.requestClient(ChatRequest{TimeoutSeconds: 10})
+	if slow.Timeout != 900*time.Second || fast.Timeout != 10*time.Second || c.httpClient.Timeout != 300*time.Second {
+		t.Fatal("agent deadlines interfered with one another")
+	}
+	payload, _, _, err := c.buildRequestPayload(req)
+	if err != nil || !strings.Contains(string(payload), `"reasoning_effort":"xhigh"`) || strings.Contains(string(payload), "timeout") {
+		t.Fatalf("unexpected request %s (%v)", payload, err)
+	}
+	req.ReasoningEffort = "none"
+	payload, _, _, err = c.buildRequestPayload(req)
+	if err != nil || strings.Contains(string(payload), "reasoning_effort") {
+		t.Fatal("none must still omit reasoning_effort")
 	}
 }
