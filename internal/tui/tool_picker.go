@@ -37,6 +37,7 @@ var externalBuiltinTools = []manageableTool{
 	{id: "docx", label: "docx"},
 	{id: "xlsx", label: "xlsx"},
 	{id: "pptx", label: "pptx"},
+	{id: "propose_schedule", label: "propose_schedule", alwaysSafe: true},
 	{id: "propose_mcp", label: "propose_mcp"},
 	{id: "run_terminal_command", label: "run_terminal_command"},
 	{id: "resume_terminal_command", label: "resume_terminal_command"},
@@ -45,13 +46,11 @@ var externalBuiltinTools = []manageableTool{
 }
 
 func (m *Model) manageableTools() []manageableTool {
+	return m.manageableToolsFor(m.orch.ActiveAgent().Name)
+}
+
+func (m *Model) manageableToolsFor(agent string) []manageableTool {
 	items := slices.Clone(externalBuiltinTools)
-	if profiles := config.Contractors(); len(profiles) != 0 {
-		items = append(items, manageableTool{label: uiText("contractors_heading"), heading: true})
-		for _, profile := range profiles {
-			items = append(items, manageableTool{id: profile.ToolName(), label: profile.Name})
-		}
-	}
 	if len(config.LoadGlobalSettings().SkillRepositories) > 0 {
 		items = append(items, manageableTool{
 			id: "searchcommonsweskills", label: uiText("common_swe_skills_label"), alwaysSafe: true,
@@ -66,7 +65,13 @@ func (m *Model) manageableTools() []manageableTool {
 		manageableTool{id: "fix_active_skill", label: "fix_active_skill"},
 		manageableTool{id: "manage_active_skill", label: "manage_active_skill"})
 	items = append([]manageableTool{{label: uiText("tool_picker_builtin"), heading: true}}, items...)
-	library := activeskill.Library{Team: m.orch.Paths.TeamDir(), Agent: m.orch.ActiveAgent().Name}
+	if profiles := config.Contractors(); len(profiles) != 0 {
+		items = append(items, manageableTool{label: uiText("contractors_heading"), heading: true})
+		for _, profile := range profiles {
+			items = append(items, manageableTool{id: profile.ToolName(), label: profile.Name})
+		}
+	}
+	library := activeskill.Library{Team: m.orch.Paths.TeamDir(), Agent: agent}
 	if active := library.List(); len(active) != 0 {
 		items = append(items, manageableTool{label: uiText("active_skill_heading"), heading: true})
 		for _, skill := range active {
@@ -112,14 +117,33 @@ type toolPickerSavedMsg struct {
 	err    error
 }
 
-func (m *Model) openToolPicker() {
-	agent := m.orch.ActiveAgent()
+func (m *Model) showToolDraft(agent config.AgentConfig) {
 	m.toolPicker = &toolPicker{
-		team: m.orch.Paths.TeamDir(), agent: agent.Name, items: m.manageableTools(),
+		team: m.orch.Paths.TeamDir(), agent: agent.Name, items: m.manageableToolsFor(agent.Name),
 		draft: agent, cursor: 1, changed: make(map[string]config.ToolPermission),
 	}
 	m.overlay = overlayTools
 	m.syncLayout()
+}
+
+func (m *Model) openToolPicker() {
+	m.showToolDraft(m.orch.ActiveAgent())
+}
+
+func (m *Model) cycleToolAgent() tea.Cmd {
+	p := m.toolPicker
+	if p.team == m.orch.Paths.TeamDir() {
+		agents := m.orch.Agents.AllAgents()
+		for i, a := range agents {
+			if a.Name == p.agent {
+				if len(agents) > 1 {
+					m.showToolDraft(agents[(i+1)%len(agents)])
+				}
+				return nil
+			}
+		}
+	}
+	return m.showToast(toastError, uiText("agent_or_team_changed_reopen_tools"))
 }
 
 func (m *Model) handleToolPickerKey(msg tea.KeyMsg) tea.Cmd {
@@ -135,6 +159,11 @@ func (m *Model) handleToolPickerKey(msg tea.KeyMsg) tea.Cmd {
 	}
 	rows := max(1, m.height-7)
 	switch msg.String() {
+	case "ctrl+g":
+		if p.job == nil && !msg.Paste {
+			return m.cycleToolAgent()
+		}
+		return nil
 	case "esc":
 		if p.job != nil {
 			return m.closeScheduleTools(false)
@@ -346,7 +375,7 @@ func (m *Model) renderToolPicker(w, h int) string {
 		}
 		lines = append(lines, prefix+label)
 	}
-	saveHint := uiText("ctrl_s_save_esc_cancel")
+	saveHint := m.rollLine("tools.save", uiText("tool_picker_agent_keys"), w, false)
 	if p.saving {
 		saveHint = uiText("saving")
 	}

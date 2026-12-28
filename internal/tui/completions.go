@@ -244,7 +244,7 @@ func buildSlashCommandTree(ctx CompletionContext) []cmdNode {
 				agCopy := a
 				out = append(out, cmdNode{
 					Name:     agCopy.Name,
-					Desc:     fmt.Sprintf(uiText("target_agent_s"), agCopy.Model),
+					Desc:     fmt.Sprintf(uiText("target_agent_s"), agCopy.ActiveModel()),
 					NeedsArg: true,
 					Dynamic: func(c2 CompletionContext, _ []string, _ string) []cmdNode {
 						return agentSettingNodesFor(agCopy, c2)
@@ -257,14 +257,14 @@ func buildSlashCommandTree(ctx CompletionContext) []cmdNode {
 		{Name: "/delete_agent", Desc: uiText("delete_an_agent"), NeedsArg: true, Dynamic: func(c CompletionContext, _ []string, _ string) []cmdNode {
 			var out []cmdNode
 			for _, a := range c.Agents {
-				out = append(out, cmdNode{Name: a.Name, Desc: a.Model, AutoGo: true})
+				out = append(out, cmdNode{Name: a.Name, Desc: a.ActiveModel(), AutoGo: true})
 			}
 			return out
 		}},
 		{Name: "/select", Desc: uiText("switch_active_agent"), NeedsArg: true, Dynamic: func(c CompletionContext, _ []string, _ string) []cmdNode {
 			var out []cmdNode
 			for _, a := range c.Agents {
-				out = append(out, cmdNode{Name: a.Name, Desc: a.Model, AutoGo: true})
+				out = append(out, cmdNode{Name: a.Name, Desc: a.ActiveModel(), AutoGo: true})
 			}
 			return out
 		}},
@@ -719,7 +719,7 @@ func completeAmpersandOrMention(raw string, ctx CompletionContext) (int, []Compl
 				items = append(items, CompletionCandidate{
 					Insert: "@@" + a.Name + " ",
 					Label:  "@@" + a.Name,
-					Desc:   uiText("parallel_dispatch") + a.Model + ")",
+					Desc:   uiText("parallel_dispatch") + a.ActiveModel() + ")",
 				})
 			}
 		}
@@ -743,7 +743,7 @@ func completeAmpersandOrMention(raw string, ctx CompletionContext) (int, []Compl
 				items = append(items, CompletionCandidate{
 					Insert: "@" + a.Name + " ",
 					Label:  "@" + a.Name,
-					Desc:   uiText("sequential_handoff") + a.Model + ")",
+					Desc:   uiText("sequential_handoff") + a.ActiveModel() + ")",
 				})
 			}
 		}

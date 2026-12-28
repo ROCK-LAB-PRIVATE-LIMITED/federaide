@@ -14,7 +14,7 @@ func TestTeamWorkspaceGitIsOptInAndSeparate(t *testing.T) {
 	t.Setenv("FEDLITE_WORKSPACES_DIR", "")
 	paths := config.NewPaths("")
 	team, workspace := paths.TeamDir(), paths.WorkspaceDir()
-	if filepath.Base(workspace) != "FedLiteDefaultWorkspace" || within(team, workspace) {
+	if filepath.Base(workspace) != "FederaideDefaultWorkspace" || within(team, workspace) {
 		t.Fatalf("workspace inside team or named incorrectly: %s", workspace)
 	}
 	if err := Init(t.Context(), team); err != nil {
@@ -101,7 +101,7 @@ func TestTeamWorkspaceGitIsOptInAndSeparate(t *testing.T) {
 	}
 	bravo := filepath.Join(config.SysDir(), "teams", "bravo")
 	paths.SetTeamDir(bravo)
-	if filepath.Base(paths.WorkspaceDir()) != "FedLiteBravoWorkspace" {
+	if filepath.Base(paths.WorkspaceDir()) != "FederaideBravoWorkspace" {
 		t.Fatalf("team switch kept the old workspace: %s", paths.WorkspaceDir())
 	}
 	if _, err := os.Stat(filepath.Join(paths.WorkspaceDir(), ".git")); !os.IsNotExist(err) {

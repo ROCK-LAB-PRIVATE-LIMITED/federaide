@@ -114,7 +114,7 @@ func TestRegressionIncompleteUpdate(t *testing.T) {
 					t.Fatal("old version lost")
 				}
 			}
-			if paths, _ := filepath.Glob(filepath.Join(filepath.Dir(dest), ".fedlite-update-*")); len(paths) != 0 {
+			if paths, _ := filepath.Glob(filepath.Join(filepath.Dir(dest), ".federaide-update-*")); len(paths) != 0 {
 				t.Fatal("staging leaked")
 			}
 		})

@@ -57,7 +57,7 @@ func (m *Model) uninstallCommand(args []string) (tea.Cmd, bool) {
 		if err != nil || !filepath.IsAbs(home) {
 			return m.showToast(toastError, uiText("uninstall_no_home")), false
 		}
-		plan.dirs = append(plan.dirs, filepath.Join(home, ".fedlite"))
+		plan.dirs = append(plan.dirs, config.DataDir())
 		if mode == "extreme" {
 			plan.dirs = append(plan.dirs, config.DefaultWorkspaceDir(home))
 		}

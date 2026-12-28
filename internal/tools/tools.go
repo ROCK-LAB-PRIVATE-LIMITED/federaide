@@ -115,7 +115,7 @@ var (
 	}
 	ampersandIgnoreDirs = map[string]bool{
 		".git": true, "node_modules": true, "__pycache__": true,
-		"venv": true, ".venv": true, ".federate_worktrees": true, ".fedlite_worktrees": true,
+		"venv": true, ".venv": true, ".federate_worktrees": true, ".fedlite_worktrees": true, ".federaide_worktrees": true,
 	}
 )
 

@@ -150,7 +150,7 @@ func InstallLatest(ctx context.Context, client *http.Client, dest string, iphone
 	if err != nil {
 		return "", err
 	}
-	stage, err := os.MkdirTemp(filepath.Dir(dest), ".fedlite-update-*")
+	stage, err := os.MkdirTemp(filepath.Dir(dest), ".federaide-update-*")
 	if err != nil {
 		return "", err
 	}

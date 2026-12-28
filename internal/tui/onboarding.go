@@ -258,7 +258,23 @@ func (m *Model) handleOnboardingKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		return m, nil, true
 	case "ctrl+n", "enter":
 		return m, m.advanceOnboarding(value), true
+	case "tab":
+		if o.step == onbStepName {
+			switch o.draft.Pronouns {
+			case "she/her":
+				o.draft.Pronouns = "he/him"
+			case "he/him":
+				o.draft.Pronouns = "neither"
+			default:
+				o.draft.Pronouns = "she/her"
+			}
+			m.syncLayout()
+			return m, nil, true
+		}
 	case "up", "down":
+		if o.step == onbStepName && o.existingName == "" {
+			return m, m.cyclePersona(msg.String() == "up"), true
+		}
 		if o.step == onbStepProvider {
 			i, ok := onboardingProvider(value)
 			if !ok {
@@ -496,7 +512,10 @@ func (m *Model) renderOnboardingCard(o *onboardingState, typed string, width, he
 		title = uiText("agent_name")
 		if o.existingName != "" {
 			hint = uiText("configuring_this_agent_in_place")
+		} else {
+			hint = uiText("cycle_agent_preset")
 		}
+		hint += "\n" + fmt.Sprintf(uiText("cycle_agent_pronouns"), o.draft.Pronouns)
 	case onbStepBackstory:
 		title = uiText("agent_backstory")
 		hint = uiText("shift_enter_adds_a_new")

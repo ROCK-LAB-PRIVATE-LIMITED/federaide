@@ -93,7 +93,7 @@ func readClipboardImage() (mimeType string, data []byte, ok bool) {
 }
 
 func readDarwinClipboardImage(ctx context.Context) (string, []byte, bool) {
-	tmpDir, err := os.MkdirTemp("", "fedlite-clip-")
+	tmpDir, err := os.MkdirTemp("", "federaide-clip-")
 	if err != nil {
 		return "", nil, false
 	}

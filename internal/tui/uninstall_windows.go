@@ -10,7 +10,7 @@ import (
 func removeInstalledExecutable(path string) error {
 	// Windows can rename a running image. Remove it from its installed path,
 	// then let a helper delete the renamed image once this process exits.
-	dir, err := os.MkdirTemp(filepath.Dir(path), ".fedlite-uninstall-*")
+	dir, err := os.MkdirTemp(filepath.Dir(path), ".federaide-uninstall-*")
 	if err != nil {
 		return err
 	}

@@ -13,7 +13,7 @@ func TestCleanTeamWorkspace(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("FEDLITE_WORKSPACES_DIR", root)
 	dir := filepath.Join(t.TempDir(), "my_project")
-	target := filepath.Join(root, "FedLiteMyProjectWorkspace")
+	target := filepath.Join(root, "FederaideMyProjectWorkspace")
 	if got := WorkspaceForTeam(dir); got != target {
 		t.Fatal(got)
 	}

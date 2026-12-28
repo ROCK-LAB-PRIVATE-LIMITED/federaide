@@ -89,7 +89,7 @@ func (paths *Paths) scheduledFile(relative string, content []byte, writeLimit in
 	if len(content) > writeLimit {
 		return "", invalid
 	}
-	tmp := filepath.Join(filepath.Dir(relative), ".fedlite-schedule-"+rand.Text())
+	tmp := filepath.Join(filepath.Dir(relative), ".federaide-schedule-"+rand.Text())
 	file, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return "", err

@@ -11,7 +11,7 @@ func replaceBinary(staged, dest string) error {
 	if err := os.Rename(staged, dest); err == nil {
 		return nil
 	}
-	backupDir, err := os.MkdirTemp(filepath.Dir(dest), ".fedlite-previous-*")
+	backupDir, err := os.MkdirTemp(filepath.Dir(dest), ".federaide-previous-*")
 	if err != nil {
 		return err
 	}

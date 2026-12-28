@@ -59,9 +59,8 @@ func NewClient(ks *config.Keystore, oauth *OAuthTokenStore) *Client {
 
 func (c *Client) ResolveEndpoint(agent config.AgentConfig) (model, baseURL, apiKey string) {
 	backup := agent.UseBackup && strings.TrimSpace(agent.BackupModel) != ""
-	model, baseURL = strings.TrimSpace(agent.Model), strings.TrimSpace(agent.BaseURL)
+	model, baseURL = agent.ActiveModel(), strings.TrimSpace(agent.BaseURL)
 	if backup {
-		model = strings.TrimSpace(agent.BackupModel)
 		if url := strings.TrimSpace(agent.BackupBaseURL); url != "" {
 			baseURL = url
 		}

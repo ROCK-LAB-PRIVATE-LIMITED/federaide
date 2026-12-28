@@ -40,7 +40,7 @@ add_config_line() {
         return
     fi
     file=$(realpath -- "$file")
-    temporary_file=$(mktemp "$(dirname -- "$file")/.fedlite-config.XXXXXX")
+    temporary_file=$(mktemp "$(dirname -- "$file")/.federaide-config.XXXXXX")
     if [[ -f "$file" ]]; then
         cp -p -- "$file" "$backup"
         cp -p -- "$file" "$temporary_file"
@@ -255,7 +255,7 @@ add_config_line "$login_profile" "$integration_dir/previous-${login_profile##*/}
 if [[ -f "$agent_file" ]] && ! grep -qx federaide "$agent_file"; then
     cp -p -- "$agent_file" "$integration_dir/previous-agent"
 fi
-temporary_file=$(mktemp "$(dirname -- "$agent_file")/.fedlite-agent.XXXXXX")
+temporary_file=$(mktemp "$(dirname -- "$agent_file")/.federaide-agent.XXXXXX")
 printf '%s\n' federaide > "$temporary_file"
 mv -fT -- "$temporary_file" "$agent_file"
 temporary_file=

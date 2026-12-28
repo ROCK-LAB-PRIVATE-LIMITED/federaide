@@ -247,7 +247,7 @@ func writeSkillFile(root *os.Root, path, value string) error {
 		return err
 	}
 	// Write a sibling temporary file within the same confined directory.
-	temp := path + ".fedlite-edit"
+	temp := path + ".federaide-edit"
 	f, err := root.OpenFile(temp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
 	if err != nil {
 		return err

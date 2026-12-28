@@ -48,7 +48,7 @@ func newChatTestOrchestratorWithHooks(t *testing.T, hooks react.Hooks) *orchestr
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	if got := config.SysDir(); got != filepath.Join(home, ".fedlite") {
+	if got := config.SysDir(); got != filepath.Join(home, ".federaide", "core") {
 		t.Fatalf("unexpected runtime directory: %s", got)
 	}
 	gs := config.LoadGlobalSettings()
@@ -343,7 +343,7 @@ func TestUninstallRequiresRequestedModeAndConfirmation(t *testing.T) {
 			frame := ansi.Strip(m.View())
 			if !strings.Contains(frame, "These paths will be deleted") ||
 				strings.Contains(frame, strconv.Quote(config.SysDir())) != tc.data ||
-				strings.Contains(frame, "FedLiteWorkspace\"") != tc.workspace {
+				strings.Contains(frame, "FederaideWorkspace\"") != tc.workspace {
 				t.Fatalf("wrong uninstall preview:\n%s", frame)
 			}
 			submit("/uninstall cancel")

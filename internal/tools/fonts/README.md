@@ -17,7 +17,7 @@ The iPhone worker supports the same file formats and keeps a smaller font
 memory budget.
 
 When local fonts lack a glyph, the PDF tool can fetch a Noto WOFF1 subset
-from Fontsource and cache the decoded font under `~/.fedlite/fonts/`.
+from Fontsource and cache the decoded font under `~/.federaide/core/fonts/`.
 It requests only font families and subset files. Embedded fonts and cached
 subsets can be used offline. The Bengali, Devanagari, and Standard Symbols
 fonts are still embedded in the executable.

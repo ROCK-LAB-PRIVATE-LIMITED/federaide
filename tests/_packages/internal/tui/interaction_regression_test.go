@@ -231,3 +231,88 @@ func TestRegressionCSVEditor(t *testing.T) {
 		}
 	}
 }
+
+func TestToolPickerCyclesWithoutSelectingAgent(t *testing.T) {
+	m := regModel(t)
+	am := m.orch.Agents
+	if err := am.SaveAgent(config.DefaultAgentConfig("Theo")); err != nil {
+		t.Fatal(err)
+	}
+	regPress(m, tea.KeyCtrlO, tea.KeyCtrlG, tea.KeyDown, "d")
+	if m.toolPicker.agent != "Theo" || m.orch.ActiveAgent().Name != "Rita" || !strings.Contains(m.renderToolPicker(100, 30), "Theo") {
+		t.Fatal("wrong tool target")
+	}
+	regPress(m, tea.KeyCtrlG, "d", tea.KeyCtrlG)
+	if m.toolPicker.agent != "Theo" || m.toolPicker.draft.ConfiguredToolPermission("read") == config.ToolDisabled {
+		t.Fatal("cycling retained unsaved edits")
+	}
+	regPress(m, tea.KeyEsc)
+	for _, a := range am.AllAgents() {
+		if a.ConfiguredToolPermission("read") == config.ToolDisabled || a.ConfiguredToolPermission("dispatch_subagent") == config.ToolDisabled {
+			t.Fatal("cancel saved changes")
+		}
+	}
+	regPress(m, tea.KeyCtrlO, "d", tea.KeyCtrlG, tea.KeyDown, "d")
+	_, cmd := m.Update(regKey(tea.KeyCtrlS))
+	msg := cmd().(toolPickerSavedMsg)
+	if msg.err != nil {
+		t.Fatal(msg.err)
+	}
+	m.Update(msg)
+	am.LoadAgents()
+	if m.toolPicker != nil || m.orch.ActiveAgent().Name != "Rita" {
+		t.Fatal("chat selection changed")
+	}
+	for _, a := range am.AllAgents() {
+		if (a.ConfiguredToolPermission("read") == config.ToolDisabled) != (a.Name == "Theo") || a.ConfiguredToolPermission("dispatch_subagent") == config.ToolDisabled {
+			t.Fatal("wrong permissions for", a.Name)
+		}
+	}
+}
+
+func TestToolPickerRejectsRemovedTargetBeforeSaving(t *testing.T) {
+	m := regModel(t)
+	am := m.orch.Agents
+	if err := am.SaveAgent(config.DefaultAgentConfig("Theo")); err != nil {
+		t.Fatal(err)
+	}
+	before := m.orch.ActiveAgent().DisableAllTools
+	regPress(m, tea.KeyCtrlO, "a", tea.KeyCtrlG, "a")
+	if err := am.DeleteAgent("Theo"); err != nil {
+		t.Fatal(err)
+	}
+	msg := m.saveToolPicker()().(toolPickerSavedMsg)
+	if msg.err == nil || m.orch.ActiveAgent().DisableAllTools != before {
+		t.Fatal("stale target caused partial save")
+	}
+}
+
+func TestToolPickerScheduleProposalAndBuiltinOrder(t *testing.T) {
+	m := regModel(t)
+	m.openToolPicker()
+	p := m.toolPicker
+	count := 0
+	for i, item := range p.items {
+		if i > 0 && item.heading {
+			break
+		}
+		switch item.id {
+		case "propose_schedule":
+			count++
+			p.cursor = i
+			regPress(m, "d")
+			if p.draft.ToolPermission(item.id) != config.ToolDisabled {
+				t.Fatal("proposal still available")
+			}
+		case "prepare_active_skill", "finalize_active_skill", "fix_active_skill", "manage_active_skill":
+			count++
+		}
+	}
+	if count != 5 {
+		t.Fatal("missing built-ins", count)
+	}
+	regPress(m, tea.KeyCtrlG)
+	if m.toolPicker != p || p.draft.ToolPermission("propose_schedule") != config.ToolDisabled {
+		t.Fatal("single-agent cycle dropped edits")
+	}
+}

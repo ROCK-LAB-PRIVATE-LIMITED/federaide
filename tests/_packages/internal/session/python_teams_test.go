@@ -181,3 +181,58 @@ func TestPythonTeamsRequireReadableDestination(t *testing.T) {
 		}
 	}
 }
+
+func TestFedLiteAndPythonTeamsCoexistOnUpgrade(t *testing.T) {
+	home, put := pythonHome(t)
+	const registry = `{"registered_teams":[{"name":"Research","path":"~/.federaide/teams/research"},{"name":"Prior","path":"~/prior"},{"name":"Empty","path":"~/empty"}],"active_team_dir":"~/.federaide/teams/research"}`
+	const legacy = `{"name":"Rita","model":"python","api_key":"do-not-import","enabled_tools":["bash"]}`
+	const current = `{"name":"Rita","model":"current"}`
+	put(".federaide/global_settings.json", registry)
+	put(".federaide/teams/research/agents/Rita.json", legacy)
+	put(".federate/agents/Rita.json", legacy)
+	put("prior/agents/Rita.json", legacy)
+	put("empty/agents/settings.json", "{}")
+	put(".fedlite/teams/research/agents/Rita.json", current)
+	put(".fedlite/teams/research/sessions/chat.json", "saved")
+	put(".fedlite/teams/research/.fedlite_state.db", "existing")
+	put(".fedlite/teams/prior_legacy/agents/Rita.json", current)
+	put("FedLiteResearchWorkspace/project", "workspace")
+	put("FedLiteResearchLegacyWorkspace/project", "unrelated")
+	prior, err := filepath.EvalSymlinks(filepath.Join(home, "prior"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gs := config.DefaultGlobalSettings()
+	active := filepath.Join(home, ".fedlite", "teams", "research")
+	gs.ActiveTeamDir = active
+	gs.RegisteredTeams = append(gs.RegisteredTeams, config.TeamEntry{Name: "Research", Path: active}, config.TeamEntry{Name: "Previously renamed", Path: filepath.Join(home, ".fedlite", "teams", "prior_legacy")})
+	gs.ImportedPythonTeams = []string{prior}
+	if err := config.SaveGlobalSettings(gs); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		paths := config.NewPaths("")
+		ImportPythonTeams()
+		got := config.LoadGlobalSettings()
+		if paths.TeamDir() != active || got.ActiveTeamDir != active || paths.WorkspaceDir() != filepath.Join(home, "FedLiteResearchWorkspace") || len(got.RegisteredTeams) != 5 || len(got.ImportedPythonTeams) != 3 {
+			t.Fatalf("unexpected registry: %v", got.RegisteredTeams)
+		}
+		for i, want := range []string{"Default", "Research", "Previously renamed", "Research_2_legacy", "Default_legacy"} {
+			entry := got.RegisteredTeams[i]
+			if entry.Name != want {
+				t.Fatalf("got %q want %q", entry.Name, want)
+			}
+			if i >= 3 {
+				var a config.AgentConfig
+				if !readPythonJSON(filepath.Join(entry.Path, "agents", "Rita.json"), &a) || a.Model != "python" || !a.DisableAllTools {
+					t.Fatal("legacy profile not isolated")
+				}
+			}
+		}
+		for rel, want := range map[string]string{".federaide/global_settings.json": registry, ".federaide/teams/research/agents/Rita.json": legacy, ".fedlite/teams/research/agents/Rita.json": current, ".fedlite/teams/research/sessions/chat.json": "saved", ".fedlite/teams/research/.fedlite_state.db": "existing", "FedLiteResearchWorkspace/project": "workspace", "FedLiteResearchLegacyWorkspace/project": "unrelated"} {
+			if data, err := os.ReadFile(filepath.Join(home, rel)); err != nil || string(data) != want {
+				t.Fatal(rel, err)
+			}
+		}
+	}
+}

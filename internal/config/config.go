@@ -271,15 +271,18 @@ func (a AgentConfig) SubagentContextLimit() int {
 	return a.SubagentMaxTokens
 }
 
+func (a AgentConfig) ActiveModel() string {
+	if a.UseBackup && strings.TrimSpace(a.BackupModel) != "" {
+		return strings.TrimSpace(a.BackupModel)
+	}
+	return strings.TrimSpace(a.Model)
+}
+
 func (a AgentConfig) StreamingEnabled() bool {
 	if a.EnableStreaming != nil {
 		return *a.EnableStreaming
 	}
-	activeModel := a.Model
-	if a.UseBackup && strings.TrimSpace(a.BackupModel) != "" {
-		activeModel = a.BackupModel
-	}
-	return !strings.HasPrefix(strings.ToLower(strings.TrimSpace(activeModel)), "gemini")
+	return !strings.HasPrefix(strings.ToLower(a.ActiveModel()), "gemini")
 }
 
 func DefaultAgentConfig(name string) AgentConfig {
@@ -356,21 +359,60 @@ func HomeDir() string {
 	return h
 }
 
+// DataDir resolves storage without creating it. Existing installations keep
+// their exact paths: team credentials and local policies can be path-scoped.
+// Python owns ~/.federaide/global_settings.json, so never use its root directly.
+func DataDir() string {
+	home := HomeDir()
+	return storagePath(filepath.Join(home, ".fedlite"), filepath.Join(home, ".federaide", "core"))
+}
+
+func storagePath(legacy, current string) string {
+	if _, err := os.Lstat(legacy); !os.IsNotExist(err) {
+		return legacy
+	}
+	// Recreating a removed original must not strand a dangling compatibility link.
+	if info, err := os.Lstat(current); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		if dest, err := os.Readlink(current); err == nil && !filepath.IsAbs(dest) && filepath.Join(filepath.Dir(current), dest) == legacy {
+			return legacy
+		}
+	}
+	return current
+}
+
+// Add a second name only. Never move a live database, follow a conflicting
+// destination, or require symlink privileges to use an existing installation.
+func linkStorage(existing, alias string) {
+	if _, err := os.Lstat(alias); !os.IsNotExist(err) {
+		return
+	}
+	if info, err := os.Stat(existing); err != nil || !info.IsDir() {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(alias), 0700); err != nil {
+		return
+	}
+	relative, err := filepath.Rel(filepath.Dir(alias), existing)
+	if err == nil {
+		_ = os.Symlink(relative, alias)
+	}
+}
+
 func SysDir() string {
-	dir := filepath.Join(HomeDir(), ".fedlite")
-	_ = os.MkdirAll(dir, 0o755)
+	dir := DataDir()
+	_ = os.MkdirAll(dir, 0700)
 	return dir
 }
 
 func DefaultTeamDir() string {
-	return filepath.Join(HomeDir(), ".fedlite", "teams", "default")
+	return filepath.Join(DataDir(), "teams", "default")
 }
 
 func DefaultWorkspaceDir(home string) string {
 	if runtime.GOOS == "darwin" {
-		return filepath.Join(home, "Documents", "FedLiteWorkspace")
+		home = filepath.Join(home, "Documents")
 	}
-	return filepath.Join(home, "FedLiteWorkspace")
+	return storagePath(filepath.Join(home, "FedLiteWorkspace"), filepath.Join(home, "FederaideWorkspace"))
 }
 
 func ExpandPath(p string) string {
@@ -394,7 +436,7 @@ func workspaceName(teamDir string) string {
 			name.WriteString(strings.ToUpper(word[:1]) + word[1:])
 		}
 	}
-	return "FedLite" + name.String() + "Workspace"
+	return "Federaide" + name.String() + "Workspace"
 }
 
 // TeamConflict checks both the display name and the portable workspace name.
@@ -425,7 +467,16 @@ func teamWorkspace(teamDir string, opening bool) string {
 		root = HomeDir()
 	}
 	name := workspaceName(teamDir)
-	target := filepath.Join(ExpandPath(root), name)
+	root = ExpandPath(root)
+	target := filepath.Join(root, name)
+	legacyName := "FedLite" + strings.TrimPrefix(name, "Federaide")
+	legacy := filepath.Join(root, legacyName)
+	if storagePath(legacy, target) == legacy {
+		if opening {
+			linkStorage(legacy, target)
+		}
+		return legacy
+	}
 
 	// Only look up the old hash to migrate an existing folder. Never create one.
 	base := filepath.Base(teamDir)
@@ -433,7 +484,7 @@ func teamWorkspace(teamDir string, opening bool) string {
 		return target
 	}
 	sum := sha256.Sum256([]byte(teamDir))
-	old := strings.TrimSuffix(target, "Workspace") + fmt.Sprintf("-%xWorkspace", sum[:5])
+	old := filepath.Join(root, strings.TrimSuffix(legacyName, "Workspace")) + fmt.Sprintf("-%xWorkspace", sum[:5])
 	info, err := os.Lstat(old)
 	if err != nil || !info.IsDir() {
 		return target
@@ -453,6 +504,10 @@ type Paths struct {
 }
 
 func NewPaths(workspaceDir string) *Paths {
+	dir := SysDir()
+	if dir == filepath.Join(HomeDir(), ".fedlite") {
+		linkStorage(dir, filepath.Join(HomeDir(), ".federaide", "core"))
+	}
 	gs := LoadGlobalSettings()
 	cacheTeamBindings(gs)
 	teamDir := gs.ActiveTeamDir
@@ -537,7 +592,7 @@ func (p *Paths) DBPath() string {
 }
 
 func TeamDBPath(teamDir string) string {
-	return filepath.Join(teamDir, ".fedlite_state.db")
+	return storagePath(filepath.Join(teamDir, ".fedlite_state.db"), filepath.Join(teamDir, ".federaide_state.db"))
 }
 
 func (p *Paths) TeamTag() string {

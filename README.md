@@ -176,7 +176,7 @@ keep their original text in the message.
 
 In `/settings`, choose **Credential Storage → Encrypted File** or run
 `/settings use_os_keychain no` to use FEDERaiDE's password-protected keystore at
-`~/.fedlite/keystore.enc.json`, even when the OS keychain is available.
+`~/.federaide/core/keystore.enc.json`, even when the OS keychain is available.
 Existing credentials stay in the backend where they were saved. Run
 `/settings use_os_keychain yes` to use the OS keychain when available.
 The iPhone/iSH build always uses the encrypted file.
@@ -277,7 +277,7 @@ to apply, and Esc to cancel. You can also apply a theme by name, for example
 [Tinted Theming Base16 collection](https://github.com/tinted-theming/schemes/tree/6f92e2d42f1ecff784a7a7b2e1dc9da00a97b8b6/base16)
 and work offline.
 
-To add a custom theme, create `~/.fedlite/themes/my-theme.json` with these colors.
+To add a custom theme, create `~/.federaide/core/themes/my-theme.json` with these colors.
 Use lowercase letters, numbers, hyphens, or underscores in the filename.
 
 ```json
@@ -567,9 +567,15 @@ The default profile asks on wait outside YOLO. In foreground YOLO, the agent rec
 
 The folder supplies the child process’s starting directory. The contractor’s own sandbox, tools, and permissions determine what it can access. Install harness executables, wrappers, configuration files, and SDK dependencies in trusted locations before granting a profile to a scheduler or team.
 
+### Storage and upgrades
+
+New terminal and Android installations use `~/.federaide/core` for app data, `~/.federaide/core/teams/default` for the default team and `~/FederaideDefaultWorkspace` for its files. Other teams have their own workspaces. Desktop stores its sandbox data separately.
+
+If you already use FedLite, leave `~/.fedlite` and your `FedLite…Workspace` folders in place. FEDERaiDE continues using them so saved paths, credentials, permissions and chat history still work. When supported, it creates shortcuts (symbolic links) under the new names as you open teams. They point to the same files. If both names already exist, the original FedLite location takes precedence and the directories stay separate.
+
 ### Teams from the Python version
 
-When FEDERaiDE starts, it checks the Python registry in `~/.federaide/global_settings.json` (with an older fallback in `~/.federate`) and the default `~/.federate` team. Each accessible team with valid agent profiles gets a separate copy under `~/.fedlite/teams`. The original files and your active team stay in place.
+When FEDERaiDE starts, it checks the Python registry in `~/.federaide/global_settings.json` (with an older fallback in `~/.federate`) and the default `~/.federate` team. Each accessible team with valid agent profiles gets a separate copy under `~/.federaide/core/teams`. The original files and your active team stay in place.
 
 Open `/team` and select a team such as `Studio_legacy`. If that name or workspace is taken, look for `Studio_2_legacy`. Use `/team rename Studio` to rename the selected team. Renaming or removing a copy persists across restarts.
 

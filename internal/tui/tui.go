@@ -3330,7 +3330,7 @@ func (m *Model) renderHeader() string {
 		agColor = m.sty.Palette.Accent
 	}
 	agPart := lipgloss.NewStyle().Foreground(lipgloss.Color(agColor)).Bold(true).Render(ag.Name)
-	modelChip := m.sty.HeaderSubtle.Render(ag.Model)
+	modelChip := m.sty.HeaderSubtle.Render(ag.ActiveModel())
 	moodChip := ""
 	relChip := ""
 	isNoMem := m.orch.Sessions.IsNoMemory()
@@ -3737,7 +3737,7 @@ func (m *Model) renderActiveOverlay(w, h int) string {
 			if a.Name == curr {
 				name += uiText("agent_active_tag")
 			}
-			rows = append(rows, fmt.Sprintf("%s %s %-14s  %s", mark, swatch, name, a.Model))
+			rows = append(rows, fmt.Sprintf("%s %s %-14s  %s", mark, swatch, name, a.ActiveModel()))
 		}
 		modal := m.renderOverlayModal(
 			uiText("agents"),
@@ -3969,7 +3969,7 @@ func (m *Model) ApplyResumeFlag(offset int) {
 
 func (m *Model) agentMeta(name string) (color, model string) {
 	if ag, ok := m.orch.Agents.GetAgent(name); ok {
-		return ag.Color, ag.Model
+		return ag.Color, ag.ActiveModel()
 	}
 	return "", ""
 }

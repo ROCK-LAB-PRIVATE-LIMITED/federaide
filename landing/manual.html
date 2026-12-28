@@ -752,10 +752,13 @@ keep their original text in the message.</p>
 
         <section id="credentials">
 <h2>Credential storage</h2>
+<p>New terminal and Android installs store their data in <code>~/.federaide/core</code>. The default team lives in <code>teams/default</code> within that folder. Its workspace is <code>~/FederaideDefaultWorkspace</code>. Desktop keeps its sandbox data separate.</p>
+<p><strong>Upgrading from FedLite?</strong> Keep <code>~/.fedlite</code> and your existing <code>FedLite…Workspace</code> folders. FEDERaiDE continues using those paths and, where supported, adds symbolic links under the new names when you open a team. These links are shortcuts to the originals. If both locations already exist, the original FedLite location takes precedence. FEDERaiDE never merges their contents.</p>
+<p>If you also used the Python version, your current team stays selected. Eligible Python teams are copied once with a <code>_legacy</code> suffix. If a name or workspace is taken, a number is added before the suffix. The original Python registry and team files stay in place.</p>
 <p>Save an online embedding key in the keystore. FEDERaiDE no longer falls back to host API key variables for embeddings. Local models and unauthenticated local endpoints can run without a key.</p>
 <p>In <code>/settings</code>, choose <strong>Credential Storage → Encrypted File</strong> or run
 <code>/settings use_os_keychain no</code> to use FEDERaiDE&#39;s password-protected keystore at
-<code>~/.fedlite/keystore.enc.json</code>, even when the OS keychain is available.
+<code>~/.federaide/core/keystore.enc.json</code>, even when the OS keychain is available.
 Existing credentials stay in the backend where they were saved. Run
 <code>/settings use_os_keychain yes</code> to use the OS keychain when available.
 The iPhone/iSH build always uses the encrypted file.</p>
@@ -847,7 +850,7 @@ to apply, and Esc to cancel. You can also apply a theme by name, for example
 <code>/theme nord</code>. The built-in themes include the MIT-licensed
 <a href="https://github.com/tinted-theming/schemes/tree/6f92e2d42f1ecff784a7a7b2e1dc9da00a97b8b6/base16">Tinted Theming Base16 collection</a>
 and work offline.</p>
-<p>To add a custom theme, create <code>~/.fedlite/themes/my-theme.json</code> with these colors.
+<p>To add a custom theme, create <code>~/.federaide/core/themes/my-theme.json</code> with these colors.
 Use lowercase letters, numbers, hyphens, or underscores in the filename.</p>
 <pre><code class="language-json">{
   &quot;background&quot;: &quot;#191724&quot;,

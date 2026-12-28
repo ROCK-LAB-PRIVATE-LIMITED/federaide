@@ -179,7 +179,7 @@ func ideRunCommand(path, team string, powershell bool) (command, temp string, en
 	}
 	output := ""
 	if strings.Contains(cfg.Flags, "{output}") {
-		temp, err = os.MkdirTemp("", "fedlite-run-")
+		temp, err = os.MkdirTemp("", "federaide-run-")
 		if err != nil {
 			return "", "", nil, err
 		}
