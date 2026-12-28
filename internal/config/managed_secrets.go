@@ -137,6 +137,7 @@ func (k *Keystore) storeManagedSecrets(registry managedSecrets) error {
 }
 
 func (k *Keystore) PurgeManagedSecrets(team string) error {
+	team = TeamStorageDir(team)
 	k.managedSecretsMu.Lock()
 	defer k.managedSecretsMu.Unlock()
 	registry, err := k.loadManagedSecrets()
@@ -158,6 +159,7 @@ func (k *Keystore) ManagedSecretsConfigured() bool {
 }
 
 func (k *Keystore) ManagedSecretNames(team string) ([]string, error) {
+	team = TeamStorageDir(team)
 	k.managedSecretsMu.Lock()
 	defer k.managedSecretsMu.Unlock()
 	registry, err := k.loadManagedSecrets()
@@ -173,6 +175,7 @@ func (k *Keystore) ManagedSecretNames(team string) ([]string, error) {
 }
 
 func (k *Keystore) UpdateManagedSecret(team, name string, value []byte) error {
+	team = TeamStorageDir(team)
 	name = strings.ToLower(strings.TrimSpace(name))
 	if team == "" || !mnemonicPattern.MatchString(name) || (len(value) > 0 && len(value) < 3) || len(value) > 64<<10 || bytes.IndexByte(value, 0) >= 0 || !utf8.Valid(value) {
 		return ErrInvalidMnemonic
@@ -225,6 +228,7 @@ func (k *Keystore) ManagedSecretFilter(team string) (SecretFilter, error) {
 	if err != nil {
 		return SecretFilter{}, errors.New(i18n.T("secrets_redaction_unavailable", "Could not read the secret registry. No model request was sent."))
 	}
+	team = TeamStorageDir(team)
 	aliases := make(map[string]string)
 	for scope, entries := range registry {
 		for name, value := range entries {

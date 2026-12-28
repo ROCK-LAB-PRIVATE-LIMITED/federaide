@@ -1098,12 +1098,19 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.teamPicker.step = setupTeamURL
 				return m, m.teamPicker.focus()
 			}
-			if config.ExpandPath(m.teamPicker.source.Path) != m.teamPicker.original.dir && m.teamPicker.original.dir == m.orch.Paths.TeamDir() {
+			if m.teamPicker.original.moveFrom == "" && config.ExpandPath(m.teamPicker.source.Path) != m.teamPicker.original.dir && m.teamPicker.original.dir == m.orch.Paths.TeamDir() {
 				m.resetChatAfterTeamSwitch()
 			}
-			m.teamPicker.teams = config.LoadGlobalSettings().RegisteredTeams
-			m.teamPicker.adding = false
-			m.teamPicker.editing = false
+			previous, dir := m.teamPicker.previous, m.teamPicker.original.dir
+			m.openTeamPicker()
+			m.teamPicker.previous = previous
+			for i, t := range m.teamPicker.teams {
+				if config.ExpandPath(t.Path) == dir {
+					m.overlayCursor = i
+					m.teamPicker.saved = fmt.Sprintf(uiText("team_edit_saved"), oneLine(t.Name))
+					break
+				}
+			}
 			return m, nil
 		}
 		if msg.err != nil {

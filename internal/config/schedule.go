@@ -167,11 +167,11 @@ func (s Schedule) validate() error {
 }
 
 func scheduleKey(teamDir string) string {
-	return "schedules:" + filepath.Clean(ExpandPath(teamDir))
+	return "schedules:" + TeamStorageDir(filepath.Clean(ExpandPath(teamDir)))
 }
 
 func scheduleProgressKey(teamDir string) string {
-	return "schedule_progress:" + filepath.Clean(ExpandPath(teamDir))
+	return "schedule_progress:" + TeamStorageDir(filepath.Clean(ExpandPath(teamDir)))
 }
 
 func decodeScheduleProgress(entries map[string]json.RawMessage, key string) (map[string]scheduleProgress, error) {

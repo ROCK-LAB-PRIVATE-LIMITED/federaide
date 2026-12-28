@@ -27,7 +27,7 @@ type IncomingDispatchPolicy struct {
 }
 
 func incomingDispatchKey(teamDir, peer string) string {
-	return "incoming_dispatch_tools:" + filepath.Clean(ExpandPath(teamDir)) + ":" + peer
+	return "incoming_dispatch_tools:" + TeamStorageDir(filepath.Clean(ExpandPath(teamDir))) + ":" + peer
 }
 
 func (k *Keystore) IncomingDispatchPolicy(teamDir, peer string) (IncomingDispatchPolicy, error) {

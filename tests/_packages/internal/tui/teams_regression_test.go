@@ -8,6 +8,7 @@ import (
 	"github.com/rock-lab/fedlite/internal/gitrepo"
 	"github.com/rock-lab/fedlite/internal/llm"
 	"github.com/rock-lab/fedlite/internal/mesh"
+	"github.com/rock-lab/fedlite/internal/session"
 	"github.com/rock-lab/fedlite/internal/teamgit"
 	"github.com/rock-lab/fedlite/tests/_fixtures"
 	"net/http"
@@ -417,6 +418,9 @@ func TestEditTeamFromPicker(t *testing.T) {
 		t.Fatal("missing save")
 	}
 	m.Update(cmd())
+	if m.teamPicker.teams[m.overlayCursor].Name != "New name" || !strings.Contains(m.renderTeamPicker(120, 30), "New name") {
+		t.Fatal("stale picker after rename")
+	}
 	data, err := os.ReadFile(filepath.Join(dir, "README.md"))
 	if err != nil || !strings.Contains(string(data), "New purpose") || m.orch.Paths.TeamDir() != dir || m.orch.Paths.TeamName() != "New name" || m.teamPicker.adding {
 		t.Fatal(err, m.orch.Paths.TeamName(), m.teamPicker.problem)
@@ -671,5 +675,113 @@ func TestOAuthStatusWithoutAgentMarker(t *testing.T) {
 	log, ok := m.items[len(m.items)-1].(*SystemLogItem)
 	if !ok || !strings.Contains(log.Text, uiText("oauth")+" · "+uiText("status_set")) || strings.Contains(log.Text, "test-bearer") {
 		t.Fatal("incorrect OAuth credential status")
+	}
+}
+
+func TestTeamPickerMoveFolder(t *testing.T) {
+	m := regModel(t)
+	SetIPhoneMode(true)
+	defer SetIPhoneMode(false)
+	o := m.orch
+	src := filepath.Join(config.SysDir(), "teams", "blueangels")
+	dst := filepath.Join(filepath.Dir(src), "darkstar")
+	if err := o.CreateTeam(src, "BlueAngels"); err != nil {
+		t.Fatal(err)
+	}
+	a := config.DefaultAgentConfig("Leila")
+	a.Model = "original"
+	a.SetToolPermission("read", config.ToolSafe)
+	if err := o.Agents.SaveAgent(a); err != nil {
+		t.Fatal(err)
+	}
+	o.SelectAgent("Leila")
+	if err := o.Keystore.SetAgentAPIKey("Leila", false, "fixture"); err != nil {
+		t.Fatal(err)
+	}
+	if err := o.Keystore.UpdateManagedSecret(src, "example", []byte("fixture")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "README.md"), []byte("Existing purpose"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	workspace, sessionID := o.Paths.WorkspaceDir(), o.Sessions.CurrentSessionID()
+	m.handleSlashCommand("/team")
+	regPress(m, "e", tea.KeyCtrlU, "Darkstar", tea.KeyEnter, tea.KeyCtrlU, "darkstar")
+	shortcutStep(t, m, tea.KeyEnter)
+	if m.teamPicker.identity.Value() != "Existing purpose" {
+		t.Fatal(m.teamPicker.problem)
+	}
+	regPress(m, tea.KeyEnter, tea.KeyEnter, tea.KeyEnter)
+	if _, err := os.Stat(dst); !os.IsNotExist(err) {
+		t.Fatal("moved before save")
+	}
+	if m.teamPicker.step != setupReview || !strings.Contains(m.renderTeamPicker(160, 32), "Enter moves") {
+		t.Fatal(m.teamPicker.problem)
+	}
+	shortcutStep(t, m, tea.KeyEnter)
+	if o.Paths.TeamDir() != dst || o.Paths.WorkspaceDir() != workspace || o.Sessions.CurrentSessionID() != sessionID {
+		t.Fatal("move failed", m.teamPicker.problem, o.Paths.TeamDir())
+	}
+	if m.teamPicker.teams[m.overlayCursor].Name != "Darkstar" || strings.Contains(m.renderTeamPicker(160, 32), "BlueAngels") {
+		t.Fatal("stale picker")
+	}
+	if _, err := os.Stat(src); !os.IsNotExist(err) {
+		t.Fatal("source still present", err)
+	}
+	if err := o.DB.FlushWAL(); err != nil {
+		t.Fatal(err)
+	}
+	if o.Keystore.GetAgentAPIKey("Leila", false) != "fixture" {
+		t.Fatal("credential missing")
+	}
+	if got, err := o.Keystore.ManagedSecretNames(dst); err != nil || len(got) != 1 {
+		t.Fatal("secret missing", err)
+	}
+	if config.TeamTagForDir(src) == config.TeamTagForDir(dst) {
+		t.Fatal("old folder retained credential access")
+	}
+	reopened := config.NewPaths("")
+	if reopened.TeamDir() != dst || reopened.TeamName() != "Darkstar" || reopened.WorkspaceDir() != workspace {
+		t.Fatal("incorrect paths after restart")
+	}
+	keys := config.NewKeystore(reopened, false)
+	if err := keys.Unlock("test password"); err != nil {
+		t.Fatal(err)
+	}
+	profiles := session.NewAgentManager(reopened, keys)
+	if got, ok := profiles.GetAgent("Leila"); !ok || got.Model != "original" || got.ToolPermission("read") != config.ToolSafe || keys.GetAgentAPIKey("Leila", false) != "fixture" {
+		t.Fatal("lost agent settings on restart")
+	}
+}
+
+func TestMoveInactiveTeamAndRefuseNewCollision(t *testing.T) {
+	m := regModel(t)
+	o := m.orch
+	src := o.Paths.TeamDir()
+	dst := filepath.Join(filepath.Dir(src), "moved")
+	other := filepath.Join(filepath.Dir(src), "other")
+	if err := o.CreateTeam(other, "Other"); err != nil {
+		t.Fatal(err)
+	}
+	m.handleSlashCommand("/team")
+	regPress(m, tea.KeyUp, "e", tea.KeyEnter, tea.KeyCtrlU, "moved")
+	shortcutStep(t, m, tea.KeyEnter)
+	regPress(m, tea.KeyEnter, tea.KeyEnter, tea.KeyEnter)
+	if err := os.Mkdir(dst, 0700); err != nil {
+		t.Fatal(err)
+	}
+	shortcutStep(t, m, tea.KeyEnter)
+	if m.teamPicker.problem == "" || o.Paths.TeamDir() != other {
+		t.Fatal("accepted changed destination")
+	}
+	if _, err := os.Stat(filepath.Join(src, "agents", "Rita.json")); err != nil {
+		t.Fatal(err)
+	}
+	regPress(m, tea.KeyEsc, "e", tea.KeyEnter, tea.KeyCtrlU, "renamed")
+	shortcutStep(t, m, tea.KeyEnter)
+	regPress(m, tea.KeyEnter, tea.KeyEnter, tea.KeyEnter)
+	shortcutStep(t, m, tea.KeyEnter)
+	if o.Paths.TeamDir() != other || config.LoadGlobalSettings().ActiveTeamDir != other || m.teamPicker.teams[m.overlayCursor].Path != filepath.Join(filepath.Dir(src), "renamed") {
+		t.Fatal("wrong active team or picker", m.teamPicker.problem)
 	}
 }

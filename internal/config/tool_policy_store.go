@@ -36,10 +36,7 @@ func (a *AgentConfig) ApplyToolPolicy(p AgentToolPolicy) {
 const toolPolicyBackend = "tool-permissions.backend"
 
 func (k *Keystore) toolPolicyNames(teamDir string) (key, marker string) {
-	team := ExpandPath(teamDir)
-	if real, err := filepath.EvalSymlinks(team); err == nil {
-		team = real
-	}
+	team := policyScope(ExpandPath(teamDir))
 	digest := sha256.Sum256([]byte(team))
 	key = fmt.Sprintf("agent_tool_permissions_v1_%x", digest)
 	marker = filepath.Join(filepath.Dir(k.fallbackPath), key+".migrated")

@@ -49,7 +49,7 @@ func (k *Keystore) RecentContractorThreads(team, agent, tool string) ([]SavedCon
 }
 
 func threadKey(team, agent, ref string) string {
-	scope, _ := json.Marshal([]string{filepath.Clean(ExpandPath(team)), agent, ref})
+	scope, _ := json.Marshal([]string{TeamStorageDir(filepath.Clean(ExpandPath(team))), agent, ref})
 	digest := sha256.Sum256(scope)
 	return "contractor-thread:" + hex.EncodeToString(digest[:])
 }

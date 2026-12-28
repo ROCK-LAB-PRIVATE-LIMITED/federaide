@@ -100,7 +100,10 @@ type GlobalSettings struct {
 	UILanguage              string               `json:"ui_language,omitempty"`
 	Animation               AnimationSettings    `json:"animation"`
 
-	ActiveTeamDir              string      `json:"active_team_dir"`
+	ActiveTeamDir string `json:"active_team_dir"`
+
+	TeamBindings map[string]TeamBinding `json:"team_bindings,omitempty"`
+
 	RegisteredTeams            []TeamEntry `json:"registered_teams"`
 	ImportedPythonTeams        []string    `json:"imported_python_teams,omitempty"`
 	UserName                   string      `json:"user_name"`
@@ -451,6 +454,7 @@ type Paths struct {
 
 func NewPaths(workspaceDir string) *Paths {
 	gs := LoadGlobalSettings()
+	cacheTeamBindings(gs)
 	teamDir := gs.ActiveTeamDir
 	if teamDir == "" {
 		teamDir = DefaultTeamDir()
@@ -541,7 +545,7 @@ func (p *Paths) TeamTag() string {
 }
 
 func TeamTagForDir(teamDir string) string {
-	base := filepath.Base(teamDir)
+	base := filepath.Base(TeamStorageDir(teamDir))
 	tag := strings.ToLower(nonAlnumUnderscore.ReplaceAllString(base, "_"))
 	tag = strings.TrimLeft(tag, "_")
 	if tag == "" {
@@ -770,7 +774,11 @@ func SaveGlobalSettings(gs GlobalSettings) error {
 	if err != nil {
 		return err
 	}
-	return AtomicWriteFile(GlobalSettingsFile(), b, 0o644)
+	if err := AtomicWriteFile(GlobalSettingsFile(), b, 0o644); err != nil {
+		return err
+	}
+	cacheTeamBindings(gs)
+	return nil
 }
 
 func AtomicWriteFile(target string, data []byte, perm os.FileMode) error {

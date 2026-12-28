@@ -383,7 +383,7 @@ func openSTTClient(ctx context.Context, gs config.GlobalSettings, keys *config.K
 }
 
 func teamElevenLabsKey(keys *config.Keystore, team string) (string, error) {
-	keyName := elevenlabs.KeyName(team)
+	keyName := elevenlabs.KeyName(config.TeamStorageDir(team))
 	key, err := keys.Get(keyName)
 	if errors.Is(err, config.ErrSecretNotFound) {
 		return keys.Get("stt_" + keyName)
@@ -412,7 +412,7 @@ func agentSpeechKey(agent config.AgentConfig, settings config.GlobalSettings, te
 		return fmt.Sprintf("agent_tts_%x", sha256.Sum256([]byte(scope)))
 	}
 	if agent.VoiceProvider == elevenlabs.Provider {
-		return elevenlabs.KeyName(team)
+		return elevenlabs.KeyName(config.TeamStorageDir(team))
 	}
 	return voxfederaide.TokenKey(voiceServer(settings))
 }
@@ -593,7 +593,7 @@ func (m *Model) handleVoiceCommand(args []string) tea.Cmd {
 	case "key", "elevenlabs-key":
 		if len(args) == 1 || operation == "key" && len(args) == 2 {
 			keys := m.orch.Keystore
-			keyName := elevenlabs.KeyName(m.orch.Paths.TeamDir())
+			keyName := elevenlabs.KeyName(config.TeamStorageDir(m.orch.Paths.TeamDir()))
 			return m.voiceCommand(func(ctx context.Context) voiceOutputMsg {
 				key := strings.Join(args[1:], " ")
 				if key == "" {

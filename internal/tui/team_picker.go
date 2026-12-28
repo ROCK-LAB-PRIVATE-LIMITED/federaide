@@ -41,7 +41,7 @@ type teamPicker struct {
 	step             int
 	direct, pending  bool
 	adding, deleting bool
-	problem          string
+	problem, saved   string
 }
 
 func (m *Model) openTeamPicker() {
@@ -61,7 +61,7 @@ func (m *Model) teamPickerKey(key tea.KeyMsg) tea.Cmd {
 	if p.pending || (p.adding && p.step == setupTeamURL && p.remotes[0].checking && key.Type != tea.KeyEsc) {
 		return nil
 	}
-	p.problem = ""
+	p.problem, p.saved = "", ""
 	if key.Type == tea.KeyEsc {
 		p.clearTokens()
 		if p.adding && p.direct {
@@ -147,7 +147,7 @@ func (m *Model) teamPickerKey(key tea.KeyMsg) tea.Cmd {
 func (m *Model) renderTeamPicker(w, h int) string {
 	p := &m.teamPicker
 	title, footer := uiText("team_picker"), uiText("team_picker_keys")
-	subtitle := ""
+	subtitle := p.saved
 	var rows []string
 	cursor := m.overlayCursor
 	switch {
@@ -247,6 +247,14 @@ func (m *Model) renderTeamPicker(w, h int) string {
 			}
 			if p.step == setupReview {
 				subtitle = uiText("team_edit_review")
+				if from := config.ExpandPath(p.source.Path); from != p.original.dir {
+					subtitle = uiText("team_edit_rebind")
+					if p.original.moveFrom != "" {
+						subtitle = uiText("team_edit_move")
+						rows[2] = oneLine(config.WorkspaceForTeam(from))
+					}
+					rows = append([]string{rows[0], oneLine(from) + " →", oneLine(p.original.dir)}, rows[2:]...)
+				}
 				if p.pending {
 					subtitle = uiText("saving")
 				}
@@ -464,7 +472,7 @@ func (m *Model) teamSetupKey(key tea.KeyMsg) tea.Cmd {
 		if p.editing && p.original.dir != dir {
 			p.pending = true
 			paths, ks, form := m.orch.Paths.Snapshot(), m.orch.Keystore, p.remotes[0]
-			return func() tea.Msg { return loadTeamEdit(paths, ks, dir, form) }
+			return func() tea.Msg { return loadTeamEdit(paths, ks, source, dir, form) }
 		}
 	}
 	if p.editing && (p.step == setupTeamPAT || p.step == setupWorkspacePAT) {

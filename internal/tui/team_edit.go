@@ -17,14 +17,18 @@ import (
 )
 
 type teamEditDefaults struct {
-	form          *ideGitForm
-	dir, identity string
-	remote        [2]gitrepo.RemoteSettings
-	err           error
+	form                    *ideGitForm
+	dir, identity, moveFrom string
+	remote                  [2]gitrepo.RemoteSettings
+	err                     error
 }
 
-func loadTeamEdit(paths *config.Paths, ks *config.Keystore, dir string, form *ideGitForm) teamEditDefaults {
+func loadTeamEdit(paths *config.Paths, ks *config.Keystore, from, dir string, form *ideGitForm) teamEditDefaults {
 	d := teamEditDefaults{dir: dir, form: form}
+	if _, err := os.Lstat(dir); os.IsNotExist(err) && from != dir {
+		d.moveFrom = from
+		dir = from
+	}
 	info, err := os.Stat(dir)
 	if err != nil || !info.IsDir() {
 		d.err = fmt.Errorf("%s", uiText("team_directory_invalid"))
@@ -98,6 +102,16 @@ func saveTeamEdit(o *orchestrator.Orchestrator, source config.TeamEntry, name st
 	if config.TeamConflict(gs.RegisteredTeams, name, dir, from) {
 		return fmt.Errorf("%s", uiText("team_name_conflict"))
 	}
+	target := dir
+	if old.moveFrom != "" {
+		if old.moveFrom != from {
+			return os.ErrInvalid
+		}
+		if _, err := os.Lstat(target); !os.IsNotExist(err) {
+			return os.ErrExist
+		}
+		dir = from
+	}
 	paths, ks := o.Paths.Snapshot(), o.Keystore
 	changed := func(i int, r orchestrator.TeamRemote) bool {
 		return r.URL != old.remote[i].URL || r.Username != old.remote[i].Username || len(bytes.TrimSpace(r.PAT)) > 0
@@ -144,7 +158,7 @@ func saveTeamEdit(o *orchestrator.Orchestrator, source config.TeamEntry, name st
 			return err
 		}
 	}
-	if name == source.Name && from == dir {
+	if name == source.Name && from == target {
 		return nil
 	}
 	settings := paths.LoadTeamSettingsAt(dir)
@@ -153,7 +167,16 @@ func saveTeamEdit(o *orchestrator.Orchestrator, source config.TeamEntry, name st
 	if err := paths.SaveTeamSettingsAt(dir, updated); err != nil {
 		return err
 	}
-	gs.RegisteredTeams[index] = config.TeamEntry{Name: name, Path: dir}
+	gs.RegisteredTeams[index] = config.TeamEntry{Name: name, Path: target}
+	if old.moveFrom != "" {
+		if err := o.MoveTeamFolder(from, target, gs); err != nil {
+			if _, statErr := os.Stat(from); statErr == nil {
+				_ = paths.SaveTeamSettingsAt(from, settings)
+			}
+			return err
+		}
+		return nil
+	}
 	active := from != dir && paths.TeamDir() == from
 	if active {
 		gs.ActiveTeamDir = dir
