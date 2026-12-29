@@ -403,6 +403,7 @@ func CompressHistory(
 	if len(history) == 0 {
 		return
 	}
+	defer llm.BeginActivity(ctx, "compression")()
 	initialTokens := EstimateHistoryTokens(history, agent)
 
 	existingSummary := ""

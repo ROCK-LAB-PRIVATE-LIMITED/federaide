@@ -686,12 +686,16 @@ func (c *coordinator) runAgentTask(ctx context.Context, sm *session.SessionManag
 	if current, ok := o.Agents.GetAgent(agent.Name); ok {
 		agent = current
 	}
-	if llm.IsChatGPTOAuthAgent(agent) && !o.OAuth.HasValidToken(ctx) {
+	activityCtx := ctx
+	if sink, ok := hooks.(interface{ OnAgentActivity(string, string) }); ok {
+		activityCtx = llm.WithActivity(ctx, func(phase string) { sink.OnAgentActivity(agent.Name, phase) })
+	}
+	if llm.IsChatGPTOAuthAgent(agent) && !o.OAuth.HasValidToken(activityCtx) {
 		logTo(hooks, agent.Name, i18n.Tf("log_oauth_required_for", "ChatGPT OAuth authentication required for %s. Run /oauth first. Task cancelled.", agent.Name))
 		return
 	}
 
-	o.translateTeamBackstories(ctx, agent, hooks)
+	o.translateTeamBackstories(activityCtx, agent, hooks)
 	if ctx.Err() != nil || !sm.IsCurrent() {
 		return
 	}
@@ -728,7 +732,7 @@ func (c *coordinator) runAgentTask(ctx context.Context, sm *session.SessionManag
 	if ctx.Err() != nil {
 		return
 	}
-	compress.CheckAndRunPrecompress(ctx, o.Paths, o.DB, sm, o.Agents, o.LLMClient, o.Pacer, agent, incoming, func(m string) {
+	compress.CheckAndRunPrecompress(activityCtx, o.Paths, o.DB, sm, o.Agents, o.LLMClient, o.Pacer, agent, incoming, func(m string) {
 		logTo(hooks, agent.Name, m)
 	})
 	runtime := react.TerminalRuntime{Mode: o.Mode, Notify: func(event tools.BackgroundJobEvent) { o.enqueueJobFollowUp(sm.Root(), agent.Name, jobEpoch, event) },
@@ -789,7 +793,7 @@ func (c *coordinator) runAgentTask(ctx context.Context, sm *session.SessionManag
 		}
 		o.turnLock.Unlock()
 		if !hasFollowUp && !sm.IsBranch() {
-			compress.CheckAndRunAutocompress(ctx, o.Paths, o.DB, sm, o.LLMClient, o.Pacer, agent, func(m string) {
+			compress.CheckAndRunAutocompress(activityCtx, o.Paths, o.DB, sm, o.LLMClient, o.Pacer, agent, func(m string) {
 				logTo(hooks, agent.Name, m)
 			})
 		}
@@ -874,8 +878,17 @@ func (o *Orchestrator) TranslateBackstory(ctx context.Context, cfg config.AgentC
 }
 
 func (o *Orchestrator) translateTeamBackstories(ctx context.Context, host config.AgentConfig, hooks react.Hooks) {
-	o.backstoryLock.Lock()
-	defer o.backstoryLock.Unlock()
+	var finish func()
+	if !o.backstoryLock.TryLock() {
+		finish = llm.BeginActivity(ctx, "backstories")
+		o.backstoryLock.Lock()
+	}
+	defer func() {
+		o.backstoryLock.Unlock()
+		if finish != nil {
+			finish()
+		}
+	}()
 
 	allAgents := o.Agents.AllAgents()
 	cache := o.Agents.LoadTranslatedBackstories()
@@ -894,6 +907,9 @@ func (o *Orchestrator) translateTeamBackstories(ctx context.Context, host config
 		}
 		if entry, ok := cache[a.Name]; ok && entry.Original == a.Backstory && entry.Translated != "" {
 			continue
+		}
+		if finish == nil {
+			finish = llm.BeginActivity(ctx, "backstories")
 		}
 		logTo(hooks, i18n.T("system", "System"), i18n.Tf("log_translating_backstory", "Translating backstory for %s to 3rd person...", a.Name))
 		pronounInst := " Use gender-neutral pronouns (they/them) when referring to this agent."

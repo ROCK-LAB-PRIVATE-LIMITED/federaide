@@ -118,6 +118,7 @@ func (m *Model) replayChat() {
 	owner, hist := m.activeReplayHistory()
 	m.activeAI = map[string]*AIMsgItem{}
 	m.activeTools = map[string][]*ToolCallItem{}
+	m.agentActivities = nil
 	m.agentTurns = map[string]*agentTurnState{}
 	m.brand.endTurns(nil, "")
 

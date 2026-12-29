@@ -2200,3 +2200,6 @@ Remaining output:
 "attachment_truncated","Attachment truncated: %s","সংযুক্তি সংক্ষিপ্ত করা হয়েছে: %s","संलग्नक छोटा किया गया: %s"
 "attachment_folder_partial","Folder attachment incomplete: %s","ফোল্ডার সংযুক্তি অসম্পূর্ণ: %s","फ़ोल्डर संलग्नक अधूरा है: %s"
 "attachment_budget_reached","Attachment limit reached: %s","সংযুক্তির সীমা শেষ: %s","संलग्नक सीमा पूरी हुई: %s"
+"activity_compression","Compressing chat history","চ্যাটের ইতিহাস সংক্ষিপ্ত করা হচ্ছে","चैट का इतिहास संक्षिप्त किया जा रहा है"
+"activity_oauth_refresh","Refreshing OAuth token","OAuth টোকেন নবায়ন করা হচ্ছে","OAuth टोकन रीफ़्रेश हो रहा है"
+"activity_backstories","Preparing team backstories","দলের সদস্যদের পটভূমি প্রস্তুত করা হচ্ছে","टीम के सदस्यों की पृष्ठभूमि तैयार हो रही है"

@@ -162,6 +162,7 @@ func IsIPhoneMode() bool {
 
 type Model struct {
 	background         *screenBackground
+	agentActivities    map[string]string
 	providerRetries    []*react.ProviderRetry
 	uninstall          *uninstallPlan
 	brand              brandLine
@@ -648,6 +649,7 @@ func (m *Model) finalizeAllOnIdle() {
 		}
 		delete(m.activeTools, k)
 	}
+	m.agentActivities = nil
 	m.agentTurns = map[string]*agentTurnState{}
 	m.brand.endTurns(nil, "")
 }
@@ -669,6 +671,7 @@ func (m *Model) finalizeAllOnAbort() {
 		}
 		delete(m.activeTools, k)
 	}
+	m.agentActivities = nil
 	m.agentTurns = map[string]*agentTurnState{}
 	m.brand.endTurns(nil, "")
 }
@@ -999,7 +1002,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	probe := false
 	switch msg.(type) {
 	case tea.KeyMsg, tea.MouseMsg, tea.WindowSizeMsg, openIDEShortcutMsg,
-		altScreenEnteredMsg, altScreenExitedMsg, ideScreenClearedMsg, primaryScreenClearedMsg, logMsg, toolPreviewMsg, clearToastMsg, providerRetryMsg, embeddingDownloadMsg,
+		altScreenEnteredMsg, altScreenExitedMsg, ideScreenClearedMsg, primaryScreenClearedMsg, logMsg, toolPreviewMsg, clearToastMsg, agentActivityMsg, providerRetryMsg, embeddingDownloadMsg,
 		ideOpenedMsg, ideBrowserExpandMsg, ideClipboardMsg, ideExternalMsg, ideSearchMsg, mcpPanelDoneMsg, mcpSetupDraftMsg, mcpSetupAppliedMsg,
 		confirmReqMsg, clarifyReqMsg, toolResultMsg, toolErrorMsg, reindexDoneMsg, aiEndMsg, turnEndMsg, react.SubagentProgress:
 		probe = true
@@ -1561,6 +1564,16 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Batch(cmds...)
 
+	case agentActivityMsg:
+		if msg.phase == "" {
+			delete(m.agentActivities, msg.agent)
+		} else {
+			if m.agentActivities == nil {
+				m.agentActivities = make(map[string]string)
+			}
+			m.agentActivities[msg.agent] = msg.phase
+		}
+		return m, m.ensureRollTick(false)
 	case providerRetryMsg:
 		if msg.waiting {
 			m.providerRetries = append(m.providerRetries, msg.retry)
@@ -2990,6 +3003,7 @@ func (m *Model) resetChatView() {
 	m.scrollbackHold = nil
 	m.activeAI = map[string]*AIMsgItem{}
 	m.activeTools = map[string][]*ToolCallItem{}
+	m.agentActivities = nil
 	m.agentTurns = map[string]*agentTurnState{}
 	m.brand.endTurns(nil, "")
 	m.items = m.initialChatItems()

@@ -412,6 +412,8 @@ func (m *Model) renderAgentStatus(width int) []string {
 		if retry := m.nextProviderRetry(name); retry != nil {
 			prefix = m.countdownBadge(retry.Deadline) + " " + prefix
 			label += " · " + fmt.Sprintf(uiText("agent_retry_details"), retry.Reason, retry.Attempt, retry.Total)
+		} else if phase := m.agentActivities[name]; phase != "" {
+			label += " · " + m.sty.HeaderMeta.Render(uiText("activity_"+phase))
 		} else if tool := m.activeToolForAgent(name, ""); tool != nil {
 			label += " · " + m.sty.HeaderMeta.Render(tool.PrettyName)
 			if !tool.WaitUntil.IsZero() && tool.WaitUntil.After(m.rollNow) {

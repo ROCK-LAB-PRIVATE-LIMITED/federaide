@@ -37,6 +37,12 @@ type logMsg struct {
 	text  string
 }
 
+type agentActivityMsg struct{ agent, phase string }
+
+func (h *Hooks) OnAgentActivity(agent, phase string) {
+	h.send(agentActivityMsg{agent, phase})
+}
+
 type turnStartMsg struct {
 	agent string
 	at    time.Time

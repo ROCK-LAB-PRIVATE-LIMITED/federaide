@@ -134,6 +134,7 @@ func (s *OAuthTokenStore) GetToken(ctx context.Context) (ChatGPTToken, error) {
 		return ChatGPTToken{}, err
 	}
 	if tok.IsExpired() {
+		defer BeginActivity(ctx, "oauth_refresh")()
 		refreshed, err := s.refreshToken(ctx, tok)
 		if err != nil {
 			_ = s.clearLocked()
@@ -445,7 +446,7 @@ func (s *OAuthTokenStore) RunLocalCallbackAuth(ctx context.Context, onPrompt fun
 		default:
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write([]byte("<!doctype html><html><body><h2>ChatGPT sign-in complete. Return to FEDERaiDE.</h2></body></html>"))
+		_, _ = w.Write([]byte("<!doctype html><html><head><meta name='viewport' content='width=device-width, initial-scale=1'><style>body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;text-align:center;padding:1rem;box-sizing:border-box;font-family:system-ui,sans-serif}</style></head><body><h2>ChatGPT sign-in complete. Return to FEDERaiDE.</h2></body></html>"))
 	})
 	srv := &http.Server{Handler: mux}
 	go func() { _ = srv.Serve(ln) }()
