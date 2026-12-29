@@ -391,6 +391,19 @@ func formatSubagentProgress(progress map[uint64]react.SubagentProgress) string {
 	return strings.Join(workers, " · ")
 }
 
+func agentActivityLabel(phase string) string {
+	switch phase {
+	case "compression":
+		return uiText("activity_compression")
+	case "oauth_refresh":
+		return uiText("activity_oauth_refresh")
+	case "backstories":
+		return uiText("activity_backstories")
+	default:
+		return uiText("working")
+	}
+}
+
 func (m *Model) renderAgentStatus(width int) []string {
 	running, queued, paused, busy := m.orch.QueueTimeline()
 	slices.Sort(running)
@@ -413,7 +426,7 @@ func (m *Model) renderAgentStatus(width int) []string {
 			prefix = m.countdownBadge(retry.Deadline) + " " + prefix
 			label += " · " + fmt.Sprintf(uiText("agent_retry_details"), retry.Reason, retry.Attempt, retry.Total)
 		} else if phase := m.agentActivities[name]; phase != "" {
-			label += " · " + m.sty.HeaderMeta.Render(uiText("activity_"+phase))
+			label += " · " + m.sty.HeaderMeta.Render(agentActivityLabel(phase))
 		} else if tool := m.activeToolForAgent(name, ""); tool != nil {
 			label += " · " + m.sty.HeaderMeta.Render(tool.PrettyName)
 			if !tool.WaitUntil.IsZero() && tool.WaitUntil.After(m.rollNow) {
