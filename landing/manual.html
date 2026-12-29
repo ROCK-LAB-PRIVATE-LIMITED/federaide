@@ -160,7 +160,7 @@
             margin-bottom: 0.4rem;
         }
 
-        sidebar a {
+        sidebar ul a {
             color: var(--text-dim);
             text-decoration: none;
             font-size: 0.88rem;
@@ -170,12 +170,13 @@
             transition: all 0.2s ease;
         }
 
-        sidebar a:hover {
+        sidebar ul a:hover {
             color: var(--brand-teal);
             background-color: var(--bg-boost);
         }
 
         /* Main Content Container */
+        main a { color: var(--brand-blue); }
         main {
             margin-left: 300px;
             width: calc(100% - 300px);
@@ -198,9 +199,12 @@
             margin-bottom: 0.5rem;
         }
 
-        .doc-header h1 span {
+        .doc-header h1 a, sidebar h2 a {
+            text-decoration: none;
             color: var(--brand-orange);
         }
+
+        .doc-header h1 a:hover, sidebar h2 a:hover { color: var(--brand-teal); }
 
         .doc-header p.subtitle {
             font-size: 1.2rem;
@@ -449,7 +453,7 @@
 
     <!-- SIDEBAR TABLE OF CONTENTS -->
     <sidebar>
-        <h2>FEDERaiDE</h2>
+        <h2><a href="./">FEDERaiDE</a></h2>
         <p class="version">Official User Manual & Guide</p>
 
         <ul>
@@ -494,7 +498,7 @@
     <main>
 
         <div class="doc-header">
-            <h1><span>FEDERaiDE</span> User Manual</h1>
+            <h1><a href="./">FEDERaiDE</a> User Manual</h1>
             <p class="subtitle">Multiplayer Swarm Harness &amp; IDE Guide</p>
             <p>Start with <a href="#mobile">Mobile for Android</a>, <a href="#desktop">Desktop for macOS, Windows and Linux</a> or the <a href="#installation">terminal interface</a>. Already set up? Jump to <a href="#cli">CLI flags</a>, <a href="#slash">slash commands</a>, <a href="#ide">the IDE</a>, <a href="#app-chat">app controls</a>, <a href="#dispatch">delegation</a> or <a href="#affect">Inner Life</a>.</p>
         </div>
@@ -709,6 +713,337 @@ federaide --workspace . --ide ./src/main.py</code></pre>
 <p>If <code>ide</code> isn’t available after an upgrade, launch <code>federaide</code> once. The installer and updater leave an existing command named <code>ide</code> alone. Use <code>federaide ide</code> in that case. For the built-in usage summary, run <code>federaide --help</code>, <code>federaide -h</code> or <code>federaide -help</code>.</p>
 <p>Next, <a href="#ide">edit and run a file</a> or <a href="#git">review a Git change</a>.</p>
         </section>
+
+        <section id="slash">
+<h2>Slash command reference</h2>
+<p>Type <code>/</code> in chat for live suggestions. These reflect your installed version and configured tools. Start with <code>/help</code>, <code>/edit list</code> or <code>/settings list</code>. Use <code>@</code> for <a href="#dispatch">dispatches</a>, including <code>@resume</code> after a deliberate pause. The <a href="#cli">CLI reference</a> covers launching the program.</p>
+<p><strong>All</strong> includes terminal, Mobile and Desktop. <strong>Apps</strong> means Mobile and Desktop. <strong>Terminal</strong> includes iSH unless marked otherwise. Labels describe the slash command. Some actions are also available through menus. The terminal’s voice commands have separate app controls.</p>
+<p>Replace <code>&lt;placeholders&gt;</code> with your own values. Omit square brackets around optional arguments. A vertical bar separates alternatives. Use <code>yes</code> or <code>no</code> for switches. The terminal’s standard boolean parser also accepts true/false, 1/0 and on/off.</p>
+<label for="ref-search">Find a command or behaviour</label>
+<input id="ref-search" type="search" placeholder="Try timeout, /team, backup or memory" autocomplete="off">
+<output id="ref-count" for="ref-search" aria-live="polite"></output>
+<div class="ref-nav"><a href="#ref-chat">Chat and navigation</a><a href="#ref-permissions">Permissions and automation</a><a href="#ref-teams">Teams, repositories and relay</a><a href="#ref-memory">Memory and context</a><a href="#ref-mcp">MCP servers and tools</a><a href="#ref-agent">Agent settings</a><a href="#ref-global">Global settings</a><a href="#ref-affect">Global affect parameters</a><a href="#ref-files">Files, workspace and media</a><a href="#ref-limits">Editor and image limits</a><a href="#ref-display">Appearance and animation</a><a href="#ref-speech">Microphone and dictation</a><a href="#ref-speech-agent">Agent speech</a><a href="#ref-maintenance">Updates and removal</a></div>
+<div class="ref-group" id="ref-chat"><h3>Chat and navigation</h3>
+<p>Use the chat composer for slash commands. A shell or IDE terminal runs operating system commands instead. For agent and team names, use the spelling offered by completion.</p>
+<table><thead><tr><th>Command</th><th>Behaviour</th></tr></thead><tbody>
+<tr data-command="/help"><td><code>/help</code><small>All</small></td><td>Show commands and shortcuts. In the apps, search the command list.</td></tr>
+<tr data-command="/new"><td><code>/new</code><small>All</small></td><td>Start a new conversation with normal memory.</td></tr>
+<tr data-command="/new_nomem"><td><code>/new_nomem</code><small>All</small></td><td>Start a separate chat without normal memory or affect updates. Its saved conversation can still appear in Load.</td></tr>
+<tr data-command="/load"><td><code>/load [session]</code><small>All</small></td><td>Browse saved chats or load a session file. Apps open the drawer and accept a listed name or path.</td></tr>
+<tr data-command="/agents"><td><code>/agents</code><small>All</small></td><td>Open the agent switcher. In the apps this opens the header menu.</td></tr>
+<tr data-command="/select"><td><code>/select &lt;agent&gt;</code><small>All</small></td><td>Make a team member the active speaker. Mentioning someone in a prompt assigns a turn without requiring a switch.</td></tr>
+<tr data-command="/onboarding"><td><code>/onboarding [name]</code><small>All</small></td><td>Create an agent with guided setup. The terminal accepts an optional starting name. During guided entry use /skip where offered.</td></tr>
+<tr data-command="/edit"><td><code>/edit [agent]</code><small>All</small></td><td>Open the agent editor. Omit the name for the active agent. See Agent settings below for direct changes.</td></tr>
+<tr data-command="/delete_agent"><td><code>/delete_agent &lt;agent&gt;</code><small>All</small></td><td>Remove the named agent. The terminal immediately deletes the profile and clears its keys, refuses the last agent and selects a replacement if needed. Apps ask for confirmation.</td></tr>
+<tr data-command="/oauth"><td><code>/oauth [device|local]</code><small>All</small></td><td>Sign in to ChatGPT. The terminal allows 15 minutes to complete sign-in. Without an option the client chooses the flow. Use device for a code on another browser or local for a localhost callback.</td></tr>
+<tr data-command="/expand"><td><code>/expand</code><small>Terminal</small></td><td>Toggle compact and expanded tool output and reasoning. Ctrl+E does the same in terminal chat.</td></tr>
+<tr data-command="/copy"><td><code>/copy</code><small>Terminal</small></td><td>Copy the last agent response to the clipboard.</td></tr>
+<tr data-command="/mouse"><td><code>/mouse</code><small>Terminal</small></td><td>Toggle application mouse capture. Turn it off for native terminal selection.</td></tr>
+<tr data-command="/redraw"><td><code>/redraw</code><small>Terminal</small></td><td>Repaint the terminal while keeping the conversation.</td></tr>
+<tr data-command="/terminal"><td><code>/terminal [inline|full]</code><small>Apps</small></td><td>Open the app terminal inline by default or full screen.</td></tr>
+<tr data-command="/quit"><td><code>/quit</code><small>Terminal</small></td><td>Exit the terminal app.</td></tr>
+</tbody></table></div>
+<div class="ref-group" id="ref-permissions"><h3>Permissions and automation</h3>
+<p>Permission mode and the agent’s own disabled tools are separate. Changing mode does not clear a disabled tool. See <a href="#steering">steering and permissions</a>.</p>
+<table><thead><tr><th>Command</th><th>Behaviour</th></tr></thead><tbody>
+<tr data-command="/mode"><td><code>/mode</code><small>All</small></td><td>Display the current permission mode.</td></tr>
+<tr data-command="/arm"><td><code>/arm</code><small>All</small></td><td>Cycle permission modes. Check the badge before sending the next prompt.</td></tr>
+<tr data-command="/safe"><td><code>/safe</code><small>All</small></td><td>Restrict available tools to the safe set. Sensitive actions still require approval.</td></tr>
+<tr data-command="/semi"><td><code>/semi</code><small>All</small></td><td>Make enabled tools available and ask before privileged actions such as shell commands or edits.</td></tr>
+<tr data-command="/yolo"><td><code>/yolo</code><small>All</small></td><td>Allow enabled tools to run without per-action approval. Apps request authorization before switching.</td></tr>
+<tr data-command="/tools"><td><code>/tools</code><small>All</small></td><td>Edit the active agent’s tool permissions. In the terminal Ctrl+G changes the editing target and discards unsaved edits. Ctrl+S saves only the displayed agent. Apps also accept /tools &lt;agent&gt;.</td></tr>
+<tr data-command="/secrets"><td><code>/secrets</code><small>All</small></td><td>Manage named secrets through protected controls. Do not put secret values in command examples or chat.</td></tr>
+<tr data-command="/schedule"><td><code>/schedule</code><small>All</small></td><td>Open the schedule manager to create, authorize and manage recurring jobs.</td></tr>
+<tr data-command="/background"><td><code>/background</code><small>All</small></td><td>Open background sessions to inspect work and results.</td></tr>
+<tr data-command="/dispatch_permissions"><td><code>/dispatch_permissions</code><small>All</small></td><td>Choose a peer and authorize incoming tools, memory and affect. New peer identities start with memory on, affect off and no granted tools. Explicit choices persist.</td></tr>
+<tr data-command="/contractors"><td><code>/contractors</code><small>All</small></td><td>Manage external coding tools and their profiles.</td></tr>
+<tr data-command="/contractors list"><td><code>/contractors list</code><small>Terminal</small></td><td>Open the profile list.</td></tr>
+<tr data-command="/contractors add"><td><code>/contractors add</code><small>All</small></td><td>Start a new contractor profile. Test and save it before granting its tool.</td></tr>
+<tr data-command="/contractors edit"><td><code>/contractors edit &lt;name&gt;</code><small>All</small></td><td>Edit an existing profile and review its launch configuration.</td></tr>
+<tr data-command="/contractors delete"><td><code>/contractors delete [name]</code><small>All</small></td><td>Choose a contractor for removal or review the named profile before deletion.</td></tr>
+</tbody></table></div>
+<div class="ref-group" id="ref-teams"><h3>Teams, repositories and relay</h3>
+<p>The team repository carries one user’s team state across devices. The workspace repository carries project files. Use a private relay and a shared PSK for collaboration. See <a href="#relay">relay trust</a>. Enter credentials in the form. In the apps, use Teams for actions without a slash equivalent.</p>
+<table><thead><tr><th>Command</th><th>Behaviour</th></tr></thead><tbody>
+<tr data-command="/team"><td><code>/team</code><small>All</small></td><td>Open Teams. In the terminal press N to add or restore and E to edit. With a team remote, choose Save for a new team or Restore to import the existing one.</td></tr>
+<tr data-command="/team list"><td><code>/team list</code><small>Terminal</small></td><td>Show registered team names, paths, remote locations and the active marker.</td></tr>
+<tr data-command="/team create"><td><code>/team create [name [folder]]</code><small>Terminal</small></td><td>With no arguments open guided setup. Supplying a name creates and switches directly. Omit the folder for the standard location. Use single-token names and paths in this shortcut.</td></tr>
+<tr data-command="/team rename"><td><code>/team rename &lt;name&gt;</code><small>Terminal</small></td><td>Rename the active team. Use the Teams editor to change its location.</td></tr>
+<tr data-command="/team switch"><td><code>/team switch &lt;name&gt;</code><small>All</small></td><td>Switch to another registered team. Apps also accept its registered path.</td></tr>
+<tr data-command="/team delete"><td><code>/team delete &lt;name&gt; [purge]</code><small>Terminal</small></td><td>Unregister a team, keeping files by default. The terminal also accepts an absolute path without purge. Adding purge requests deletion of its files. The last team cannot be removed.</td></tr>
+<tr data-command="/team readme"><td><code>/team readme [text]</code><small>Terminal</small></td><td>Read the team statement of purpose or replace it with the supplied text. Use the editor for multiple lines.</td></tr>
+<tr data-command="/team git"><td><code>/team git [url]</code><small>Terminal</small></td><td>Configure the team remote and credentials. Publicly readable team repositories are refused.</td></tr>
+<tr data-command="/team pull"><td><code>/team pull</code><small>Terminal</small></td><td>Integrate remote changes into the local team.</td></tr>
+<tr data-command="/team push"><td><code>/team push</code><small>Terminal</small></td><td>Send local team commits to the remote.</td></tr>
+<tr data-command="/team sync"><td><code>/team sync</code><small>Terminal</small></td><td>Exchange team changes in both directions. Resolve any remaining conflict when prompted.</td></tr>
+<tr data-command="/team auto_merge"><td><code>/team auto_merge</code><small>Terminal</small></td><td>Attempt automatic reconciliation of divergent team histories.</td></tr>
+<tr data-command="/team force_push"><td><code>/team force_push</code><small>Terminal</small></td><td>Replace remote team history with the local version. Remote-only changes can be lost.</td></tr>
+<tr data-command="/team reset_remote"><td><code>/team reset_remote</code><small>Terminal</small></td><td>Hard-reset the local team to the remote head. Local-only changes can be lost.</td></tr>
+<tr data-command="/rollback"><td><code>/rollback [steps|revision]</code><small>Terminal</small></td><td>Stop current work and hard-reset the team repository. Default is one commit back. A number means HEAD~N. A Git revision selects a specific target. Attempts a force-push to the team remote, reloads agents and clears current chat contexts. Does not roll back workspace code.</td></tr>
+<tr data-command="/team workspace"><td><code>/team workspace</code><small>Terminal</small></td><td>Configure the separate workspace repository and its credentials.</td></tr>
+<tr data-command="/team workspace whitelist"><td><code>/team workspace whitelist [rules…]</code><small>All</small></td><td>Show workspace Git rules, replace them with space-separated rules or use reset to restore defaults.</td></tr>
+<tr data-command="/team workspace pull"><td><code>/team workspace pull</code><small>Terminal</small></td><td>Bring remote workspace changes into the project.</td></tr>
+<tr data-command="/team workspace push"><td><code>/team workspace push</code><small>Terminal</small></td><td>Publish the workspace checkpoint subject to the workspace rules.</td></tr>
+<tr data-command="/team workspace sync"><td><code>/team workspace sync</code><small>Terminal</small></td><td>Pull and push workspace changes.</td></tr>
+<tr data-command="/team workspace off"><td><code>/team workspace off</code><small>Terminal</small></td><td>Disconnect the workspace remote.</td></tr>
+<tr data-command="/team relay"><td><code>/team relay [url]</code><small>Terminal</small></td><td>Configure the coordination repository. A publicly readable relay triggers a warning.</td></tr>
+<tr data-command="/team psk"><td><code>/team psk</code><small>Terminal</small></td><td>Open masked entry to replace the channel password. Takes no inline password. Rotate locally immediately when trust ends.</td></tr>
+<tr data-command="/team peers"><td><code>/team peers</code><small>Terminal</small></td><td>Refresh peer identities and edit incoming permissions for the highlighted team.</td></tr>
+<tr data-command="/team poll"><td><code>/team poll</code><small>Terminal</small></td><td>Check the relay inbox immediately.</td></tr>
+<tr data-command="/send_team"><td><code>/send_team &lt;team&gt; &lt;instruction…&gt; [&amp;path…]</code><small>Terminal</small></td><td>Dispatch work to a peer. Prefix each file with &amp;. Use single-token paths for this command.</td></tr>
+</tbody></table></div>
+<div class="ref-group" id="ref-memory"><h3>Memory and context</h3>
+<table><thead><tr><th>Command</th><th>Behaviour</th></tr></thead><tbody>
+<tr data-command="/memory"><td><code>/memory</code><small>All</small></td><td>Inspect the active agent’s core memory sections for this session.</td></tr>
+<tr data-command="/mood"><td><code>/mood</code><small>All</small></td><td>Open Inner Life for the active agent. Apps also accept /mood &lt;agent&gt;.</td></tr>
+<tr data-command="/skills"><td><code>/skills</code><small>All</small></td><td>List available active and passive skills.</td></tr>
+<tr data-command="/compress"><td><code>/compress</code><small>All</small></td><td>Compress the active agent’s chat history to free context.</td></tr>
+<tr data-command="/consolidate"><td><code>/consolidate</code><small>All</small></td><td>Ask the active agent to consolidate and prune core memories while idle.</td></tr>
+<tr data-command="/backstory"><td><code>/backstory</code><small>Terminal</small></td><td>Request a background refresh and translation of all agent backstories.</td></tr>
+<tr data-command="/reindex_memory"><td><code>/reindex_memory</code><small>All</small></td><td>Build or resume the episodic search index.</td></tr>
+<tr data-command="/reindex_memory fresh"><td><code>/reindex_memory fresh</code><small>All</small></td><td>Rebuild embeddings from scratch. The terminal also accepts reset and --fresh in place of fresh.</td></tr>
+<tr data-command="/reindex_memory stop"><td><code>/reindex_memory stop</code><small>Apps</small></td><td>Stop the running reindex operation.</td></tr>
+<tr data-command="/download_embedding"><td><code>/download_embedding [stop]</code><small>Apps</small></td><td>Start downloading the local embedding model or stop the current download.</td></tr>
+</tbody></table></div>
+<div class="ref-group" id="ref-mcp"><h3>MCP servers and tools</h3>
+<p>Use the exact tool name shown by <code>/mcp list</code>. All four permission operations target the active agent.</p>
+<table><thead><tr><th>Command</th><th>Behaviour</th></tr></thead><tbody>
+<tr data-command="/mcp"><td><code>/mcp</code><small>All</small></td><td>Open the server configuration panel.</td></tr>
+<tr data-command="/mcp setup"><td><code>/mcp setup</code><small>Terminal</small></td><td>Start guided MCP setup.</td></tr>
+<tr data-command="/mcp list"><td><code>/mcp list</code><small>All</small></td><td>List loaded MCP tools.</td></tr>
+<tr data-command="/mcp reload"><td><code>/mcp reload</code><small>All</small></td><td>Restart or reconnect configured servers and refresh their tools.</td></tr>
+<tr data-command="/mcp add"><td><code>/mcp add &lt;server&gt; &lt;command-or-url&gt; [args…]</code><small>All</small></td><td>Register an executable with its arguments or a remote HTTP endpoint.</td></tr>
+<tr data-command="/mcp del"><td><code>/mcp del &lt;server&gt;</code><small>All</small></td><td>Remove a server from the team configuration.</td></tr>
+<tr data-command="/mcp enable"><td><code>/mcp enable &lt;tool&gt;</code><small>All</small></td><td>Remove a forced disable. Safe-mode permission is separate.</td></tr>
+<tr data-command="/mcp disable"><td><code>/mcp disable &lt;tool&gt;</code><small>All</small></td><td>Block this tool for the agent.</td></tr>
+<tr data-command="/mcp safe_allow"><td><code>/mcp safe_allow &lt;tool&gt;</code><small>All</small></td><td>Add the tool to the safe-mode set with confirmation.</td></tr>
+<tr data-command="/mcp safe_remove"><td><code>/mcp safe_remove &lt;tool&gt;</code><small>All</small></td><td>Remove the tool from the safe-mode set.</td></tr>
+</tbody></table></div>
+<div class="ref-group" id="ref-agent"><h3>Agent settings</h3>
+<p>Use <code>/edit [agent] key value</code>. For example, <code>/edit Rita timeout 900</code> changes Rita without switching speakers. For multiword names open the named editor or select the agent first. In the terminal, a key without a value shows the settings summary and usage. Use the editor’s protected fields for credentials. Apps expose some terminal-only fields through the form.</p>
+<table><thead><tr><th>Command</th><th>Behaviour</th></tr></thead><tbody>
+<tr data-command="/edit list"><td><code>/edit list</code><small>All</small></td><td>Show the current configuration and credential status in the terminal. Apps open the editor. Insert the agent name before list to inspect a teammate.</td></tr>
+<tr data-command="/edit name"><td><code>/edit name &lt;new-name&gt;</code><small>Terminal</small></td><td>Rename the selected agent.</td></tr>
+<tr data-command="/edit model"><td><code>/edit model &lt;id&gt;</code><small>All</small></td><td>Set the primary provider’s exact model ID.</td></tr>
+<tr data-command="/edit base_url"><td><code>/edit base_url &lt;url&gt;</code><small>All</small></td><td>Set the primary endpoint, including any required API path.</td></tr>
+<tr data-command="/edit provider"><td><code>/edit provider &lt;preset&gt;</code><small>Terminal</small></td><td>Set the base URL from openrouter, openai, anthropic, gemini, gemini_openai, oauth or ollama. Also accepts chatgpt for oauth and local for ollama.</td></tr>
+<tr data-command="/edit api_key"><td><code>/edit api_key &lt;key&gt;</code><small>Terminal</small></td><td>Store the primary credential in the keystore. Prefer the editor over typing a secret in chat.</td></tr>
+<tr data-command="/edit backup_model"><td><code>/edit backup_model &lt;id&gt;</code><small>Terminal</small></td><td>Configure the alternate model used when switching providers.</td></tr>
+<tr data-command="/edit backup_base_url"><td><code>/edit backup_base_url &lt;url&gt;</code><small>Terminal</small></td><td>Set the alternate endpoint. If unset, the primary endpoint is used.</td></tr>
+<tr data-command="/edit backup_api_key"><td><code>/edit backup_api_key &lt;key&gt;</code><small>Terminal</small></td><td>Store the backup credential. Configure a separate key for automatic failover to a different non-OAuth endpoint.</td></tr>
+<tr data-command="/edit use_backup"><td><code>/edit use_backup yes|no</code><small>All</small></td><td>Select the configured backup immediately or return to primary. The apps’ automatic backup failover checkbox sets this same selection. Automatic retries and switching are separate.</td></tr>
+<tr data-command="/edit backstory"><td><code>/edit backstory &lt;text…&gt;</code><small>All</small></td><td>Replace the agent’s persona instructions.</td></tr>
+<tr data-command="/edit pronouns"><td><code>/edit pronouns she/her|he/him|neither</code><small>All</small></td><td>Set the pronouns in the profile.</td></tr>
+<tr data-command="/edit color"><td><code>/edit color &lt;#RRGGBB&gt;</code><small>Terminal</small></td><td>Set the agent’s accent colour.</td></tr>
+<tr data-command="/edit is_capable_vision"><td><code>/edit is_capable_vision yes|no</code><small>All</small></td><td>Declare whether this model can receive images. Terminal alias: vision.</td></tr>
+<tr data-command="/edit enable_streaming"><td><code>/edit enable_streaming yes|no</code><small>All</small></td><td>Request streamed output or a complete response. Terminal alias: streaming. Apps also accept default.</td></tr>
+<tr data-command="/edit timeout"><td><code>/edit timeout &lt;seconds&gt;</code><small>All</small></td><td>Set the positive whole-second deadline for each primary, backup, ordinary subagent and research model request. Default 300. See Request timeouts.</td></tr>
+<tr data-command="/edit reasoning_effort"><td><code>/edit reasoning_effort &lt;level&gt;</code><small>All</small></td><td>Send none, low, medium, high or a provider-specific single word such as xhigh. This controls the model request, independently of reasoning display.</td></tr>
+<tr data-command="/edit temperature"><td><code>/edit temperature &lt;number&gt;</code><small>All</small></td><td>Set the sampling temperature. Check the model’s accepted range.</td></tr>
+<tr data-command="/edit max_tokens"><td><code>/edit max_tokens &lt;integer&gt;</code><small>All</small></td><td>Set the estimated context window in tokens, minimum 1000.</td></tr>
+<tr data-command="/edit subagent_max_tokens"><td><code>/edit subagent_max_tokens &lt;integer&gt;</code><small>All</small></td><td>Set the ordinary worker context budget, minimum 1000. Research evidence has separate settings.</td></tr>
+<tr data-command="/edit token_equivalent_char_number"><td><code>/edit token_equivalent_char_number &lt;number&gt;</code><small>Terminal</small></td><td>Estimate characters per token for context budgeting. Must be positive. Terminal alias: chars_per_token.</td></tr>
+<tr data-command="/edit disable_all_tools"><td><code>/edit disable_all_tools yes|no</code><small>All</small></td><td>Disable or re-enable tools for this agent. Review individual permissions before enabling.</td></tr>
+<tr data-command="/edit enabled_tools"><td><code>/edit enabled_tools &lt;operation&gt; [tools…]</code><small>Terminal</small></td><td>Manage the SAFE allowlist with list, add, remove, set or clear. Use space-separated names for add and remove. Set replaces the list and also accepts commas.</td></tr>
+<tr data-command="/edit disabled_tools"><td><code>/edit disabled_tools &lt;operation&gt; [tools…]</code><small>Terminal</small></td><td>Manage the force-disabled list with list, add, remove, set or clear. Clear empties this list. It does not grant SAFE access.</td></tr>
+<tr data-command="/edit enable_emotions"><td><code>/edit enable_emotions yes|no</code><small>All</small></td><td>Turn the affect system on or off for the agent.</td></tr>
+<tr data-command="/edit affect_history"><td><code>/edit affect_history ephemeral|persistent</code><small>All</small></td><td>Include the current readout only (ephemeral, default) or retain each turn’s historical readout.</td></tr>
+<tr data-command="/edit affect_position"><td><code>/edit affect_position prefix|suffix</code><small>All</small></td><td>Place the emotional readout before the input (default) or after it.</td></tr>
+<tr data-command="/edit emotional_expressiveness"><td><code>/edit emotional_expressiveness subtle|balanced|expressive</code><small>All</small></td><td>Set how prominently emotion is expressed in replies.</td></tr>
+<tr data-command="/edit emotional_sensitivity"><td><code>/edit emotional_sensitivity &lt;number&gt;</code><small>All</small></td><td>Scale the response to emotional events. Effective range 0.2–3.</td></tr>
+<tr data-command="/edit mood_resilience"><td><code>/edit mood_resilience &lt;number&gt;</code><small>All</small></td><td>Adjust resistance to changes in longer-term mood. Recommended range 0.25–4.</td></tr>
+<tr data-command="/edit acute_duration"><td><code>/edit acute_duration &lt;multiplier&gt;</code><small>All</small></td><td>Scale the duration of immediate feelings.</td></tr>
+<tr data-command="/edit mood_duration"><td><code>/edit mood_duration &lt;multiplier&gt;</code><small>All</small></td><td>Scale the duration of the agent’s general mood.</td></tr>
+<tr data-command="/edit relational_acute_duration"><td><code>/edit relational_acute_duration &lt;multiplier&gt;</code><small>All</small></td><td>Scale immediate feelings toward a particular person or teammate.</td></tr>
+<tr data-command="/edit relational_mood_duration"><td><code>/edit relational_mood_duration &lt;multiplier&gt;</code><small>All</small></td><td>Scale longer-lived relationship moods.</td></tr>
+<tr data-command="/edit drive_duration"><td><code>/edit drive_duration &lt;multiplier&gt;</code><small>All</small></td><td>Scale the timescale of underlying drives. All five duration multipliers accept 0.01–100. Use 1 for normal duration and larger values for longer persistence.</td></tr>
+</tbody></table></div>
+<div class="ref-group" id="ref-global"><h3>Global settings</h3>
+<p>Use <code>/settings key value</code>. In the terminal, a key alone generally prints the settings summary and usage. Some keys open a picker. Type the beginning of a key to see suggestions and current values. Use <code>/align</code> and <code>/width</code> directly. See <a href="#timeouts">request timeouts</a> for model and web examples.</p>
+<table><thead><tr><th>Command</th><th>Behaviour</th></tr></thead><tbody>
+<tr data-command="/settings"><td><code>/settings</code><small>All</small></td><td>Open global preferences. On iSH use the inline settings commands.</td></tr>
+<tr data-command="/settings list"><td><code>/settings list</code><small>All</small></td><td>Show current values in the terminal or open the settings form in the apps.</td></tr>
+<tr data-command="/settings appearance"><td><code>/settings appearance</code><small>Apps</small></td><td>Open the theme panel.</td></tr>
+<tr data-command="/settings ui"><td><code>/settings ui</code><small>Apps</small></td><td>Open interface appearance controls.</td></tr>
+<tr data-command="/settings language"><td><code>/settings language en|bn|hi</code><small>All</small></td><td>Switch the interface to English, Bengali or Hindi. Without a value the apps open the language picker.</td></tr>
+<tr data-command="/settings user_name"><td><code>/settings user_name &lt;text…&gt;</code><small>All</small></td><td>Set the name displayed on your messages.</td></tr>
+<tr data-command="/settings user_color"><td><code>/settings user_color &lt;colour&gt;</code><small>All</small></td><td>Set your badge colour, for example #44AAFF.</td></tr>
+<tr data-command="/settings user_message_highlight_color"><td><code>/settings user_message_highlight_color [off|theme|rgb|#RRGGBB]</code><small>Terminal</small></td><td>Choose your message background. Omit the value for the picker or use rgb for channel controls.</td></tr>
+<tr data-command="/settings agent_message_highlight_color"><td><code>/settings agent_message_highlight_color [off|rgb|#RRGGBB]</code><small>Terminal</small></td><td>Choose the response background or open the picker.</td></tr>
+<tr data-command="/settings input_border"><td><code>/settings input_border double|bold|rounded|none</code><small>Terminal</small></td><td>Choose the composer outline. Selecting none keeps input highlighting on.</td></tr>
+<tr data-command="/settings input_highlight"><td><code>/settings input_highlight yes|no</code><small>Terminal</small></td><td>Use the theme background behind the composer. With input_border set to none, highlighting stays on.</td></tr>
+<tr data-command="/settings tool_display"><td><code>/settings tool_display compact|preview</code><small>Apps</small></td><td>Choose compact tool rows or show a preview by default. Omit the value to open global settings.</td></tr>
+<tr data-command="/settings thinking_mode"><td><code>/settings thinking_mode hide|compact|show</code><small>All</small></td><td>Hide supplied reasoning, show it on expansion (default) or keep it open. Use Ctrl+E or tap an app reasoning row in compact mode.</td></tr>
+<tr data-command="/settings interrupt_mode"><td><code>/settings interrupt_mode steer|immediate</code><small>All</small></td><td>Queue input for a response or tool boundary, or stop active work before sending. Steer is the default.</td></tr>
+<tr data-command="/settings use_os_keychain"><td><code>/settings use_os_keychain yes|no</code><small>Terminal</small></td><td>Choose OS credential storage or the built-in keystore where available. iSH uses the built-in keystore.</td></tr>
+<tr data-command="/settings skill_repositories"><td><code>/settings skill_repositories &lt;owner/repo,…&gt;|none</code><small>Terminal</small></td><td>Set comma-separated public GitHub sources for skill discovery. Use none to disable the catalogue.</td></tr>
+<tr data-command="/settings tool_result_visibility"><td><code>/settings tool_result_visibility private|public</code><small>All</small></td><td>Keep tool results with their agent or share them with teammates through intercom. Public here means visible within the team.</td></tr>
+<tr data-command="/settings precompress_mode"><td><code>/settings precompress_mode self|borrow</code><small>Terminal</small></td><td>Choose whether the agent handles its own pre-compression or borrows another model.</td></tr>
+<tr data-command="/settings keep_verbatim_count"><td><code>/settings keep_verbatim_count &lt;integer&gt;</code><small>All</small></td><td>Keep at least one recent turn verbatim when compressing older context.</td></tr>
+<tr data-command="/settings tool_output_context_lines"><td><code>/settings tool_output_context_lines &lt;integer&gt;</code><small>All</small></td><td>Set positive lines per end of long previews, including default text reads, office and terminal output. Default 20. Also controls contractor page size.</td></tr>
+<tr data-command="/settings attachment_max_lines"><td><code>/settings attachment_max_lines &lt;integer&gt;</code><small>All</small></td><td>Per directly attached text file. Default 10000. Zero removes the line cap outside iSH. On iSH use 1–1500.</td></tr>
+<tr data-command="/settings attachment_max_kb"><td><code>/settings attachment_max_kb &lt;integer&gt;</code><small>All</small></td><td>Total numbered text budget per prompt in KiB. Default 2048. Positive only. iSH allows up to 512.</td></tr>
+<tr data-command="/settings attachment_folder_max_kb"><td><code>/settings attachment_folder_max_kb &lt;integer&gt;</code><small>All</small></td><td>Per-folder text budget in KiB within the shared total. Default 300. Positive only. iSH allows up to 120.</td></tr>
+<tr data-command="/settings embedding_provider"><td><code>/settings embedding_provider disabled|auto|local|gemini|openai</code><small>All</small></td><td>Choose the episodic search backend. For online embeddings configure its credentials separately.</td></tr>
+<tr data-command="/settings embedding_model"><td><code>/settings embedding_model &lt;id&gt;</code><small>All</small></td><td>Choose an embedding model compatible with the backend. In apps default clears the override.</td></tr>
+<tr data-command="/settings embedding_base_url"><td><code>/settings embedding_base_url &lt;url&gt;</code><small>All</small></td><td>Choose an online embedding endpoint. In apps default clears the override.</td></tr>
+<tr data-command="/settings embedding_api_key"><td><code>/settings embedding_api_key &lt;key&gt;</code><small>All</small></td><td>Store the online embedding key in the keystore. In apps omit the value and use the protected prompt.</td></tr>
+<tr data-command="/settings search_provider"><td><code>/settings search_provider duckduckgo|searxng</code><small>All</small></td><td>Choose the web search backend.</td></tr>
+<tr data-command="/settings searxng_url"><td><code>/settings searxng_url &lt;url&gt;</code><small>All</small></td><td>Set the instance address used for SearXNG searches.</td></tr>
+<tr data-command="/settings image_search_provider"><td><code>/settings image_search_provider openverse|google</code><small>All</small></td><td>Choose the image search backend. Set result count with /limits image_results.</td></tr>
+<tr data-command="/settings search_pacing_delay"><td><code>/settings search_pacing_delay &lt;seconds&gt;</code><small>All</small></td><td>Space out searches to reduce bursts. Fractions of a second are accepted.</td></tr>
+<tr data-command="/settings max_search_results"><td><code>/settings max_search_results &lt;integer&gt;</code><small>All</small></td><td>Set the positive web result count.</td></tr>
+<tr data-command="/settings scraper_max_bytes"><td><code>/settings scraper_max_bytes &lt;integer&gt;</code><small>All</small></td><td>Limit downloaded page bytes. Minimum 1024.</td></tr>
+<tr data-command="/settings scraper_timeout"><td><code>/settings scraper_timeout &lt;seconds&gt;</code><small>All</small></td><td>Give each page fetch a positive deadline, including reading the response. Default 120.</td></tr>
+<tr data-command="/settings scraper_max_tokens"><td><code>/settings scraper_max_tokens &lt;integer&gt;</code><small>All</small></td><td>Limit extracted page content by estimated token count. Minimum 100.</td></tr>
+<tr data-command="/settings max_research_agents"><td><code>/settings max_research_agents &lt;integer&gt;</code><small>All</small></td><td>Set the number of research workers from 1 to 10.</td></tr>
+<tr data-command="/settings research_context_tokens"><td><code>/settings research_context_tokens &lt;integer&gt;</code><small>All</small></td><td>Target 2048–128000 evidence tokens per research worker. iSH caps the effective budget at 12000.</td></tr>
+<tr data-command="/settings research_min_length"><td><code>/settings research_min_length &lt;integer&gt;</code><small>All</small></td><td>Target 256–32000 tokens for the research report.</td></tr>
+<tr data-command="/settings research_report_attempts"><td><code>/settings research_report_attempts &lt;integer&gt;</code><small>All</small></td><td>Allow 10–100 attempts per report or annex.</td></tr>
+<tr data-command="/settings max_api_retries"><td><code>/settings max_api_retries &lt;integer&gt;</code><small>All</small></td><td>Set the configured API retry count, minimum 1. Ordinary and research subagent model calls cap total attempts at 10. Main chat uses its own five-attempt provider cycle.</td></tr>
+<tr data-command="/settings api_retry_delay"><td><code>/settings api_retry_delay &lt;seconds&gt;</code><small>All</small></td><td>Set the usual delay before retrying a transient provider failure. Default 15.</td></tr>
+<tr data-command="/settings quota_retry_delay"><td><code>/settings quota_retry_delay &lt;seconds&gt;</code><small>All</small></td><td>Set the delay after rate limiting, including HTTP 429. Default 120.</td></tr>
+<tr data-command="/settings stream_retry_delay"><td><code>/settings stream_retry_delay &lt;seconds&gt;</code><small>All</small></td><td>Set the positive wait after a streaming connection interruption. Default 75.</td></tr>
+<tr data-command="/settings mesh_relay_url"><td><code>/settings mesh_relay_url &lt;url&gt;</code><small>Terminal</small></td><td>Set the default relay location. Use /team relay for a team’s credentials and coordination channel.</td></tr>
+<tr data-command="/settings mesh_poll_interval"><td><code>/settings mesh_poll_interval &lt;seconds&gt;</code><small>Terminal</small></td><td>Set the relay inbox polling interval, minimum 10 seconds.</td></tr>
+<tr data-command="/settings mesh_dispatch_wait_seconds"><td><code>/settings mesh_dispatch_wait_seconds &lt;seconds&gt;</code><small>Terminal</small></td><td>Set the time to wait for a peer dispatch result, minimum 10 seconds. This is independent of local model timeouts.</td></tr>
+<tr data-command="/settings contractors"><td><code>/settings contractors [list]</code><small>Terminal</small></td><td>Open the contractor list.</td></tr>
+<tr data-command="/settings contractors set"><td><code>/settings contractors set [profile-json]</code><small>Terminal</small></td><td>Open Add, or supply one validated profile object up to 32768 bytes for review. Unknown fields are rejected.</td></tr>
+<tr data-command="/settings contractors remove"><td><code>/settings contractors remove &lt;name&gt;</code><small>Terminal</small></td><td>Remove a saved profile directly by name. Use /contractors delete for a review step.</td></tr>
+</tbody></table></div>
+<div class="ref-group" id="ref-affect"><h3>Global affect parameters</h3>
+<p>These settings change the affect schema. For one agent’s duration or sensitivity use <a href="#ref-agent">/edit</a>. Weights affect ranking, not who is allowed to see a memory.</p>
+<table><thead><tr><th>Command</th><th>Behaviour</th></tr></thead><tbody>
+<tr data-command="/settings affect_max_acute_delta_per_turn"><td><code>/settings affect_max_acute_delta_per_turn &lt;number&gt;</code><small>Terminal</small></td><td>Cap the raw change per acute axis before individual sensitivity is applied.</td></tr>
+<tr data-command="/settings affect_max_drive_delta_per_turn"><td><code>/settings affect_max_drive_delta_per_turn &lt;number&gt;</code><small>Terminal</small></td><td>Bound the change in a drive during a turn.</td></tr>
+<tr data-command="/settings affect_max_active_desires"><td><code>/settings affect_max_active_desires &lt;integer&gt;</code><small>Terminal</small></td><td>Limit simultaneously active desires. Minimum 1.</td></tr>
+<tr data-command="/settings affect_sentiment_prompt_limit"><td><code>/settings affect_sentiment_prompt_limit &lt;integer&gt;</code><small>Terminal</small></td><td>Limit sentiment entries supplied to the model. Minimum 1.</td></tr>
+<tr data-command="/settings affect_salience_core_threshold"><td><code>/settings affect_salience_core_threshold &lt;number&gt;</code><small>Terminal</small></td><td>Set the salience threshold for core-memory consideration.</td></tr>
+<tr data-command="/settings affect_acute_effective_weight"><td><code>/settings affect_acute_effective_weight &lt;number&gt;</code><small>Terminal</small></td><td>Weight immediate emotion in the effective emotional state.</td></tr>
+<tr data-command="/settings affect_episodic_semantic_weight"><td><code>/settings affect_episodic_semantic_weight &lt;number&gt;</code><small>Terminal</small></td><td>Weight similarity to the query in episodic recall.</td></tr>
+<tr data-command="/settings affect_episodic_affect_weight"><td><code>/settings affect_episodic_affect_weight &lt;number&gt;</code><small>Terminal</small></td><td>Weight emotional similarity in episodic recall.</td></tr>
+<tr data-command="/settings affect_episodic_salience_weight"><td><code>/settings affect_episodic_salience_weight &lt;number&gt;</code><small>Terminal</small></td><td>Weight remembered importance in episodic recall.</td></tr>
+<tr data-command="/settings affect_tts_speed_max_offset"><td><code>/settings affect_tts_speed_max_offset &lt;number&gt;</code><small>Terminal</small></td><td>Bound the emotional adjustment to speech speed.</td></tr>
+<tr data-command="/settings affect_intercom_contagion_gain"><td><code>/settings affect_intercom_contagion_gain &lt;number&gt;</code><small>Terminal</small></td><td>Scale how strongly another agent’s mood influences the recipient.</td></tr>
+<tr data-command="/settings affect_loneliness_sad_pull"><td><code>/settings affect_loneliness_sad_pull &lt;number&gt;</code><small>Terminal</small></td><td>Scale the contribution of loneliness to sadness.</td></tr>
+<tr data-command="/settings affect_low_purpose_sad_pull"><td><code>/settings affect_low_purpose_sad_pull &lt;number&gt;</code><small>Terminal</small></td><td>Scale the contribution of low purpose to sadness.</td></tr>
+<tr data-command="/settings affect_sentiment_bias_cap"><td><code>/settings affect_sentiment_bias_cap &lt;number&gt;</code><small>Terminal</small></td><td>Limit how far sentiment can bias an emotional response.</td></tr>
+</tbody></table></div>
+<div class="ref-group" id="ref-files"><h3>Files, workspace and media</h3>
+<table><thead><tr><th>Command</th><th>Behaviour</th></tr></thead><tbody>
+<tr data-command="/ide"><td><code>/ide [path]</code><small>All</small></td><td>Browse the workspace or open a file or directory. In terminal chat Ctrl+B switches between the IDE and chat.</td></tr>
+<tr data-command="/cd"><td><code>/cd</code><small>Terminal</small></td><td>Choose a workspace directory using the folder picker.</td></tr>
+<tr data-command="/mkdir"><td><code>/mkdir</code><small>Terminal</small></td><td>Open the folder creation picker.</td></tr>
+<tr data-command="/venv"><td><code>/venv</code><small>Terminal</small></td><td>Start virtual environment setup for the workspace.</td></tr>
+<tr data-command="/runsettings"><td><code>/runsettings [language]</code><small>All</small></td><td>Configure the program and flags used to run a language. Omit the language to begin with the chooser.</td></tr>
+<tr data-command="/video"><td><code>/video [1–20|default]</code><small>Except iSH</small></td><td>Show or set sampled video frame count on supported builds. Default restores 10. This does not set the model context size.</td></tr>
+<tr data-command="/limits"><td><code>/limits</code><small>All</small></td><td>Display file, editor and image-search limits for this client.</td></tr>
+</tbody></table></div>
+<div class="ref-group" id="ref-limits"><h3>Editor and image limits</h3>
+<p>Use <code>/limits key</code> to inspect, <code>/limits key value</code> to set or <code>/limits key reset</code> to restore one default. Use <code>0</code> or <code>unlimited</code> to remove a limit. Byte sizes default to KiB and accept KB, KiB, MB, MiB, GB or GiB. For example, <code>/limits file 8 MiB</code> changes editor capacity. Chat attachments use the separate <a href="#ref-global">attachment settings</a>. Avoid large limits on iSH.</p>
+<table><thead><tr><th>Command</th><th>Behaviour</th></tr></thead><tbody>
+<tr data-command="/limits list"><td><code>/limits list</code><small>All</small></td><td>Show the current limits.</td></tr>
+<tr data-command="/limits reset"><td><code>/limits reset</code><small>All</small></td><td>Reset all limits supported by this client.</td></tr>
+<tr data-command="/limits file"><td><code>/limits file [size]</code><small>All</small></td><td>Maximum file and editor buffer size. Defaults to 4 MiB in the terminal, 512 KiB on iSH and 1 MiB in apps.</td></tr>
+<tr data-command="/limits lines"><td><code>/limits lines [count]</code><small>All</small></td><td>Maximum lines per file.</td></tr>
+<tr data-command="/limits tabs"><td><code>/limits tabs [count]</code><small>All</small></td><td>Open editor tabs.</td></tr>
+<tr data-command="/limits undo"><td><code>/limits undo [count]</code><small>Terminal</small></td><td>Undo steps in a text buffer.</td></tr>
+<tr data-command="/limits csv_rows"><td><code>/limits csv_rows [count]</code><small>All</small></td><td>Rows in a spreadsheet-style CSV view.</td></tr>
+<tr data-command="/limits csv_cells"><td><code>/limits csv_cells [count]</code><small>Terminal</small></td><td>Total cells in a terminal CSV view.</td></tr>
+<tr data-command="/limits csv_columns"><td><code>/limits csv_columns [count]</code><small>Apps</small></td><td>Columns in an app CSV view.</td></tr>
+<tr data-command="/limits csv_undo"><td><code>/limits csv_undo [count]</code><small>All</small></td><td>Undo history for CSV edits.</td></tr>
+<tr data-command="/limits csv_paste_chars"><td><code>/limits csv_paste_chars [count]</code><small>Apps</small></td><td>Characters in a CSV paste.</td></tr>
+<tr data-command="/limits folder_entries"><td><code>/limits folder_entries [count]</code><small>Terminal</small></td><td>Entries in a directory listing.</td></tr>
+<tr data-command="/limits selection_entries"><td><code>/limits selection_entries [count]</code><small>All</small></td><td>Entries inspected for a file or folder selection.</td></tr>
+<tr data-command="/limits copy"><td><code>/limits copy [size]</code><small>All</small></td><td>Maximum size of copied data.</td></tr>
+<tr data-command="/limits forward"><td><code>/limits forward [size]</code><small>Terminal</small></td><td>Maximum size of content forwarded from the IDE to an agent.</td></tr>
+<tr data-command="/limits terminal_rows"><td><code>/limits terminal_rows [count]</code><small>Terminal</small></td><td>Maximum rows in the IDE terminal.</td></tr>
+<tr data-command="/limits terminal_columns"><td><code>/limits terminal_columns [count]</code><small>Terminal</small></td><td>Maximum columns in the IDE terminal.</td></tr>
+<tr data-command="/limits terminal_paste"><td><code>/limits terminal_paste [size]</code><small>Terminal</small></td><td>Maximum terminal paste size.</td></tr>
+<tr data-command="/limits input_chars"><td><code>/limits input_chars [count]</code><small>Terminal</small></td><td>Characters in IDE input fields.</td></tr>
+<tr data-command="/limits runs"><td><code>/limits runs [count]</code><small>Apps</small></td><td>Limit app IDE runs.</td></tr>
+<tr data-command="/limits diff_chars"><td><code>/limits diff_chars [count]</code><small>Apps</small></td><td>Characters processed for an app diff.</td></tr>
+<tr data-command="/limits highlight_chars"><td><code>/limits highlight_chars [count]</code><small>Apps</small></td><td>Characters processed for app syntax colouring.</td></tr>
+<tr data-command="/limits image_results"><td><code>/limits image_results [count]</code><small>All</small></td><td>Results per web image search. Default 5.</td></tr>
+</tbody></table></div>
+<div class="ref-group" id="ref-display"><h3>Appearance and animation</h3>
+<p>Use <code>/animations key</code> to inspect one parameter. Append a value to save it. The terminal also accepts the optional word <code>parameters</code> before the key. Timing values are whole milliseconds up to 2147483647. Delays and pauses marked 0+ can be zero.</p>
+<table><thead><tr><th>Command</th><th>Behaviour</th></tr></thead><tbody>
+<tr data-command="/theme"><td><code>/theme [name]</code><small>All</small></td><td>Choose a saved palette by name. Without a name the terminal opens a picker. In apps use /settings appearance for the picker.</td></tr>
+<tr data-command="/themebg"><td><code>/themebg [on|off]</code><small>iSH</small></td><td>Toggle or explicitly set the theme background in iSH.</td></tr>
+<tr data-command="/align"><td><code>/align [user_right|agents_right|both_left|both_right]</code><small>All</small></td><td>Place your messages and replies on opposite sides or together. With no argument the terminal cycles and apps open settings. Terminal shortcuts are ur, ar or ul or user_left, bl or left, and br or right respectively.</td></tr>
+<tr data-command="/width"><td><code>/width [20–100]</code><small>All</small></td><td>Set message width as a percentage, with an optional % sign. Omit it to inspect the terminal value or open app settings.</td></tr>
+<tr data-command="/animations"><td><code>/animations</code><small>Terminal</small></td><td>Open animation settings or show current values on iSH.</td></tr>
+<tr data-command="/animations list"><td><code>/animations list</code><small>Terminal</small></td><td>Show current animation timings.</td></tr>
+<tr data-command="/animations start_delay_ms"><td><code>/animations start_delay_ms &lt;0+ ms&gt;</code><small>Terminal</small></td><td>Delay before scrolling.</td></tr>
+<tr data-command="/animations step_ms"><td><code>/animations step_ms &lt;1+ ms&gt;</code><small>Terminal</small></td><td>Time per column.</td></tr>
+<tr data-command="/animations iphone_step_ms"><td><code>/animations iphone_step_ms &lt;1+ ms&gt;</code><small>Terminal</small></td><td>Time per column on iPhone/iSH.</td></tr>
+<tr data-command="/animations repeat_delay_ms"><td><code>/animations repeat_delay_ms &lt;0+ ms&gt;</code><small>Terminal</small></td><td>Pause between passes.</td></tr>
+<tr data-command="/animations composer_pause_ms"><td><code>/animations composer_pause_ms &lt;1+ ms&gt;</code><small>Terminal</small></td><td>Pause between input prompt sweeps.</td></tr>
+<tr data-command="/animations flourish_duration_ms"><td><code>/animations flourish_duration_ms &lt;1+ ms&gt;</code><small>Terminal</small></td><td>Banner flourish time per sweep.</td></tr>
+<tr data-command="/animations flourish_pause_ms"><td><code>/animations flourish_pause_ms &lt;0+ ms&gt;</code><small>Terminal</small></td><td>Pause between agent sweeps.</td></tr>
+<tr data-command="/animations flourish_start_speed"><td><code>/animations flourish_start_speed &lt;1–1000&gt;</code><small>Terminal</small></td><td>Banner flourish start speed (relative).</td></tr>
+<tr data-command="/animations flourish_end_speed"><td><code>/animations flourish_end_speed &lt;1–1000&gt;</code><small>Terminal</small></td><td>Banner flourish end speed (relative).</td></tr>
+<tr data-command="/animations shortcut_direction"><td><code>/animations shortcut_direction &lt;right_to_left|left_to_right&gt;</code><small>Terminal</small></td><td>Bottom shortcut scroll direction.</td></tr>
+<tr data-command="/animations flourish_curve"><td><code>/animations flourish_curve &lt;logarithmic|linear&gt;</code><small>Terminal</small></td><td>Banner flourish deceleration.</td></tr>
+</tbody></table></div>
+<div class="ref-group" id="ref-speech"><h3>Microphone and dictation</h3>
+<p>These are terminal commands outside iSH. Mobile and Desktop use Voice settings. Microphone input and spoken replies can be enabled independently.</p>
+<table><thead><tr><th>Command</th><th>Behaviour</th></tr></thead><tbody>
+<tr data-command="/voice"><td><code>/voice</code><small>Terminal except iSH</small></td><td>Show the current voice setup and provider information.</td></tr>
+<tr data-command="/voice server"><td><code>/voice server &lt;url&gt;</code><small>Terminal except iSH</small></td><td>Set the VoxFederaide HTTP or HTTPS server address.</td></tr>
+<tr data-command="/voice account"><td><code>/voice account &lt;name&gt;</code><small>Terminal except iSH</small></td><td>Choose the account expected to match the server token.</td></tr>
+<tr data-command="/voice cert"><td><code>/voice cert &lt;path|default&gt;</code><small>Terminal except iSH</small></td><td>Trust a local HTTPS certificate or restore default trust.</td></tr>
+<tr data-command="/voice key"><td><code>/voice key</code><small>Terminal except iSH</small></td><td>Save the VoxFederaide token from the clipboard. The terminal also accepts one inline token. Prefer clipboard entry.</td></tr>
+<tr data-command="/voice elevenlabs-key"><td><code>/voice elevenlabs-key</code><small>Terminal except iSH</small></td><td>Store the team’s ElevenLabs key from the clipboard for dictation and speech.</td></tr>
+<tr data-command="/voice stt-provider"><td><code>/voice stt-provider voxfederaide|elevenlabs</code><small>Terminal except iSH</small></td><td>Choose the default transcription provider. Use /edit voice provider to change speech output separately.</td></tr>
+<tr data-command="/voice models"><td><code>/voice models</code><small>Terminal except iSH</small></td><td>List installed transcription models.</td></tr>
+<tr data-command="/voice model"><td><code>/voice model &lt;id&gt;</code><small>Terminal except iSH</small></td><td>Select the transcription model.</td></tr>
+<tr data-command="/voice stt"><td><code>/voice stt yes|no</code><small>Terminal except iSH</small></td><td>Enable or disable speech recognition.</td></tr>
+<tr data-command="/voice hotword"><td><code>/voice hotword yes|no</code><small>Terminal except iSH</small></td><td>Toggle wakeword listening with recognition enabled.</td></tr>
+<tr data-command="/voice send"><td><code>/voice send yes|no</code><small>Terminal except iSH</small></td><td>Choose whether releasing hold-to-talk sends the text immediately.</td></tr>
+<tr data-command="/voice mic"><td><code>/voice mic &lt;device|default&gt;</code><small>Terminal except iSH</small></td><td>Choose the input device or return to the system default.</td></tr>
+<tr data-command="/voice triggers"><td><code>/voice triggers [category words…]</code><small>Terminal except iSH</small></td><td>Open the wakeword editor or replace the comma-separated phrases for start, stop, send, delete or agent. The inline limit is 400 bytes. Use a single phrase for agent.</td></tr>
+<tr data-command="/voice vad"><td><code>/voice vad &lt;parameter&gt; &lt;number&gt;</code><small>Terminal except iSH</small></td><td>Set energy (0–1), silence, preroll or minimum speech duration (each 0–5 seconds).</td></tr>
+<tr data-command="/voice transcribe"><td><code>/voice transcribe &lt;path&gt;</code><small>Terminal except iSH</small></td><td>Transcribe audio into the composer for review.</td></tr>
+<tr data-command="/voice stop"><td><code>/voice stop</code><small>Terminal except iSH</small></td><td>Stop microphone capture.</td></tr>
+<tr data-command="/mictest"><td><code>/mictest [stop]</code><small>Terminal except iSH</small></td><td>Inspect microphone input and simulated actions without sending chat. Use stop to exit the test.</td></tr>
+<tr data-command="/readback"><td><code>/readback</code><small>Terminal except iSH</small></td><td>Read the latest eligible reply aloud.</td></tr>
+</tbody></table></div>
+<div class="ref-group" id="ref-speech-agent"><h3>Agent speech</h3>
+<p>Insert the name after <code>/edit</code> to target someone else. For example, <code>/edit Rita voice use shared/Rita</code> assigns a voice ID.</p>
+<table><thead><tr><th>Command</th><th>Behaviour</th></tr></thead><tbody>
+<tr data-command="/edit voice"><td><code>/edit voice</code><small>Terminal except iSH</small></td><td>Inspect speech settings for the selected agent.</td></tr>
+<tr data-command="/edit voice yes"><td><code>/edit voice yes</code><small>Terminal except iSH</small></td><td>Speak this agent’s replies.</td></tr>
+<tr data-command="/edit voice no"><td><code>/edit voice no</code><small>Terminal except iSH</small></td><td>Keep this agent silent.</td></tr>
+<tr data-command="/edit voice provider"><td><code>/edit voice provider voxfederaide|elevenlabs</code><small>Terminal except iSH</small></td><td>Choose the speech provider.</td></tr>
+<tr data-command="/edit voice server"><td><code>/edit voice server &lt;url|default&gt;</code><small>Terminal except iSH</small></td><td>Set a speech endpoint or inherit the default. Changing the endpoint clears the custom account and certificate.</td></tr>
+<tr data-command="/edit voice account"><td><code>/edit voice account &lt;name|default&gt;</code><small>Terminal except iSH</small></td><td>Set the agent’s VoxFederaide account or inherit it. Set the agent server before configuring its account, certificate or token.</td></tr>
+<tr data-command="/edit voice cert"><td><code>/edit voice cert &lt;path|default&gt;</code><small>Terminal except iSH</small></td><td>Choose the agent’s HTTPS certificate or restore the default.</td></tr>
+<tr data-command="/edit voice key"><td><code>/edit voice key</code><small>Terminal except iSH</small></td><td>Save the speech credential from the clipboard.</td></tr>
+<tr data-command="/edit voice guidance"><td><code>/edit voice guidance yes|no|default</code><small>Terminal except iSH</small></td><td>Control affect guidance for automatic VoxCPM2 speech.</td></tr>
+<tr data-command="/edit voice chunk"><td><code>/edit voice chunk whole|paragraph</code><small>Terminal except iSH</small></td><td>Submit each reply as one piece or in paragraphs. The accepted value sentence selects the same mode as paragraph.</td></tr>
+<tr data-command="/edit voice model"><td><code>/edit voice model &lt;id&gt;</code><small>Terminal except iSH</small></td><td>Select an ElevenLabs speech model.</td></tr>
+<tr data-command="/edit voice list"><td><code>/edit voice list</code><small>Terminal except iSH</small></td><td>List available voices.</td></tr>
+<tr data-command="/edit voice use"><td><code>/edit voice use &lt;id&gt;</code><small>Terminal except iSH</small></td><td>Assign an existing voice ID. For ElevenLabs, default clears the selection.</td></tr>
+<tr data-command="/edit voice design"><td><code>/edit voice design &lt;id&gt; &lt;directions…&gt;</code><small>Terminal except iSH</small></td><td>On VoxFederaide, generate a draft with a new ID and written directions. Use a simple ID without a slash.</td></tr>
+<tr data-command="/edit voice preview"><td><code>/edit voice preview [id]</code><small>Terminal except iSH</small></td><td>Listen to a draft or sample without assigning it. Supply an ID to try a voice. ElevenLabs also accepts default.</td></tr>
+<tr data-command="/edit voice accept"><td><code>/edit voice accept</code><small>Terminal except iSH</small></td><td>Save and assign the draft.</td></tr>
+<tr data-command="/edit voice discard"><td><code>/edit voice discard</code><small>Terminal except iSH</small></td><td>Drop the draft without assigning it.</td></tr>
+<tr data-command="/edit voice stop"><td><code>/edit voice stop</code><small>Terminal except iSH</small></td><td>Stop speech for this agent.</td></tr>
+</tbody></table></div>
+<div class="ref-group" id="ref-maintenance"><h3>Updates and removal</h3>
+<p>Review the exact paths before confirming. A removal preview alone does not delete anything.</p>
+<table><thead><tr><th>Command</th><th>Behaviour</th></tr></thead><tbody>
+<tr data-command="/update"><td><code>/update</code><small>Terminal</small></td><td>Install the latest release for this terminal platform.</td></tr>
+<tr data-command="/uninstall"><td><code>/uninstall</code><small>Terminal</small></td><td>Preview normal removal.</td></tr>
+<tr data-command="/uninstall normal"><td><code>/uninstall normal</code><small>Terminal</small></td><td>Preview removal of the executable and applicable IDE shortcut.</td></tr>
+<tr data-command="/uninstall thorough"><td><code>/uninstall thorough</code><small>Terminal</small></td><td>Include application data in the removal plan.</td></tr>
+<tr data-command="/uninstall extreme"><td><code>/uninstall extreme</code><small>Terminal</small></td><td>Also include the default workspace. Check for project files you want to keep.</td></tr>
+<tr data-command="/uninstall cancel"><td><code>/uninstall cancel</code><small>Terminal</small></td><td>Discard the pending plan.</td></tr>
+<tr data-command="/uninstall confirm"><td><code>/uninstall confirm</code><small>Terminal</small></td><td>When idle, exit and execute the previously previewed removal plan.</td></tr>
+</tbody></table></div>
+</section>
 
         <section id="navigation">
 <h2>Terminal basics</h2>
@@ -1181,337 +1516,6 @@ source path, <code>{file_no_ext}</code> for that path without its extension, and
             <a href="index.html" class="logo" style="justify-content: center; margin-bottom: 1.5rem;">FEDERaiDE</a>
             <p>&copy; 2026 <a href="https://www.rocklab.in" target="_blank" rel="noopener" style="color: var(--text-dim); text-decoration: underline; text-underline-offset: 4px; transition: color 0.3s ease;" onmouseover="this.style.color='var(--brand-teal)'" onmouseout="this.style.color='var(--text-dim)'">Rock Lab Private Limited</a>. All rights reserved.</p>
         </footer>
-
-        <section id="slash">
-<h2>Slash command reference</h2>
-<p>Type <code>/</code> in chat for live suggestions. These reflect your installed version and configured tools. Start with <code>/help</code>, <code>/edit list</code> or <code>/settings list</code>. Use <code>@</code> for <a href="#dispatch">dispatches</a>, including <code>@resume</code> after a deliberate pause. The <a href="#cli">CLI reference</a> covers launching the program.</p>
-<p><strong>All</strong> includes terminal, Mobile and Desktop. <strong>Apps</strong> means Mobile and Desktop. <strong>Terminal</strong> includes iSH unless marked otherwise. Labels describe the slash command. Some actions are also available through menus. The terminal’s voice commands have separate app controls.</p>
-<p>Replace <code>&lt;placeholders&gt;</code> with your own values. Omit square brackets around optional arguments. A vertical bar separates alternatives. Use <code>yes</code> or <code>no</code> for switches. The terminal’s standard boolean parser also accepts true/false, 1/0 and on/off.</p>
-<label for="ref-search">Find a command or behaviour</label>
-<input id="ref-search" type="search" placeholder="Try timeout, /team, backup or memory" autocomplete="off">
-<output id="ref-count" for="ref-search" aria-live="polite"></output>
-<div class="ref-nav"><a href="#ref-chat">Chat and navigation</a><a href="#ref-permissions">Permissions and automation</a><a href="#ref-teams">Teams, repositories and relay</a><a href="#ref-memory">Memory and context</a><a href="#ref-mcp">MCP servers and tools</a><a href="#ref-agent">Agent settings</a><a href="#ref-global">Global settings</a><a href="#ref-affect">Global affect parameters</a><a href="#ref-files">Files, workspace and media</a><a href="#ref-limits">Editor and image limits</a><a href="#ref-display">Appearance and animation</a><a href="#ref-speech">Microphone and dictation</a><a href="#ref-speech-agent">Agent speech</a><a href="#ref-maintenance">Updates and removal</a></div>
-<div class="ref-group" id="ref-chat"><h3>Chat and navigation</h3>
-<p>Use the chat composer for slash commands. A shell or IDE terminal runs operating system commands instead. For agent and team names, use the spelling offered by completion.</p>
-<table><thead><tr><th>Command</th><th>Behaviour</th></tr></thead><tbody>
-<tr data-command="/help"><td><code>/help</code><small>All</small></td><td>Show commands and shortcuts. In the apps, search the command list.</td></tr>
-<tr data-command="/new"><td><code>/new</code><small>All</small></td><td>Start a new conversation with normal memory.</td></tr>
-<tr data-command="/new_nomem"><td><code>/new_nomem</code><small>All</small></td><td>Start a separate chat without normal memory or affect updates. Its saved conversation can still appear in Load.</td></tr>
-<tr data-command="/load"><td><code>/load [session]</code><small>All</small></td><td>Browse saved chats or load a session file. Apps open the drawer and accept a listed name or path.</td></tr>
-<tr data-command="/agents"><td><code>/agents</code><small>All</small></td><td>Open the agent switcher. In the apps this opens the header menu.</td></tr>
-<tr data-command="/select"><td><code>/select &lt;agent&gt;</code><small>All</small></td><td>Make a team member the active speaker. Mentioning someone in a prompt assigns a turn without requiring a switch.</td></tr>
-<tr data-command="/onboarding"><td><code>/onboarding [name]</code><small>All</small></td><td>Create an agent with guided setup. The terminal accepts an optional starting name. During guided entry use /skip where offered.</td></tr>
-<tr data-command="/edit"><td><code>/edit [agent]</code><small>All</small></td><td>Open the agent editor. Omit the name for the active agent. See Agent settings below for direct changes.</td></tr>
-<tr data-command="/delete_agent"><td><code>/delete_agent &lt;agent&gt;</code><small>All</small></td><td>Remove the named agent. The terminal immediately deletes the profile and clears its keys, refuses the last agent and selects a replacement if needed. Apps ask for confirmation.</td></tr>
-<tr data-command="/oauth"><td><code>/oauth [device|local]</code><small>All</small></td><td>Sign in to ChatGPT. The terminal allows 15 minutes to complete sign-in. Without an option the client chooses the flow. Use device for a code on another browser or local for a localhost callback.</td></tr>
-<tr data-command="/expand"><td><code>/expand</code><small>Terminal</small></td><td>Toggle compact and expanded tool output and reasoning. Ctrl+E does the same in terminal chat.</td></tr>
-<tr data-command="/copy"><td><code>/copy</code><small>Terminal</small></td><td>Copy the last agent response to the clipboard.</td></tr>
-<tr data-command="/mouse"><td><code>/mouse</code><small>Terminal</small></td><td>Toggle application mouse capture. Turn it off for native terminal selection.</td></tr>
-<tr data-command="/redraw"><td><code>/redraw</code><small>Terminal</small></td><td>Repaint the terminal while keeping the conversation.</td></tr>
-<tr data-command="/terminal"><td><code>/terminal [inline|full]</code><small>Apps</small></td><td>Open the app terminal inline by default or full screen.</td></tr>
-<tr data-command="/quit"><td><code>/quit</code><small>Terminal</small></td><td>Exit the terminal app.</td></tr>
-</tbody></table></div>
-<div class="ref-group" id="ref-permissions"><h3>Permissions and automation</h3>
-<p>Permission mode and the agent’s own disabled tools are separate. Changing mode does not clear a disabled tool. See <a href="#steering">steering and permissions</a>.</p>
-<table><thead><tr><th>Command</th><th>Behaviour</th></tr></thead><tbody>
-<tr data-command="/mode"><td><code>/mode</code><small>All</small></td><td>Display the current permission mode.</td></tr>
-<tr data-command="/arm"><td><code>/arm</code><small>All</small></td><td>Cycle permission modes. Check the badge before sending the next prompt.</td></tr>
-<tr data-command="/safe"><td><code>/safe</code><small>All</small></td><td>Restrict available tools to the safe set. Sensitive actions still require approval.</td></tr>
-<tr data-command="/semi"><td><code>/semi</code><small>All</small></td><td>Make enabled tools available and ask before privileged actions such as shell commands or edits.</td></tr>
-<tr data-command="/yolo"><td><code>/yolo</code><small>All</small></td><td>Allow enabled tools to run without per-action approval. Apps request authorization before switching.</td></tr>
-<tr data-command="/tools"><td><code>/tools</code><small>All</small></td><td>Edit the active agent’s tool permissions. In the terminal Ctrl+G changes the editing target and discards unsaved edits. Ctrl+S saves only the displayed agent. Apps also accept /tools &lt;agent&gt;.</td></tr>
-<tr data-command="/secrets"><td><code>/secrets</code><small>All</small></td><td>Manage named secrets through protected controls. Do not put secret values in command examples or chat.</td></tr>
-<tr data-command="/schedule"><td><code>/schedule</code><small>All</small></td><td>Open the schedule manager to create, authorize and manage recurring jobs.</td></tr>
-<tr data-command="/background"><td><code>/background</code><small>All</small></td><td>Open background sessions to inspect work and results.</td></tr>
-<tr data-command="/dispatch_permissions"><td><code>/dispatch_permissions</code><small>All</small></td><td>Choose a peer and authorize incoming tools, memory and affect. New peer identities start with memory on, affect off and no granted tools. Explicit choices persist.</td></tr>
-<tr data-command="/contractors"><td><code>/contractors</code><small>All</small></td><td>Manage external coding tools and their profiles.</td></tr>
-<tr data-command="/contractors list"><td><code>/contractors list</code><small>Terminal</small></td><td>Open the profile list.</td></tr>
-<tr data-command="/contractors add"><td><code>/contractors add</code><small>All</small></td><td>Start a new contractor profile. Test and save it before granting its tool.</td></tr>
-<tr data-command="/contractors edit"><td><code>/contractors edit &lt;name&gt;</code><small>All</small></td><td>Edit an existing profile and review its launch configuration.</td></tr>
-<tr data-command="/contractors delete"><td><code>/contractors delete [name]</code><small>All</small></td><td>Choose a contractor for removal or review the named profile before deletion.</td></tr>
-</tbody></table></div>
-<div class="ref-group" id="ref-teams"><h3>Teams, repositories and relay</h3>
-<p>The team repository carries one user’s team state across devices. The workspace repository carries project files. Use a private relay and a shared PSK for collaboration. See <a href="#relay">relay trust</a>. Enter credentials in the form. In the apps, use Teams for actions without a slash equivalent.</p>
-<table><thead><tr><th>Command</th><th>Behaviour</th></tr></thead><tbody>
-<tr data-command="/team"><td><code>/team</code><small>All</small></td><td>Open Teams. In the terminal press N to add or restore and E to edit. With a team remote, choose Save for a new team or Restore to import the existing one.</td></tr>
-<tr data-command="/team list"><td><code>/team list</code><small>Terminal</small></td><td>Show registered team names, paths, remote locations and the active marker.</td></tr>
-<tr data-command="/team create"><td><code>/team create [name [folder]]</code><small>Terminal</small></td><td>With no arguments open guided setup. Supplying a name creates and switches directly. Omit the folder for the standard location. Use single-token names and paths in this shortcut.</td></tr>
-<tr data-command="/team rename"><td><code>/team rename &lt;name&gt;</code><small>Terminal</small></td><td>Rename the active team. Use the Teams editor to change its location.</td></tr>
-<tr data-command="/team switch"><td><code>/team switch &lt;name&gt;</code><small>All</small></td><td>Switch to another registered team. Apps also accept its registered path.</td></tr>
-<tr data-command="/team delete"><td><code>/team delete &lt;name&gt; [purge]</code><small>Terminal</small></td><td>Unregister a team, keeping files by default. The terminal also accepts an absolute path without purge. Adding purge requests deletion of its files. The last team cannot be removed.</td></tr>
-<tr data-command="/team readme"><td><code>/team readme [text]</code><small>Terminal</small></td><td>Read the team statement of purpose or replace it with the supplied text. Use the editor for multiple lines.</td></tr>
-<tr data-command="/team git"><td><code>/team git [url]</code><small>Terminal</small></td><td>Configure the team remote and credentials. Publicly readable team repositories are refused.</td></tr>
-<tr data-command="/team pull"><td><code>/team pull</code><small>Terminal</small></td><td>Integrate remote changes into the local team.</td></tr>
-<tr data-command="/team push"><td><code>/team push</code><small>Terminal</small></td><td>Send local team commits to the remote.</td></tr>
-<tr data-command="/team sync"><td><code>/team sync</code><small>Terminal</small></td><td>Exchange team changes in both directions. Resolve any remaining conflict when prompted.</td></tr>
-<tr data-command="/team auto_merge"><td><code>/team auto_merge</code><small>Terminal</small></td><td>Attempt automatic reconciliation of divergent team histories.</td></tr>
-<tr data-command="/team force_push"><td><code>/team force_push</code><small>Terminal</small></td><td>Replace remote team history with the local version. Remote-only changes can be lost.</td></tr>
-<tr data-command="/team reset_remote"><td><code>/team reset_remote</code><small>Terminal</small></td><td>Hard-reset the local team to the remote head. Local-only changes can be lost.</td></tr>
-<tr data-command="/rollback"><td><code>/rollback [steps|revision]</code><small>Terminal</small></td><td>Stop current work and hard-reset the team repository. Default is one commit back. A number means HEAD~N. A Git revision selects a specific target. Attempts a force-push to the team remote, reloads agents and clears current chat contexts. Does not roll back workspace code.</td></tr>
-<tr data-command="/team workspace"><td><code>/team workspace</code><small>Terminal</small></td><td>Configure the separate workspace repository and its credentials.</td></tr>
-<tr data-command="/team workspace whitelist"><td><code>/team workspace whitelist [rules…]</code><small>All</small></td><td>Show workspace Git rules, replace them with space-separated rules or use reset to restore defaults.</td></tr>
-<tr data-command="/team workspace pull"><td><code>/team workspace pull</code><small>Terminal</small></td><td>Bring remote workspace changes into the project.</td></tr>
-<tr data-command="/team workspace push"><td><code>/team workspace push</code><small>Terminal</small></td><td>Publish the workspace checkpoint subject to the workspace rules.</td></tr>
-<tr data-command="/team workspace sync"><td><code>/team workspace sync</code><small>Terminal</small></td><td>Pull and push workspace changes.</td></tr>
-<tr data-command="/team workspace off"><td><code>/team workspace off</code><small>Terminal</small></td><td>Disconnect the workspace remote.</td></tr>
-<tr data-command="/team relay"><td><code>/team relay [url]</code><small>Terminal</small></td><td>Configure the coordination repository. A publicly readable relay triggers a warning.</td></tr>
-<tr data-command="/team psk"><td><code>/team psk</code><small>Terminal</small></td><td>Open masked entry to replace the channel password. Takes no inline password. Rotate locally immediately when trust ends.</td></tr>
-<tr data-command="/team peers"><td><code>/team peers</code><small>Terminal</small></td><td>Refresh peer identities and edit incoming permissions for the highlighted team.</td></tr>
-<tr data-command="/team poll"><td><code>/team poll</code><small>Terminal</small></td><td>Check the relay inbox immediately.</td></tr>
-<tr data-command="/send_team"><td><code>/send_team &lt;team&gt; &lt;instruction…&gt; [&amp;path…]</code><small>Terminal</small></td><td>Dispatch work to a peer. Prefix each file with &amp;. Use single-token paths for this command.</td></tr>
-</tbody></table></div>
-<div class="ref-group" id="ref-memory"><h3>Memory and context</h3>
-<table><thead><tr><th>Command</th><th>Behaviour</th></tr></thead><tbody>
-<tr data-command="/memory"><td><code>/memory</code><small>All</small></td><td>Inspect the active agent’s core memory sections for this session.</td></tr>
-<tr data-command="/mood"><td><code>/mood</code><small>All</small></td><td>Open Inner Life for the active agent. Apps also accept /mood &lt;agent&gt;.</td></tr>
-<tr data-command="/skills"><td><code>/skills</code><small>All</small></td><td>List available active and passive skills.</td></tr>
-<tr data-command="/compress"><td><code>/compress</code><small>All</small></td><td>Compress the active agent’s chat history to free context.</td></tr>
-<tr data-command="/consolidate"><td><code>/consolidate</code><small>All</small></td><td>Ask the active agent to consolidate and prune core memories while idle.</td></tr>
-<tr data-command="/backstory"><td><code>/backstory</code><small>Terminal</small></td><td>Request a background refresh and translation of all agent backstories.</td></tr>
-<tr data-command="/reindex_memory"><td><code>/reindex_memory</code><small>All</small></td><td>Build or resume the episodic search index.</td></tr>
-<tr data-command="/reindex_memory fresh"><td><code>/reindex_memory fresh</code><small>All</small></td><td>Rebuild embeddings from scratch. The terminal also accepts reset and --fresh in place of fresh.</td></tr>
-<tr data-command="/reindex_memory stop"><td><code>/reindex_memory stop</code><small>Apps</small></td><td>Stop the running reindex operation.</td></tr>
-<tr data-command="/download_embedding"><td><code>/download_embedding [stop]</code><small>Apps</small></td><td>Start downloading the local embedding model or stop the current download.</td></tr>
-</tbody></table></div>
-<div class="ref-group" id="ref-mcp"><h3>MCP servers and tools</h3>
-<p>Use the exact tool name shown by <code>/mcp list</code>. All four permission operations target the active agent.</p>
-<table><thead><tr><th>Command</th><th>Behaviour</th></tr></thead><tbody>
-<tr data-command="/mcp"><td><code>/mcp</code><small>All</small></td><td>Open the server configuration panel.</td></tr>
-<tr data-command="/mcp setup"><td><code>/mcp setup</code><small>Terminal</small></td><td>Start guided MCP setup.</td></tr>
-<tr data-command="/mcp list"><td><code>/mcp list</code><small>All</small></td><td>List loaded MCP tools.</td></tr>
-<tr data-command="/mcp reload"><td><code>/mcp reload</code><small>All</small></td><td>Restart or reconnect configured servers and refresh their tools.</td></tr>
-<tr data-command="/mcp add"><td><code>/mcp add &lt;server&gt; &lt;command-or-url&gt; [args…]</code><small>All</small></td><td>Register an executable with its arguments or a remote HTTP endpoint.</td></tr>
-<tr data-command="/mcp del"><td><code>/mcp del &lt;server&gt;</code><small>All</small></td><td>Remove a server from the team configuration.</td></tr>
-<tr data-command="/mcp enable"><td><code>/mcp enable &lt;tool&gt;</code><small>All</small></td><td>Remove a forced disable. Safe-mode permission is separate.</td></tr>
-<tr data-command="/mcp disable"><td><code>/mcp disable &lt;tool&gt;</code><small>All</small></td><td>Block this tool for the agent.</td></tr>
-<tr data-command="/mcp safe_allow"><td><code>/mcp safe_allow &lt;tool&gt;</code><small>All</small></td><td>Add the tool to the safe-mode set with confirmation.</td></tr>
-<tr data-command="/mcp safe_remove"><td><code>/mcp safe_remove &lt;tool&gt;</code><small>All</small></td><td>Remove the tool from the safe-mode set.</td></tr>
-</tbody></table></div>
-<div class="ref-group" id="ref-agent"><h3>Agent settings</h3>
-<p>Use <code>/edit [agent] key value</code>. For example, <code>/edit Rita timeout 900</code> changes Rita without switching speakers. For multiword names open the named editor or select the agent first. In the terminal, a key without a value shows the settings summary and usage. Use the editor’s protected fields for credentials. Apps expose some terminal-only fields through the form.</p>
-<table><thead><tr><th>Command</th><th>Behaviour</th></tr></thead><tbody>
-<tr data-command="/edit list"><td><code>/edit list</code><small>All</small></td><td>Show the current configuration and credential status in the terminal. Apps open the editor. Insert the agent name before list to inspect a teammate.</td></tr>
-<tr data-command="/edit name"><td><code>/edit name &lt;new-name&gt;</code><small>Terminal</small></td><td>Rename the selected agent.</td></tr>
-<tr data-command="/edit model"><td><code>/edit model &lt;id&gt;</code><small>All</small></td><td>Set the primary provider’s exact model ID.</td></tr>
-<tr data-command="/edit base_url"><td><code>/edit base_url &lt;url&gt;</code><small>All</small></td><td>Set the primary endpoint, including any required API path.</td></tr>
-<tr data-command="/edit provider"><td><code>/edit provider &lt;preset&gt;</code><small>Terminal</small></td><td>Set the base URL from openrouter, openai, anthropic, gemini, gemini_openai, oauth or ollama. Also accepts chatgpt for oauth and local for ollama.</td></tr>
-<tr data-command="/edit api_key"><td><code>/edit api_key &lt;key&gt;</code><small>Terminal</small></td><td>Store the primary credential in the keystore. Prefer the editor over typing a secret in chat.</td></tr>
-<tr data-command="/edit backup_model"><td><code>/edit backup_model &lt;id&gt;</code><small>Terminal</small></td><td>Configure the alternate model used when switching providers.</td></tr>
-<tr data-command="/edit backup_base_url"><td><code>/edit backup_base_url &lt;url&gt;</code><small>Terminal</small></td><td>Set the alternate endpoint. If unset, the primary endpoint is used.</td></tr>
-<tr data-command="/edit backup_api_key"><td><code>/edit backup_api_key &lt;key&gt;</code><small>Terminal</small></td><td>Store the backup credential. Configure a separate key for automatic failover to a different non-OAuth endpoint.</td></tr>
-<tr data-command="/edit use_backup"><td><code>/edit use_backup yes|no</code><small>All</small></td><td>Select the configured backup immediately or return to primary. The apps’ automatic backup failover checkbox sets this same selection. Automatic retries and switching are separate.</td></tr>
-<tr data-command="/edit backstory"><td><code>/edit backstory &lt;text…&gt;</code><small>All</small></td><td>Replace the agent’s persona instructions.</td></tr>
-<tr data-command="/edit pronouns"><td><code>/edit pronouns she/her|he/him|neither</code><small>All</small></td><td>Set the pronouns in the profile.</td></tr>
-<tr data-command="/edit color"><td><code>/edit color &lt;#RRGGBB&gt;</code><small>Terminal</small></td><td>Set the agent’s accent colour.</td></tr>
-<tr data-command="/edit is_capable_vision"><td><code>/edit is_capable_vision yes|no</code><small>All</small></td><td>Declare whether this model can receive images. Terminal alias: vision.</td></tr>
-<tr data-command="/edit enable_streaming"><td><code>/edit enable_streaming yes|no</code><small>All</small></td><td>Request streamed output or a complete response. Terminal alias: streaming. Apps also accept default.</td></tr>
-<tr data-command="/edit timeout"><td><code>/edit timeout &lt;seconds&gt;</code><small>All</small></td><td>Set the positive whole-second deadline for each primary, backup, ordinary subagent and research model request. Default 300. See Request timeouts.</td></tr>
-<tr data-command="/edit reasoning_effort"><td><code>/edit reasoning_effort &lt;level&gt;</code><small>All</small></td><td>Send none, low, medium, high or a provider-specific single word such as xhigh. This controls the model request, independently of reasoning display.</td></tr>
-<tr data-command="/edit temperature"><td><code>/edit temperature &lt;number&gt;</code><small>All</small></td><td>Set the sampling temperature. Check the model’s accepted range.</td></tr>
-<tr data-command="/edit max_tokens"><td><code>/edit max_tokens &lt;integer&gt;</code><small>All</small></td><td>Set the estimated context window in tokens, minimum 1000.</td></tr>
-<tr data-command="/edit subagent_max_tokens"><td><code>/edit subagent_max_tokens &lt;integer&gt;</code><small>All</small></td><td>Set the ordinary worker context budget, minimum 1000. Research evidence has separate settings.</td></tr>
-<tr data-command="/edit token_equivalent_char_number"><td><code>/edit token_equivalent_char_number &lt;number&gt;</code><small>Terminal</small></td><td>Estimate characters per token for context budgeting. Must be positive. Terminal alias: chars_per_token.</td></tr>
-<tr data-command="/edit disable_all_tools"><td><code>/edit disable_all_tools yes|no</code><small>All</small></td><td>Disable or re-enable tools for this agent. Review individual permissions before enabling.</td></tr>
-<tr data-command="/edit enabled_tools"><td><code>/edit enabled_tools &lt;operation&gt; [tools…]</code><small>Terminal</small></td><td>Manage the SAFE allowlist with list, add, remove, set or clear. Use space-separated names for add and remove. Set replaces the list and also accepts commas.</td></tr>
-<tr data-command="/edit disabled_tools"><td><code>/edit disabled_tools &lt;operation&gt; [tools…]</code><small>Terminal</small></td><td>Manage the force-disabled list with list, add, remove, set or clear. Clear empties this list. It does not grant SAFE access.</td></tr>
-<tr data-command="/edit enable_emotions"><td><code>/edit enable_emotions yes|no</code><small>All</small></td><td>Turn the affect system on or off for the agent.</td></tr>
-<tr data-command="/edit affect_history"><td><code>/edit affect_history ephemeral|persistent</code><small>All</small></td><td>Include the current readout only (ephemeral, default) or retain each turn’s historical readout.</td></tr>
-<tr data-command="/edit affect_position"><td><code>/edit affect_position prefix|suffix</code><small>All</small></td><td>Place the emotional readout before the input (default) or after it.</td></tr>
-<tr data-command="/edit emotional_expressiveness"><td><code>/edit emotional_expressiveness subtle|balanced|expressive</code><small>All</small></td><td>Set how prominently emotion is expressed in replies.</td></tr>
-<tr data-command="/edit emotional_sensitivity"><td><code>/edit emotional_sensitivity &lt;number&gt;</code><small>All</small></td><td>Scale the response to emotional events. Effective range 0.2–3.</td></tr>
-<tr data-command="/edit mood_resilience"><td><code>/edit mood_resilience &lt;number&gt;</code><small>All</small></td><td>Adjust resistance to changes in longer-term mood. Recommended range 0.25–4.</td></tr>
-<tr data-command="/edit acute_duration"><td><code>/edit acute_duration &lt;multiplier&gt;</code><small>All</small></td><td>Scale the duration of immediate feelings.</td></tr>
-<tr data-command="/edit mood_duration"><td><code>/edit mood_duration &lt;multiplier&gt;</code><small>All</small></td><td>Scale the duration of the agent’s general mood.</td></tr>
-<tr data-command="/edit relational_acute_duration"><td><code>/edit relational_acute_duration &lt;multiplier&gt;</code><small>All</small></td><td>Scale immediate feelings toward a particular person or teammate.</td></tr>
-<tr data-command="/edit relational_mood_duration"><td><code>/edit relational_mood_duration &lt;multiplier&gt;</code><small>All</small></td><td>Scale longer-lived relationship moods.</td></tr>
-<tr data-command="/edit drive_duration"><td><code>/edit drive_duration &lt;multiplier&gt;</code><small>All</small></td><td>Scale the timescale of underlying drives. All five duration multipliers accept 0.01–100. Use 1 for normal duration and larger values for longer persistence.</td></tr>
-</tbody></table></div>
-<div class="ref-group" id="ref-global"><h3>Global settings</h3>
-<p>Use <code>/settings key value</code>. In the terminal, a key alone generally prints the settings summary and usage. Some keys open a picker. Type the beginning of a key to see suggestions and current values. Use <code>/align</code> and <code>/width</code> directly. See <a href="#timeouts">request timeouts</a> for model and web examples.</p>
-<table><thead><tr><th>Command</th><th>Behaviour</th></tr></thead><tbody>
-<tr data-command="/settings"><td><code>/settings</code><small>All</small></td><td>Open global preferences. On iSH use the inline settings commands.</td></tr>
-<tr data-command="/settings list"><td><code>/settings list</code><small>All</small></td><td>Show current values in the terminal or open the settings form in the apps.</td></tr>
-<tr data-command="/settings appearance"><td><code>/settings appearance</code><small>Apps</small></td><td>Open the theme panel.</td></tr>
-<tr data-command="/settings ui"><td><code>/settings ui</code><small>Apps</small></td><td>Open interface appearance controls.</td></tr>
-<tr data-command="/settings language"><td><code>/settings language en|bn|hi</code><small>All</small></td><td>Switch the interface to English, Bengali or Hindi. Without a value the apps open the language picker.</td></tr>
-<tr data-command="/settings user_name"><td><code>/settings user_name &lt;text…&gt;</code><small>All</small></td><td>Set the name displayed on your messages.</td></tr>
-<tr data-command="/settings user_color"><td><code>/settings user_color &lt;colour&gt;</code><small>All</small></td><td>Set your badge colour, for example #44AAFF.</td></tr>
-<tr data-command="/settings user_message_highlight_color"><td><code>/settings user_message_highlight_color [off|theme|rgb|#RRGGBB]</code><small>Terminal</small></td><td>Choose your message background. Omit the value for the picker or use rgb for channel controls.</td></tr>
-<tr data-command="/settings agent_message_highlight_color"><td><code>/settings agent_message_highlight_color [off|rgb|#RRGGBB]</code><small>Terminal</small></td><td>Choose the response background or open the picker.</td></tr>
-<tr data-command="/settings input_border"><td><code>/settings input_border double|bold|rounded|none</code><small>Terminal</small></td><td>Choose the composer outline. Selecting none keeps input highlighting on.</td></tr>
-<tr data-command="/settings input_highlight"><td><code>/settings input_highlight yes|no</code><small>Terminal</small></td><td>Use the theme background behind the composer. With input_border set to none, highlighting stays on.</td></tr>
-<tr data-command="/settings tool_display"><td><code>/settings tool_display compact|preview</code><small>Apps</small></td><td>Choose compact tool rows or show a preview by default. Omit the value to open global settings.</td></tr>
-<tr data-command="/settings thinking_mode"><td><code>/settings thinking_mode hide|compact|show</code><small>All</small></td><td>Hide supplied reasoning, show it on expansion (default) or keep it open. Use Ctrl+E or tap an app reasoning row in compact mode.</td></tr>
-<tr data-command="/settings interrupt_mode"><td><code>/settings interrupt_mode steer|immediate</code><small>All</small></td><td>Queue input for a response or tool boundary, or stop active work before sending. Steer is the default.</td></tr>
-<tr data-command="/settings use_os_keychain"><td><code>/settings use_os_keychain yes|no</code><small>Terminal</small></td><td>Choose OS credential storage or the built-in keystore where available. iSH uses the built-in keystore.</td></tr>
-<tr data-command="/settings skill_repositories"><td><code>/settings skill_repositories &lt;owner/repo,…&gt;|none</code><small>Terminal</small></td><td>Set comma-separated public GitHub sources for skill discovery. Use none to disable the catalogue.</td></tr>
-<tr data-command="/settings tool_result_visibility"><td><code>/settings tool_result_visibility private|public</code><small>All</small></td><td>Keep tool results with their agent or share them with teammates through intercom. Public here means visible within the team.</td></tr>
-<tr data-command="/settings precompress_mode"><td><code>/settings precompress_mode self|borrow</code><small>Terminal</small></td><td>Choose whether the agent handles its own pre-compression or borrows another model.</td></tr>
-<tr data-command="/settings keep_verbatim_count"><td><code>/settings keep_verbatim_count &lt;integer&gt;</code><small>All</small></td><td>Keep at least one recent turn verbatim when compressing older context.</td></tr>
-<tr data-command="/settings tool_output_context_lines"><td><code>/settings tool_output_context_lines &lt;integer&gt;</code><small>All</small></td><td>Set positive lines per end of long previews, including default text reads, office and terminal output. Default 20. Also controls contractor page size.</td></tr>
-<tr data-command="/settings attachment_max_lines"><td><code>/settings attachment_max_lines &lt;integer&gt;</code><small>All</small></td><td>Per directly attached text file. Default 10000. Zero removes the line cap outside iSH. On iSH use 1–1500.</td></tr>
-<tr data-command="/settings attachment_max_kb"><td><code>/settings attachment_max_kb &lt;integer&gt;</code><small>All</small></td><td>Total numbered text budget per prompt in KiB. Default 2048. Positive only. iSH allows up to 512.</td></tr>
-<tr data-command="/settings attachment_folder_max_kb"><td><code>/settings attachment_folder_max_kb &lt;integer&gt;</code><small>All</small></td><td>Per-folder text budget in KiB within the shared total. Default 300. Positive only. iSH allows up to 120.</td></tr>
-<tr data-command="/settings embedding_provider"><td><code>/settings embedding_provider disabled|auto|local|gemini|openai</code><small>All</small></td><td>Choose the episodic search backend. For online embeddings configure its credentials separately.</td></tr>
-<tr data-command="/settings embedding_model"><td><code>/settings embedding_model &lt;id&gt;</code><small>All</small></td><td>Choose an embedding model compatible with the backend. In apps default clears the override.</td></tr>
-<tr data-command="/settings embedding_base_url"><td><code>/settings embedding_base_url &lt;url&gt;</code><small>All</small></td><td>Choose an online embedding endpoint. In apps default clears the override.</td></tr>
-<tr data-command="/settings embedding_api_key"><td><code>/settings embedding_api_key &lt;key&gt;</code><small>All</small></td><td>Store the online embedding key in the keystore. In apps omit the value and use the protected prompt.</td></tr>
-<tr data-command="/settings search_provider"><td><code>/settings search_provider duckduckgo|searxng</code><small>All</small></td><td>Choose the web search backend.</td></tr>
-<tr data-command="/settings searxng_url"><td><code>/settings searxng_url &lt;url&gt;</code><small>All</small></td><td>Set the instance address used for SearXNG searches.</td></tr>
-<tr data-command="/settings image_search_provider"><td><code>/settings image_search_provider openverse|google</code><small>All</small></td><td>Choose the image search backend. Set result count with /limits image_results.</td></tr>
-<tr data-command="/settings search_pacing_delay"><td><code>/settings search_pacing_delay &lt;seconds&gt;</code><small>All</small></td><td>Space out searches to reduce bursts. Fractions of a second are accepted.</td></tr>
-<tr data-command="/settings max_search_results"><td><code>/settings max_search_results &lt;integer&gt;</code><small>All</small></td><td>Set the positive web result count.</td></tr>
-<tr data-command="/settings scraper_max_bytes"><td><code>/settings scraper_max_bytes &lt;integer&gt;</code><small>All</small></td><td>Limit downloaded page bytes. Minimum 1024.</td></tr>
-<tr data-command="/settings scraper_timeout"><td><code>/settings scraper_timeout &lt;seconds&gt;</code><small>All</small></td><td>Give each page fetch a positive deadline, including reading the response. Default 120.</td></tr>
-<tr data-command="/settings scraper_max_tokens"><td><code>/settings scraper_max_tokens &lt;integer&gt;</code><small>All</small></td><td>Limit extracted page content by estimated token count. Minimum 100.</td></tr>
-<tr data-command="/settings max_research_agents"><td><code>/settings max_research_agents &lt;integer&gt;</code><small>All</small></td><td>Set the number of research workers from 1 to 10.</td></tr>
-<tr data-command="/settings research_context_tokens"><td><code>/settings research_context_tokens &lt;integer&gt;</code><small>All</small></td><td>Target 2048–128000 evidence tokens per research worker. iSH caps the effective budget at 12000.</td></tr>
-<tr data-command="/settings research_min_length"><td><code>/settings research_min_length &lt;integer&gt;</code><small>All</small></td><td>Target 256–32000 tokens for the research report.</td></tr>
-<tr data-command="/settings research_report_attempts"><td><code>/settings research_report_attempts &lt;integer&gt;</code><small>All</small></td><td>Allow 10–100 attempts per report or annex.</td></tr>
-<tr data-command="/settings max_api_retries"><td><code>/settings max_api_retries &lt;integer&gt;</code><small>All</small></td><td>Set the configured API retry count, minimum 1. Ordinary and research subagent model calls cap total attempts at 10. Main chat uses its own five-attempt provider cycle.</td></tr>
-<tr data-command="/settings api_retry_delay"><td><code>/settings api_retry_delay &lt;seconds&gt;</code><small>All</small></td><td>Set the usual delay before retrying a transient provider failure. Default 15.</td></tr>
-<tr data-command="/settings quota_retry_delay"><td><code>/settings quota_retry_delay &lt;seconds&gt;</code><small>All</small></td><td>Set the delay after rate limiting, including HTTP 429. Default 120.</td></tr>
-<tr data-command="/settings stream_retry_delay"><td><code>/settings stream_retry_delay &lt;seconds&gt;</code><small>All</small></td><td>Set the positive wait after a streaming connection interruption. Default 75.</td></tr>
-<tr data-command="/settings mesh_relay_url"><td><code>/settings mesh_relay_url &lt;url&gt;</code><small>Terminal</small></td><td>Set the default relay location. Use /team relay for a team’s credentials and coordination channel.</td></tr>
-<tr data-command="/settings mesh_poll_interval"><td><code>/settings mesh_poll_interval &lt;seconds&gt;</code><small>Terminal</small></td><td>Set the relay inbox polling interval, minimum 10 seconds.</td></tr>
-<tr data-command="/settings mesh_dispatch_wait_seconds"><td><code>/settings mesh_dispatch_wait_seconds &lt;seconds&gt;</code><small>Terminal</small></td><td>Set the time to wait for a peer dispatch result, minimum 10 seconds. This is independent of local model timeouts.</td></tr>
-<tr data-command="/settings contractors"><td><code>/settings contractors [list]</code><small>Terminal</small></td><td>Open the contractor list.</td></tr>
-<tr data-command="/settings contractors set"><td><code>/settings contractors set [profile-json]</code><small>Terminal</small></td><td>Open Add, or supply one validated profile object up to 32768 bytes for review. Unknown fields are rejected.</td></tr>
-<tr data-command="/settings contractors remove"><td><code>/settings contractors remove &lt;name&gt;</code><small>Terminal</small></td><td>Remove a saved profile directly by name. Use /contractors delete for a review step.</td></tr>
-</tbody></table></div>
-<div class="ref-group" id="ref-affect"><h3>Global affect parameters</h3>
-<p>These settings change the affect schema. For one agent’s duration or sensitivity use <a href="#ref-agent">/edit</a>. Weights affect ranking, not who is allowed to see a memory.</p>
-<table><thead><tr><th>Command</th><th>Behaviour</th></tr></thead><tbody>
-<tr data-command="/settings affect_max_acute_delta_per_turn"><td><code>/settings affect_max_acute_delta_per_turn &lt;number&gt;</code><small>Terminal</small></td><td>Cap the raw change per acute axis before individual sensitivity is applied.</td></tr>
-<tr data-command="/settings affect_max_drive_delta_per_turn"><td><code>/settings affect_max_drive_delta_per_turn &lt;number&gt;</code><small>Terminal</small></td><td>Bound the change in a drive during a turn.</td></tr>
-<tr data-command="/settings affect_max_active_desires"><td><code>/settings affect_max_active_desires &lt;integer&gt;</code><small>Terminal</small></td><td>Limit simultaneously active desires. Minimum 1.</td></tr>
-<tr data-command="/settings affect_sentiment_prompt_limit"><td><code>/settings affect_sentiment_prompt_limit &lt;integer&gt;</code><small>Terminal</small></td><td>Limit sentiment entries supplied to the model. Minimum 1.</td></tr>
-<tr data-command="/settings affect_salience_core_threshold"><td><code>/settings affect_salience_core_threshold &lt;number&gt;</code><small>Terminal</small></td><td>Set the salience threshold for core-memory consideration.</td></tr>
-<tr data-command="/settings affect_acute_effective_weight"><td><code>/settings affect_acute_effective_weight &lt;number&gt;</code><small>Terminal</small></td><td>Weight immediate emotion in the effective emotional state.</td></tr>
-<tr data-command="/settings affect_episodic_semantic_weight"><td><code>/settings affect_episodic_semantic_weight &lt;number&gt;</code><small>Terminal</small></td><td>Weight similarity to the query in episodic recall.</td></tr>
-<tr data-command="/settings affect_episodic_affect_weight"><td><code>/settings affect_episodic_affect_weight &lt;number&gt;</code><small>Terminal</small></td><td>Weight emotional similarity in episodic recall.</td></tr>
-<tr data-command="/settings affect_episodic_salience_weight"><td><code>/settings affect_episodic_salience_weight &lt;number&gt;</code><small>Terminal</small></td><td>Weight remembered importance in episodic recall.</td></tr>
-<tr data-command="/settings affect_tts_speed_max_offset"><td><code>/settings affect_tts_speed_max_offset &lt;number&gt;</code><small>Terminal</small></td><td>Bound the emotional adjustment to speech speed.</td></tr>
-<tr data-command="/settings affect_intercom_contagion_gain"><td><code>/settings affect_intercom_contagion_gain &lt;number&gt;</code><small>Terminal</small></td><td>Scale how strongly another agent’s mood influences the recipient.</td></tr>
-<tr data-command="/settings affect_loneliness_sad_pull"><td><code>/settings affect_loneliness_sad_pull &lt;number&gt;</code><small>Terminal</small></td><td>Scale the contribution of loneliness to sadness.</td></tr>
-<tr data-command="/settings affect_low_purpose_sad_pull"><td><code>/settings affect_low_purpose_sad_pull &lt;number&gt;</code><small>Terminal</small></td><td>Scale the contribution of low purpose to sadness.</td></tr>
-<tr data-command="/settings affect_sentiment_bias_cap"><td><code>/settings affect_sentiment_bias_cap &lt;number&gt;</code><small>Terminal</small></td><td>Limit how far sentiment can bias an emotional response.</td></tr>
-</tbody></table></div>
-<div class="ref-group" id="ref-files"><h3>Files, workspace and media</h3>
-<table><thead><tr><th>Command</th><th>Behaviour</th></tr></thead><tbody>
-<tr data-command="/ide"><td><code>/ide [path]</code><small>All</small></td><td>Browse the workspace or open a file or directory. In terminal chat Ctrl+B switches between the IDE and chat.</td></tr>
-<tr data-command="/cd"><td><code>/cd</code><small>Terminal</small></td><td>Choose a workspace directory using the folder picker.</td></tr>
-<tr data-command="/mkdir"><td><code>/mkdir</code><small>Terminal</small></td><td>Open the folder creation picker.</td></tr>
-<tr data-command="/venv"><td><code>/venv</code><small>Terminal</small></td><td>Start virtual environment setup for the workspace.</td></tr>
-<tr data-command="/runsettings"><td><code>/runsettings [language]</code><small>All</small></td><td>Configure the program and flags used to run a language. Omit the language to begin with the chooser.</td></tr>
-<tr data-command="/video"><td><code>/video [1–20|default]</code><small>Except iSH</small></td><td>Show or set sampled video frame count on supported builds. Default restores 10. This does not set the model context size.</td></tr>
-<tr data-command="/limits"><td><code>/limits</code><small>All</small></td><td>Display file, editor and image-search limits for this client.</td></tr>
-</tbody></table></div>
-<div class="ref-group" id="ref-limits"><h3>Editor and image limits</h3>
-<p>Use <code>/limits key</code> to inspect, <code>/limits key value</code> to set or <code>/limits key reset</code> to restore one default. Use <code>0</code> or <code>unlimited</code> to remove a limit. Byte sizes default to KiB and accept KB, KiB, MB, MiB, GB or GiB. For example, <code>/limits file 8 MiB</code> changes editor capacity. Chat attachments use the separate <a href="#ref-global">attachment settings</a>. Avoid large limits on iSH.</p>
-<table><thead><tr><th>Command</th><th>Behaviour</th></tr></thead><tbody>
-<tr data-command="/limits list"><td><code>/limits list</code><small>All</small></td><td>Show the current limits.</td></tr>
-<tr data-command="/limits reset"><td><code>/limits reset</code><small>All</small></td><td>Reset all limits supported by this client.</td></tr>
-<tr data-command="/limits file"><td><code>/limits file [size]</code><small>All</small></td><td>Maximum file and editor buffer size. Defaults to 4 MiB in the terminal, 512 KiB on iSH and 1 MiB in apps.</td></tr>
-<tr data-command="/limits lines"><td><code>/limits lines [count]</code><small>All</small></td><td>Maximum lines per file.</td></tr>
-<tr data-command="/limits tabs"><td><code>/limits tabs [count]</code><small>All</small></td><td>Open editor tabs.</td></tr>
-<tr data-command="/limits undo"><td><code>/limits undo [count]</code><small>Terminal</small></td><td>Undo steps in a text buffer.</td></tr>
-<tr data-command="/limits csv_rows"><td><code>/limits csv_rows [count]</code><small>All</small></td><td>Rows in a spreadsheet-style CSV view.</td></tr>
-<tr data-command="/limits csv_cells"><td><code>/limits csv_cells [count]</code><small>Terminal</small></td><td>Total cells in a terminal CSV view.</td></tr>
-<tr data-command="/limits csv_columns"><td><code>/limits csv_columns [count]</code><small>Apps</small></td><td>Columns in an app CSV view.</td></tr>
-<tr data-command="/limits csv_undo"><td><code>/limits csv_undo [count]</code><small>All</small></td><td>Undo history for CSV edits.</td></tr>
-<tr data-command="/limits csv_paste_chars"><td><code>/limits csv_paste_chars [count]</code><small>Apps</small></td><td>Characters in a CSV paste.</td></tr>
-<tr data-command="/limits folder_entries"><td><code>/limits folder_entries [count]</code><small>Terminal</small></td><td>Entries in a directory listing.</td></tr>
-<tr data-command="/limits selection_entries"><td><code>/limits selection_entries [count]</code><small>All</small></td><td>Entries inspected for a file or folder selection.</td></tr>
-<tr data-command="/limits copy"><td><code>/limits copy [size]</code><small>All</small></td><td>Maximum size of copied data.</td></tr>
-<tr data-command="/limits forward"><td><code>/limits forward [size]</code><small>Terminal</small></td><td>Maximum size of content forwarded from the IDE to an agent.</td></tr>
-<tr data-command="/limits terminal_rows"><td><code>/limits terminal_rows [count]</code><small>Terminal</small></td><td>Maximum rows in the IDE terminal.</td></tr>
-<tr data-command="/limits terminal_columns"><td><code>/limits terminal_columns [count]</code><small>Terminal</small></td><td>Maximum columns in the IDE terminal.</td></tr>
-<tr data-command="/limits terminal_paste"><td><code>/limits terminal_paste [size]</code><small>Terminal</small></td><td>Maximum terminal paste size.</td></tr>
-<tr data-command="/limits input_chars"><td><code>/limits input_chars [count]</code><small>Terminal</small></td><td>Characters in IDE input fields.</td></tr>
-<tr data-command="/limits runs"><td><code>/limits runs [count]</code><small>Apps</small></td><td>Limit app IDE runs.</td></tr>
-<tr data-command="/limits diff_chars"><td><code>/limits diff_chars [count]</code><small>Apps</small></td><td>Characters processed for an app diff.</td></tr>
-<tr data-command="/limits highlight_chars"><td><code>/limits highlight_chars [count]</code><small>Apps</small></td><td>Characters processed for app syntax colouring.</td></tr>
-<tr data-command="/limits image_results"><td><code>/limits image_results [count]</code><small>All</small></td><td>Results per web image search. Default 5.</td></tr>
-</tbody></table></div>
-<div class="ref-group" id="ref-display"><h3>Appearance and animation</h3>
-<p>Use <code>/animations key</code> to inspect one parameter. Append a value to save it. The terminal also accepts the optional word <code>parameters</code> before the key. Timing values are whole milliseconds up to 2147483647. Delays and pauses marked 0+ can be zero.</p>
-<table><thead><tr><th>Command</th><th>Behaviour</th></tr></thead><tbody>
-<tr data-command="/theme"><td><code>/theme [name]</code><small>All</small></td><td>Choose a saved palette by name. Without a name the terminal opens a picker. In apps use /settings appearance for the picker.</td></tr>
-<tr data-command="/themebg"><td><code>/themebg [on|off]</code><small>iSH</small></td><td>Toggle or explicitly set the theme background in iSH.</td></tr>
-<tr data-command="/align"><td><code>/align [user_right|agents_right|both_left|both_right]</code><small>All</small></td><td>Place your messages and replies on opposite sides or together. With no argument the terminal cycles and apps open settings. Terminal shortcuts are ur, ar or ul or user_left, bl or left, and br or right respectively.</td></tr>
-<tr data-command="/width"><td><code>/width [20–100]</code><small>All</small></td><td>Set message width as a percentage, with an optional % sign. Omit it to inspect the terminal value or open app settings.</td></tr>
-<tr data-command="/animations"><td><code>/animations</code><small>Terminal</small></td><td>Open animation settings or show current values on iSH.</td></tr>
-<tr data-command="/animations list"><td><code>/animations list</code><small>Terminal</small></td><td>Show current animation timings.</td></tr>
-<tr data-command="/animations start_delay_ms"><td><code>/animations start_delay_ms &lt;0+ ms&gt;</code><small>Terminal</small></td><td>Delay before scrolling.</td></tr>
-<tr data-command="/animations step_ms"><td><code>/animations step_ms &lt;1+ ms&gt;</code><small>Terminal</small></td><td>Time per column.</td></tr>
-<tr data-command="/animations iphone_step_ms"><td><code>/animations iphone_step_ms &lt;1+ ms&gt;</code><small>Terminal</small></td><td>Time per column on iPhone/iSH.</td></tr>
-<tr data-command="/animations repeat_delay_ms"><td><code>/animations repeat_delay_ms &lt;0+ ms&gt;</code><small>Terminal</small></td><td>Pause between passes.</td></tr>
-<tr data-command="/animations composer_pause_ms"><td><code>/animations composer_pause_ms &lt;1+ ms&gt;</code><small>Terminal</small></td><td>Pause between input prompt sweeps.</td></tr>
-<tr data-command="/animations flourish_duration_ms"><td><code>/animations flourish_duration_ms &lt;1+ ms&gt;</code><small>Terminal</small></td><td>Banner flourish time per sweep.</td></tr>
-<tr data-command="/animations flourish_pause_ms"><td><code>/animations flourish_pause_ms &lt;0+ ms&gt;</code><small>Terminal</small></td><td>Pause between agent sweeps.</td></tr>
-<tr data-command="/animations flourish_start_speed"><td><code>/animations flourish_start_speed &lt;1–1000&gt;</code><small>Terminal</small></td><td>Banner flourish start speed (relative).</td></tr>
-<tr data-command="/animations flourish_end_speed"><td><code>/animations flourish_end_speed &lt;1–1000&gt;</code><small>Terminal</small></td><td>Banner flourish end speed (relative).</td></tr>
-<tr data-command="/animations shortcut_direction"><td><code>/animations shortcut_direction &lt;right_to_left|left_to_right&gt;</code><small>Terminal</small></td><td>Bottom shortcut scroll direction.</td></tr>
-<tr data-command="/animations flourish_curve"><td><code>/animations flourish_curve &lt;logarithmic|linear&gt;</code><small>Terminal</small></td><td>Banner flourish deceleration.</td></tr>
-</tbody></table></div>
-<div class="ref-group" id="ref-speech"><h3>Microphone and dictation</h3>
-<p>These are terminal commands outside iSH. Mobile and Desktop use Voice settings. Microphone input and spoken replies can be enabled independently.</p>
-<table><thead><tr><th>Command</th><th>Behaviour</th></tr></thead><tbody>
-<tr data-command="/voice"><td><code>/voice</code><small>Terminal except iSH</small></td><td>Show the current voice setup and provider information.</td></tr>
-<tr data-command="/voice server"><td><code>/voice server &lt;url&gt;</code><small>Terminal except iSH</small></td><td>Set the VoxFederaide HTTP or HTTPS server address.</td></tr>
-<tr data-command="/voice account"><td><code>/voice account &lt;name&gt;</code><small>Terminal except iSH</small></td><td>Choose the account expected to match the server token.</td></tr>
-<tr data-command="/voice cert"><td><code>/voice cert &lt;path|default&gt;</code><small>Terminal except iSH</small></td><td>Trust a local HTTPS certificate or restore default trust.</td></tr>
-<tr data-command="/voice key"><td><code>/voice key</code><small>Terminal except iSH</small></td><td>Save the VoxFederaide token from the clipboard. The terminal also accepts one inline token. Prefer clipboard entry.</td></tr>
-<tr data-command="/voice elevenlabs-key"><td><code>/voice elevenlabs-key</code><small>Terminal except iSH</small></td><td>Store the team’s ElevenLabs key from the clipboard for dictation and speech.</td></tr>
-<tr data-command="/voice stt-provider"><td><code>/voice stt-provider voxfederaide|elevenlabs</code><small>Terminal except iSH</small></td><td>Choose the default transcription provider. Use /edit voice provider to change speech output separately.</td></tr>
-<tr data-command="/voice models"><td><code>/voice models</code><small>Terminal except iSH</small></td><td>List installed transcription models.</td></tr>
-<tr data-command="/voice model"><td><code>/voice model &lt;id&gt;</code><small>Terminal except iSH</small></td><td>Select the transcription model.</td></tr>
-<tr data-command="/voice stt"><td><code>/voice stt yes|no</code><small>Terminal except iSH</small></td><td>Enable or disable speech recognition.</td></tr>
-<tr data-command="/voice hotword"><td><code>/voice hotword yes|no</code><small>Terminal except iSH</small></td><td>Toggle wakeword listening with recognition enabled.</td></tr>
-<tr data-command="/voice send"><td><code>/voice send yes|no</code><small>Terminal except iSH</small></td><td>Choose whether releasing hold-to-talk sends the text immediately.</td></tr>
-<tr data-command="/voice mic"><td><code>/voice mic &lt;device|default&gt;</code><small>Terminal except iSH</small></td><td>Choose the input device or return to the system default.</td></tr>
-<tr data-command="/voice triggers"><td><code>/voice triggers [category words…]</code><small>Terminal except iSH</small></td><td>Open the wakeword editor or replace the comma-separated phrases for start, stop, send, delete or agent. The inline limit is 400 bytes. Use a single phrase for agent.</td></tr>
-<tr data-command="/voice vad"><td><code>/voice vad &lt;parameter&gt; &lt;number&gt;</code><small>Terminal except iSH</small></td><td>Set energy (0–1), silence, preroll or minimum speech duration (each 0–5 seconds).</td></tr>
-<tr data-command="/voice transcribe"><td><code>/voice transcribe &lt;path&gt;</code><small>Terminal except iSH</small></td><td>Transcribe audio into the composer for review.</td></tr>
-<tr data-command="/voice stop"><td><code>/voice stop</code><small>Terminal except iSH</small></td><td>Stop microphone capture.</td></tr>
-<tr data-command="/mictest"><td><code>/mictest [stop]</code><small>Terminal except iSH</small></td><td>Inspect microphone input and simulated actions without sending chat. Use stop to exit the test.</td></tr>
-<tr data-command="/readback"><td><code>/readback</code><small>Terminal except iSH</small></td><td>Read the latest eligible reply aloud.</td></tr>
-</tbody></table></div>
-<div class="ref-group" id="ref-speech-agent"><h3>Agent speech</h3>
-<p>Insert the name after <code>/edit</code> to target someone else. For example, <code>/edit Rita voice use shared/Rita</code> assigns a voice ID.</p>
-<table><thead><tr><th>Command</th><th>Behaviour</th></tr></thead><tbody>
-<tr data-command="/edit voice"><td><code>/edit voice</code><small>Terminal except iSH</small></td><td>Inspect speech settings for the selected agent.</td></tr>
-<tr data-command="/edit voice yes"><td><code>/edit voice yes</code><small>Terminal except iSH</small></td><td>Speak this agent’s replies.</td></tr>
-<tr data-command="/edit voice no"><td><code>/edit voice no</code><small>Terminal except iSH</small></td><td>Keep this agent silent.</td></tr>
-<tr data-command="/edit voice provider"><td><code>/edit voice provider voxfederaide|elevenlabs</code><small>Terminal except iSH</small></td><td>Choose the speech provider.</td></tr>
-<tr data-command="/edit voice server"><td><code>/edit voice server &lt;url|default&gt;</code><small>Terminal except iSH</small></td><td>Set a speech endpoint or inherit the default. Changing the endpoint clears the custom account and certificate.</td></tr>
-<tr data-command="/edit voice account"><td><code>/edit voice account &lt;name|default&gt;</code><small>Terminal except iSH</small></td><td>Set the agent’s VoxFederaide account or inherit it. Set the agent server before configuring its account, certificate or token.</td></tr>
-<tr data-command="/edit voice cert"><td><code>/edit voice cert &lt;path|default&gt;</code><small>Terminal except iSH</small></td><td>Choose the agent’s HTTPS certificate or restore the default.</td></tr>
-<tr data-command="/edit voice key"><td><code>/edit voice key</code><small>Terminal except iSH</small></td><td>Save the speech credential from the clipboard.</td></tr>
-<tr data-command="/edit voice guidance"><td><code>/edit voice guidance yes|no|default</code><small>Terminal except iSH</small></td><td>Control affect guidance for automatic VoxCPM2 speech.</td></tr>
-<tr data-command="/edit voice chunk"><td><code>/edit voice chunk whole|paragraph</code><small>Terminal except iSH</small></td><td>Submit each reply as one piece or in paragraphs. The accepted value sentence selects the same mode as paragraph.</td></tr>
-<tr data-command="/edit voice model"><td><code>/edit voice model &lt;id&gt;</code><small>Terminal except iSH</small></td><td>Select an ElevenLabs speech model.</td></tr>
-<tr data-command="/edit voice list"><td><code>/edit voice list</code><small>Terminal except iSH</small></td><td>List available voices.</td></tr>
-<tr data-command="/edit voice use"><td><code>/edit voice use &lt;id&gt;</code><small>Terminal except iSH</small></td><td>Assign an existing voice ID. For ElevenLabs, default clears the selection.</td></tr>
-<tr data-command="/edit voice design"><td><code>/edit voice design &lt;id&gt; &lt;directions…&gt;</code><small>Terminal except iSH</small></td><td>On VoxFederaide, generate a draft with a new ID and written directions. Use a simple ID without a slash.</td></tr>
-<tr data-command="/edit voice preview"><td><code>/edit voice preview [id]</code><small>Terminal except iSH</small></td><td>Listen to a draft or sample without assigning it. Supply an ID to try a voice. ElevenLabs also accepts default.</td></tr>
-<tr data-command="/edit voice accept"><td><code>/edit voice accept</code><small>Terminal except iSH</small></td><td>Save and assign the draft.</td></tr>
-<tr data-command="/edit voice discard"><td><code>/edit voice discard</code><small>Terminal except iSH</small></td><td>Drop the draft without assigning it.</td></tr>
-<tr data-command="/edit voice stop"><td><code>/edit voice stop</code><small>Terminal except iSH</small></td><td>Stop speech for this agent.</td></tr>
-</tbody></table></div>
-<div class="ref-group" id="ref-maintenance"><h3>Updates and removal</h3>
-<p>Review the exact paths before confirming. A removal preview alone does not delete anything.</p>
-<table><thead><tr><th>Command</th><th>Behaviour</th></tr></thead><tbody>
-<tr data-command="/update"><td><code>/update</code><small>Terminal</small></td><td>Install the latest release for this terminal platform.</td></tr>
-<tr data-command="/uninstall"><td><code>/uninstall</code><small>Terminal</small></td><td>Preview normal removal.</td></tr>
-<tr data-command="/uninstall normal"><td><code>/uninstall normal</code><small>Terminal</small></td><td>Preview removal of the executable and applicable IDE shortcut.</td></tr>
-<tr data-command="/uninstall thorough"><td><code>/uninstall thorough</code><small>Terminal</small></td><td>Include application data in the removal plan.</td></tr>
-<tr data-command="/uninstall extreme"><td><code>/uninstall extreme</code><small>Terminal</small></td><td>Also include the default workspace. Check for project files you want to keep.</td></tr>
-<tr data-command="/uninstall cancel"><td><code>/uninstall cancel</code><small>Terminal</small></td><td>Discard the pending plan.</td></tr>
-<tr data-command="/uninstall confirm"><td><code>/uninstall confirm</code><small>Terminal</small></td><td>When idle, exit and execute the previously previewed removal plan.</td></tr>
-</tbody></table></div>
-</section>
     </main>
 
     <!-- HAMBURGER DRAWER SCRIPT -->
