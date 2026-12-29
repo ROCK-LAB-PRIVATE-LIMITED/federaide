@@ -13,7 +13,7 @@ func TestIDEWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, p := range []string{dir, file, filepath.Join(dir, "new.go")} {
-		ws, _, _, _, target, _, failure := parseCLIArgsFull(ideLaunchArgs("ide", []string{p}))
+		ws, _, _, _, target, _, _, failure := parseCLIArgsFull(ideLaunchArgs("ide", []string{p}))
 		if failure != "" || target == nil || ideWorkspace(ws, *target) != dir {
 			t.Fatal(p, failure)
 		}

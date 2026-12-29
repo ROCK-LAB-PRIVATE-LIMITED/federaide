@@ -75,7 +75,7 @@ func ideLaunchArgs(program string, args []string) []string {
 	return append([]string{"--ide=" + path}, args...)
 }
 
-func parseCLIArgsFull(args []string) (workspace string, resumeOffset int, initialPrompt string, showHelp bool, idePath *string, recordArgs []string, parseErr string) {
+func parseCLIArgsFull(args []string) (workspace string, resumeOffset int, initialPrompt string, showHelp bool, idePath *string, recordArgs []string, ish bool, parseErr string) {
 	isDigits := func(s string) bool {
 		if s == "" {
 			return false
@@ -95,6 +95,8 @@ func parseCLIArgsFull(args []string) (workspace string, resumeOffset int, initia
 		switch {
 		case arg == "-h" || arg == "--help" || arg == "-help":
 			showHelp = true
+		case arg == "-ish":
+			ish = true
 		case arg == "-rec" || arg == "-record" || arg == "--record":
 			if recordArgs == nil {
 				recordArgs = make([]string, 0, len(args)-1)
@@ -112,7 +114,7 @@ func parseCLIArgsFull(args []string) (workspace string, resumeOffset int, initia
 			idePath = &path
 		case arg == "-p" || arg == "--prompt":
 			if i+1 >= len(args) {
-				return "", 0, "", false, nil, nil, uiText("cli_prompt_requires_string")
+				return "", 0, "", false, nil, nil, false, uiText("cli_prompt_requires_string")
 			}
 			hasPrompt = true
 			initialPrompt = args[i+1]
@@ -154,12 +156,12 @@ func parseCLIArgsFull(args []string) (workspace string, resumeOffset int, initia
 		}
 	}
 	if hasPrompt && hasResume {
-		return "", 0, "", false, nil, nil, uiText("cli_prompt_resume_conflict")
+		return "", 0, "", false, nil, nil, false, uiText("cli_prompt_resume_conflict")
 	}
 	if recordArgs != nil {
 		recordArgs = append(recordArgs, args[recordFrom:]...)
 	}
-	return workspace, resumeOffset, initialPrompt, showHelp, idePath, recordArgs, ""
+	return workspace, resumeOffset, initialPrompt, showHelp, idePath, recordArgs, ish, ""
 }
 
 func clearTerminal() {
@@ -281,7 +283,7 @@ func RunCLI(opts CLIOptions) {
 	}
 
 	setUILanguage(config.LoadGlobalSettings().UILanguage)
-	ws, resumeOffset, initialPrompt, showHelp, idePath, recordArgs, parseErr := parseCLIArgsFull(ideLaunchArgs(os.Args[0], os.Args[1:]))
+	ws, resumeOffset, initialPrompt, showHelp, idePath, recordArgs, ish, parseErr := parseCLIArgsFull(ideLaunchArgs(os.Args[0], os.Args[1:]))
 	if parseErr != "" {
 		fmt.Fprintf(os.Stderr, uiText("error_s"), parseErr)
 		os.Exit(1)
@@ -362,7 +364,7 @@ func RunCLI(opts CLIOptions) {
 		mcpCancel()
 	}
 
-	model := NewModel(orch, hooks)
+	model := newModel(orch, hooks, ish)
 	model.ApplyResumeFlag(resumeOffset)
 	model.ApplyPromptFlag(initialPrompt)
 	if idePath != nil {
@@ -370,7 +372,7 @@ func RunCLI(opts CLIOptions) {
 	}
 
 	var progOpts []tea.ProgramOption
-	useAltScreen := opts.UseAltScreen || interactiveOutput && model.chatViewport != nil
+	useAltScreen := !ish && (opts.UseAltScreen || interactiveOutput && model.chatViewport != nil)
 	if useAltScreen {
 		progOpts = append(progOpts, tea.WithAltScreen())
 	}
@@ -378,8 +380,13 @@ func RunCLI(opts CLIOptions) {
 	keyboardFlags := terminalKeyboardFlags(runtime.GOOS, iphoneMode.Load())
 	if interactiveOutput {
 		model.background = terminalBackground(iphoneMode.Load(), inline)
+		if ish {
+			// Legacy consoles may misinterpret Kitty keyboard and OSC color sequences.
+			keyboardFlags = 0
+			model.background.disabled.Store(true)
+		}
 		model.background.set(model.sty.Palette.BgBase)
-		progOpts = append(progOpts, tea.WithOutput(altScreenKeyboardOutput{background: model.background, File: os.Stdout, inline: inline, clearScrollback: iphoneMode.Load(), keyboardFlags: keyboardFlags}))
+		progOpts = append(progOpts, tea.WithOutput(altScreenKeyboardOutput{background: model.background, File: os.Stdout, inline: inline, clearScrollback: model.usesPrimaryChat(), keyboardFlags: keyboardFlags}))
 		if model.chatViewport != nil && model.mouseOn {
 			progOpts = append(progOpts, tea.WithMouseCellMotion())
 		}

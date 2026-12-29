@@ -194,6 +194,7 @@ type Model struct {
 	primaryClearPending     bool
 	mouseOn                 bool
 	ideMouseCapture         bool
+	ishDisplay              bool
 	chatViewport            *chatViewport
 	backgroundChats         []*backgroundChat
 	backgroundManagerCursor int
@@ -308,7 +309,13 @@ type Model struct {
 	downloadStarted   time.Time
 }
 
+func (m *Model) usesPrimaryChat() bool { return m.ishDisplay || iphoneMode.Load() }
+
 func NewModel(orch *orchestrator.Orchestrator, hooks *Hooks) Model {
+	return newModel(orch, hooks, false)
+}
+
+func newModel(orch *orchestrator.Orchestrator, hooks *Hooks, ish bool) Model {
 	if orch != nil && !iphoneMode.Load() {
 		orch.SetVideoDictation(videoDictation(orch.Keystore))
 	}
@@ -342,6 +349,7 @@ func NewModel(orch *orchestrator.Orchestrator, hooks *Hooks) Model {
 	styleComposerInputs(sty.Palette, &ta, &pi)
 
 	m := Model{
+		ishDisplay:   ish,
 		animation:    initGS.Animation,
 		orch:         orch,
 		hooks:        hooks,
@@ -365,7 +373,7 @@ func NewModel(orch *orchestrator.Orchestrator, hooks *Hooks) Model {
 		inputHighlight: initGS.InputHighlight,
 	}
 
-	if !iphoneMode.Load() {
+	if !m.usesPrimaryChat() {
 		m.chatViewport = newChatViewport()
 		m.mouseOn = true
 	}
@@ -1249,7 +1257,7 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 			s.message = msg.err.Error()
 			return m, nil
 		}
-		if iphoneMode.Load() && m.ide == s && m.overlay == overlayIDE {
+		if m.usesPrimaryChat() && m.ide == s && m.overlay == overlayIDE {
 			m.closeIDE()
 			return m, m.showToast(toastSuccess, uiText("ide_action_saved"))
 		}
@@ -3824,7 +3832,7 @@ func (m *Model) screenView() string {
 		return m.renderChatViewport()
 	}
 	if m.overlay != overlayNone {
-		if iphoneMode.Load() && m.overlay == overlayIDE && (m.altScreenPending || m.ideClearPending) {
+		if m.usesPrimaryChat() && m.overlay == overlayIDE && (m.altScreenPending || m.ideClearPending) {
 			return ""
 		}
 		if m.altScreenPending {

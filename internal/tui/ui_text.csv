@@ -1114,11 +1114,11 @@ Ctrl+P पीछे  Enter सहेजें"
 ","IDE পাথ নির্ধারণ করা যায়নি: %v
 ","IDE पथ हल नहीं हो सका: %v
 "
-"usage_s_workspace_path_workspace_dir_ide","Usage: %s [workspace_path] [--workspace dir] [--ide [file-or-directory]] [-rec] [-p ""prompt"" | -r [n] | --resume [n]]
+"usage_s_workspace_path_workspace_dir_ide","Usage: %s [workspace_path] [--workspace dir] [--ide [file-or-directory]] [-ish] [-rec] [-p ""prompt"" | -r [n] | --resume [n]]
        %[1]s ide [file-or-directory]
-","ব্যবহার: %s [workspace_path] [--workspace dir] [--ide [file-or-directory]] [-rec] [-p ""prompt"" | -r [n] | --resume [n]]
+","ব্যবহার: %s [workspace_path] [--workspace dir] [--ide [file-or-directory]] [-ish] [-rec] [-p ""prompt"" | -r [n] | --resume [n]]
        %[1]s ide [file-or-directory]
-","प्रयोग: %s [workspace_path] [--workspace dir] [--ide [file-or-directory]] [-rec] [-p ""prompt"" | -r [n] | --resume [n]]
+","प्रयोग: %s [workspace_path] [--workspace dir] [--ide [file-or-directory]] [-ish] [-rec] [-p ""prompt"" | -r [n] | --resume [n]]
        %[1]s ide [file-or-directory]
 "
 "cli_recording_error","Could not record the terminal session: %v

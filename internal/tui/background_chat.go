@@ -295,13 +295,13 @@ func (m *Model) backgroundKey(key tea.KeyMsg) (tea.Cmd, bool) {
 			m.backgroundChatIndex = 0
 			return nil, true
 		case "pgup":
-			if iphoneMode.Load() {
+			if m.usesPrimaryChat() {
 				return nil, true
 			}
 			chat.scroll += max(1, m.height/2)
 			return nil, true
 		case "pgdown":
-			if iphoneMode.Load() {
+			if m.usesPrimaryChat() {
 				return nil, true
 			}
 			chat.scroll = max(0, chat.scroll-max(1, m.height/2))
@@ -342,7 +342,7 @@ func (m *Model) backgroundKey(key tea.KeyMsg) (tea.Cmd, bool) {
 				}
 			}
 			chat.expanded = !chat.expanded
-			if iphoneMode.Load() && chat.flushedCount > 0 {
+			if m.usesPrimaryChat() && chat.flushedCount > 0 {
 				chat.flushedCount = 0
 				chat.pendingClearBeforeFlush = true
 			}
@@ -460,7 +460,7 @@ func (m *Model) renderBackgroundChat(chat *backgroundChat) string {
 	w, h := max(1, m.width), max(1, m.height-1)
 	header := m.sty.ToolName.Render(TruncateANSI(fmt.Sprintf("%s · %s", chat.status(), chat.title), w, "…"))
 	bottom := []string{TruncateANSI(uiText("background_chat_controls"), w, "…")}
-	if iphoneMode.Load() {
+	if m.usesPrimaryChat() {
 		bottom = wrapPlainLine(uiText("background_chat_controls"), w)
 	}
 	if len(chat.subagents) > 0 {
@@ -500,7 +500,7 @@ func (m *Model) renderBackgroundChat(chat *backgroundChat) string {
 	if h-len(bottom) > 2 {
 		top = append(top, m.brand.render(m.sty, w, m.rollNow, m.animation))
 	}
-	if iphoneMode.Load() {
+	if m.usesPrimaryChat() {
 		return m.renderInlineChat(chat.items, chat.expanded, &chat.nativeChatScrollback, append(top, bottom...), w)
 	}
 	room := max(0, h-len(top)-len(bottom))

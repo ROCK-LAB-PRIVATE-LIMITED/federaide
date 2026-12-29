@@ -58,17 +58,17 @@ func TestRegressionQueuedPrompts(t *testing.T) {
 }
 func TestRegressionCLIOptions(t *testing.T) {
 	for _, args := range [][]string{{"--workspace", "folder", "-r", "3"}, {"--workspace=folder", "--resume=3"}, {"folder", "-r=3"}} {
-		w, n, p, h, _, _, err := parseCLIArgsFull(args)
+		w, n, p, h, _, _, _, err := parseCLIArgsFull(args)
 		if err != "" || w != "folder" || n != 3 || p != "" || h {
 			t.Fatal(args, w, n, p, h, err)
 		}
 	}
 	for _, args := range [][]string{{"-p"}, {"--prompt=hello", "--resume"}, {"-r", "-p", "hello"}} {
-		if _, _, _, _, _, _, err := parseCLIArgsFull(args); err == "" {
+		if _, _, _, _, _, _, _, err := parseCLIArgsFull(args); err == "" {
 			t.Fatal("invalid args accepted", args)
 		}
 	}
-	_, _, prompt, help, path, _, err := parseCLIArgsFull([]string{"--help", "--ide=source file", "--prompt=hello world"})
+	_, _, prompt, help, path, _, _, err := parseCLIArgsFull([]string{"--help", "--ide=source file", "--prompt=hello world"})
 	if err != "" || !help || path == nil || *path != "source file" || prompt != "hello world" {
 		t.Fatal("options dropped", err)
 	}
@@ -100,4 +100,24 @@ func TestRegressionUnlockAndDismiss(t *testing.T) {
 		t.Fatal("tool shortcut")
 	}
 	regPress(m, tea.KeyEsc)
+}
+
+func TestISHDisplayFlag(t *testing.T) {
+	_, _, prompt, _, _, args, ish, err := parseCLIArgsFull([]string{"-rec", "-ish", "-p", "hello"})
+	if err != "" || !ish || prompt != "hello" || strings.Join(args, " ") != "-ish -p hello" {
+		t.Fatal(ish, prompt, args, err)
+	}
+	_, _, prompt, _, _, _, ish, err = parseCLIArgsFull([]string{"-p", "-ish"})
+	if err != "" || ish || prompt != "-ish" {
+		t.Fatal("consumed prompt as flag")
+	}
+	normal := regModel(t)
+	m := newModel(normal.orch, normal.hooks, true)
+	if m.chatViewport != nil || m.mouseOn || !m.usesPrimaryChat() || normal.chatViewport == nil || IsIPhoneMode() {
+		t.Fatal("display flag changed device mode or failed to enable native scrollback")
+	}
+	m.overlay = overlayTeams
+	if m.syncAltScreenCmd() != nil {
+		t.Fatal("team picker left primary screen")
+	}
 }

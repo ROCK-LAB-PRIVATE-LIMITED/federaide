@@ -771,7 +771,7 @@ func (m *Model) finishIDEClipboard(msg ideClipboardMsg) {
 // Clear on navigation, without erasing the screen for cursor moves and ticks.
 func (m *Model) iphoneIDEView() any {
 	s := m.ide
-	if !iphoneMode.Load() || m.overlay != overlayIDE || s == nil {
+	if !m.usesPrimaryChat() || m.overlay != overlayIDE || s == nil {
 		return nil
 	}
 	switch {

@@ -659,7 +659,7 @@
 
         <section id="cli">
 <h2>CLI reference</h2>
-<pre><code>federaide [workspace] [--ide [path]] [-p "prompt" | -r [n]] [-rec]
+<pre><code>federaide [workspace] [--ide [path]] [-p "prompt" | -r [n]] [-ish] [-rec]
 federaide ide [path] [options]
 ide [path] [options]</code></pre>
 <p>Brackets mark optional arguments. Choose one side of a vertical bar. Quote a path or prompt containing spaces so the shell passes one argument.</p>
@@ -669,6 +669,7 @@ ide [path] [options]</code></pre>
 <tr><td><code>ide [path]</code>, <code>--ide [path]</code></td><td>Enter the editor. Use <code>ide</code> as the first subcommand or as the installed shortcut. The flag also accepts <code>--ide=path</code>.</td></tr>
 <tr><td><code>-p text</code>, <code>--prompt text</code></td><td>Open a fresh chat with one initial message. Both accept <code>=text</code>. The separate form requires a following argument.</td></tr>
 <tr><td><code>-r [n]</code>, <code>--resume [n]</code></td><td>Resume by recency. Both accept <code>=n</code>. Omitted or zero selects the latest. Only a separate digit-only argument is consumed as the index. An invalid attached index falls back to 1.</td></tr>
+<tr><td><code>-ish</code></td><td>Use the iSH primary chat buffer and native terminal scrollback for this launch. Try <code>federaide -ish</code> on older consoles if the display shifts or wraps incorrectly. Extended keyboard reporting and background color controls are disabled. The full IDE and some dialogs can still use the alternate screen. Device and memory settings stay unchanged.</td></tr>
 <tr><td><code>-rec</code>, <code>-record</code>, <code>--record</code></td><td>Request an asciinema recording of this interactive run, including an IDE or resumed session.</td></tr>
 <tr><td><code>-h</code>, <code>-help</code>, <code>--help</code></td><td>Print the usage summary and exit.</td></tr>
 </tbody></table>

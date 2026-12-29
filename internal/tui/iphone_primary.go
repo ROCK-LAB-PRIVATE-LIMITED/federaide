@@ -11,7 +11,7 @@ type iphonePrimaryView struct {
 }
 
 func (m *Model) iphonePrimaryView() iphonePrimaryView {
-	if !iphoneMode.Load() {
+	if !m.usesPrimaryChat() {
 		return iphonePrimaryView{}
 	}
 	view := iphonePrimaryView{overlay: m.overlay}
