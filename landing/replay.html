@@ -12,44 +12,11 @@
 </head>
 <body>
     <iframe title="FEDERaiDE terminal replay"></iframe>
+    <script src="replay.js"></script>
     <script>
         const demo = new URLSearchParams(location.search).get('demo');
-        const player = document.querySelector('iframe');
-        function play(chunk) {
-            // Advance without adding each recording segment to browser history.
-            player.contentWindow.location.replace(new URL(chunk, document.baseURI).href);
-        }
-        function syncPlayback() {
-            player.contentDocument.documentElement.classList.toggle('playing', !document.hidden);
-        }
-        document.addEventListener('visibilitychange', syncPlayback);
-        player.addEventListener('load', () => {
-            const doc = player.contentDocument;
-            const next = doc.querySelector('meta[name="next-chunk"]');
-            if (!next) return;
-            // Keep the terminal grid intact on both portrait and wide screens.
-            const style = doc.createElement('style');
-            style.textContent = `
-                body { display: grid; place-items: center; height: 100vh; }
-                main { padding: 0; border-radius: 0; }
-                section { font-size: 100px; visibility: hidden; }
-            `;
-            doc.head.append(style);
-            const grid = doc.querySelector('section');
-            doc.fonts.ready.then(() => {
-                const { width, height } = grid.getBoundingClientRect();
-                if (width && height) {
-                    grid.style.fontSize = `min(${10000 / width}vw, ${10000 / height}vh)`;
-                    grid.style.visibility = "visible";
-                }
-            });
-            doc.querySelector('.strip').addEventListener('animationend', () => {
-                play(new URL(next.content, doc.baseURI));
-            }, { once: true });
-            syncPlayback();
-        });
         if (['hero', 'coding', 'skills', 'ide', 'drilling'].includes(demo)) {
-            play('casts/' + demo + '/000.html');
+            initReplay(document.querySelector('iframe'), 'casts/' + demo + '/000.html', true);
         } else {
             location.replace('./');
         }

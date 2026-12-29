@@ -946,6 +946,7 @@
         </footer>
     </div>
 
+    <script src="replay.js"></script>
     <script>
         async function writeToClipboard(text) {
             if (navigator.clipboard && window.isSecureContext) {
@@ -1066,82 +1067,14 @@
             document.getElementById('hero-copy-btn').dataset.cmd = command;
         }
 
-        async function initReplays() {
-            const screens = document.querySelectorAll('.replay iframe');
-            const visible = new Set();
-            const first = new Map();
-            const pending = new Map();
-            function update() {
-                for (const screen of screens) {
-                    const active = visible.has(screen) && !document.hidden;
-                    const doc = screen.contentDocument;
-                    if (doc) doc.documentElement.classList.toggle('playing', active);
-                    if (!active || !pending.has(screen)) continue;
-                    const path = pending.get(screen);
-                    pending.delete(screen);
-                    if (path === screen.dataset.src && first.has(screen)) {
-                        screen.srcdoc = first.get(screen);
-                    } else {
-                        screen.contentWindow.location.replace(new URL(path, document.baseURI).href);
-                    }
-                }
-            }
-            for (const screen of screens) {
-                const link = document.createElement('a');
-                link.href = 'replay.html?demo=' + screen.dataset.src.split('/')[1];
-                link.setAttribute('aria-label', 'Watch full page: ' + screen.title);
-                screen.tabIndex = -1;
-                screen.after(link);
-
-                screen.addEventListener('load', () => {
-                    const doc = screen.contentDocument;
-                    const next = doc?.querySelector('meta[name="next-chunk"]');
-                    if (!next) return;
-                    doc.querySelector('.strip').addEventListener('animationend', () => {
-                        pending.set(screen, screen.dataset.src.replace('000.html', next.content));
-                        update();
-                    }, { once: true });
-                    update();
-                });
-            }
-            if ('IntersectionObserver' in window) {
-                const observer = new IntersectionObserver(entries => {
-                    for (const entry of entries) {
-                        if (entry.isIntersecting) visible.add(entry.target);
-                        else visible.delete(entry.target);
-                    }
-                    update();
-                });
-                screens.forEach(screen => observer.observe(screen));
-            } else {
-                const check = () => {
-                    for (const screen of screens) {
-                        const rect = screen.getBoundingClientRect();
-                        if (rect.top < innerHeight && rect.bottom > 0) visible.add(screen);
-                        else visible.delete(screen);
-                    }
-                    update();
-                };
-                addEventListener('scroll', check, { passive: true });
-                addEventListener('resize', check);
-                check();
-            }
-            document.addEventListener('visibilitychange', update);
-            for (const [index, screen] of [...screens].entries()) {
-                const path = screen.dataset.src;
-                try {
-                    const response = await fetch(path, { priority: index === 0 ? 'high' : 'low' });
-                    if (!response.ok) throw new Error(response.status);
-                    const html = await response.text();
-                    first.set(screen, html.replace('<meta ', '<base href="' + path + '"><meta '));
-                } catch {
-                    first.delete(screen);
-                }
-                pending.set(screen, path);
-                update();
-            }
+        for (const screen of document.querySelectorAll('.replay iframe')) {
+            const link = document.createElement('a');
+            link.href = 'replay.html?demo=' + screen.dataset.src.split('/')[1];
+            link.setAttribute('aria-label', 'Watch full page: ' + screen.title);
+            screen.tabIndex = -1;
+            screen.after(link);
+            initReplay(screen, screen.dataset.src);
         }
-        initReplays();
 
         document.addEventListener('DOMContentLoaded', () => {
             initOSDetection();
