@@ -1,3 +1,30 @@
+// The cast encodes each row as a strip with one keyframe per revision.
+// Keep text on a fixed baseline even at fractional browser zoom or display scale.
+function prepareRows(grid) {
+    const tracks = Array.from(grid.querySelectorAll('.strip'), strip => {
+        const animation = strip.getAnimations()[0];
+        const lines = Array.from(strip.children);
+        const duration = animation.effect.getTiming().duration;
+        const times = animation.effect.getKeyframes().map(key => key.computedOffset * duration);
+        return { strip, lines, duration, times, index: 0 };
+    });
+    for (const { strip, lines } of tracks) {
+        strip.style.animation = 'none';
+        strip.replaceChildren(lines[0]);
+    }
+    return elapsed => {
+        for (const track of tracks) {
+            let index = track.index;
+            while (index + 1 < track.lines.length && track.times[index + 1] <= elapsed) index++;
+            if (index !== track.index) {
+                track.strip.replaceChildren(track.lines[index]);
+                track.index = index;
+            }
+        }
+        return elapsed >= tracks[0].duration;
+    };
+}
+
 // Both frames stay in place. Only the first participates in homepage layout.
 function initReplay(screen, source, fullPage = false) {
     const buffer = screen.cloneNode(false);
@@ -14,23 +41,37 @@ function initReplay(screen, source, fullPage = false) {
     let path = new URL(source, document.baseURI);
     let loading = false;
 
-    function update() {
-        const active = visible && !document.hidden;
-        if (current) current.contentDocument.documentElement.classList.toggle('playing', active);
-        if (!active) return;
+    let draw, nextDraw;
+    let tick = null;
+    let elapsed = 0;
+    let previous = null;
 
+    function advance(now) {
+        tick = null;
+        if (previous !== null) elapsed += now - previous;
+        previous = now;
+        finished = draw(elapsed);
+        if (finished) update();
+        else tick = requestAnimationFrame(advance);
+    }
+
+    function update() {
+        if (!visible || document.hidden) {
+            cancelAnimationFrame(tick);
+            tick = previous = null;
+            return;
+        }
         if (finished && ready) {
             if (current) current.style.visibility = 'hidden';
             current = incoming;
             current.style.visibility = 'visible';
-            current.contentDocument.documentElement.classList.add('playing');
-            current.contentDocument.querySelector('.strip').addEventListener('animationend', () => {
-                finished = true;
-                update();
-            }, { once: true });
+            draw = nextDraw;
+            elapsed = 0;
+            previous = null;
             incoming = current === screen ? buffer : screen;
             ready = finished = false;
         }
+        if (!finished && tick === null) tick = requestAnimationFrame(advance);
         if (!ready && !loading) {
             loading = true;
             incoming.contentWindow.location.replace(path.href);
@@ -57,8 +98,7 @@ function initReplay(screen, source, fullPage = false) {
             const { width, height } = grid.getBoundingClientRect();
             grid.style.fontSize = `min(${10000 / width}vw, ${10000 / height}vh)`;
         }
-        // Each strip can travel hundreds of rows. Fractional line boxes accumulate
-        // rounding error relative to translateY, making stationary text wobble.
+        // Keep row spacing consistent across frame swaps and viewport changes.
         const rows = grid.querySelectorAll('.slot').length;
         const fitRows = () => {
             const padding = parseFloat(doc.defaultView.getComputedStyle(grid.parentElement).paddingTop);
@@ -68,6 +108,7 @@ function initReplay(screen, source, fullPage = false) {
         };
         fitRows();
         doc.defaultView.addEventListener('resize', fitRows);
+        nextDraw = prepareRows(grid);
         // The last segment points to 000.html. Buffer it just like any other segment.
         path = new URL(next.content, doc.baseURI);
         loading = false;
