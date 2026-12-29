@@ -76,7 +76,36 @@ type SpeechEndpoint struct {
 	Certificate string `json:"certificate,omitempty"`
 }
 
+type AttachmentLimits struct {
+	AttachmentMaxLines    int `json:"attachment_max_lines"`
+	AttachmentMaxKB       int `json:"attachment_max_kb"`
+	AttachmentFolderMaxKB int `json:"attachment_folder_max_kb"`
+}
+
+const MaxAttachmentKB = (1<<31 - 1) / 1024
+
+func (a AttachmentLimits) Effective(ish bool) AttachmentLimits {
+	if a.AttachmentMaxLines < 0 {
+		a.AttachmentMaxLines = 10000
+	}
+	if a.AttachmentMaxKB < 1 || a.AttachmentMaxKB > MaxAttachmentKB {
+		a.AttachmentMaxKB = 2048
+	}
+	if a.AttachmentFolderMaxKB < 1 || a.AttachmentFolderMaxKB > MaxAttachmentKB {
+		a.AttachmentFolderMaxKB = 300
+	}
+	if ish {
+		if a.AttachmentMaxLines == 0 || a.AttachmentMaxLines > 1500 {
+			a.AttachmentMaxLines = 1500
+		}
+		a.AttachmentMaxKB = min(a.AttachmentMaxKB, 512)
+		a.AttachmentFolderMaxKB = min(a.AttachmentFolderMaxKB, 120)
+	}
+	return a
+}
+
 type GlobalSettings struct {
+	AttachmentLimits
 	IDELimits               IDELimits            `json:"ide_limits,omitempty"`
 	IPhoneThemeBackground   bool                 `json:"iphone_theme_background,omitempty"`
 	ToolOutputContextLines  int                  `json:"tool_output_context_lines,omitempty"`
@@ -350,6 +379,7 @@ func DefaultAgentConfig(name string) AgentConfig {
 func DefaultGlobalSettings() GlobalSettings {
 	defTeam := DefaultTeamDir()
 	return GlobalSettings{
+		AttachmentLimits:           AttachmentLimits{10000, 2048, 300},
 		Animation:                  defaultAnimationSettings(),
 		ActiveTeamDir:              defTeam,
 		RegisteredTeams:            []TeamEntry{{Name: "Default", Path: defTeam}},

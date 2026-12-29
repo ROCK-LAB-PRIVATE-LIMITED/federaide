@@ -530,6 +530,32 @@ func (b *ideBuffer) applyHistory(redo bool) bool {
 	return true
 }
 
+// Tokenize once across wrap boundaries, but cache styled text only for visible rows.
+func (line *ideLine) highlightRows(sty Styles, lang string, spans []ideSpan) {
+	var row strings.Builder
+	offset := 0
+	start := len(ideDisplayText(line.text[:spans[0].start]))
+	end := start + len(ideDisplayText(line.text[spans[0].start:spans[0].end]))
+	styleCodeTokens(sty, ideDisplayText(line.text), lang, func(style lipgloss.Style, token string) {
+		next := offset + len(token)
+		for len(spans) > 0 && next > start {
+			row.WriteString(style.Render(token[max(start-offset, 0) : min(next, end)-offset]))
+			if next < end {
+				break
+			}
+			spans[0].highlight, spans[0].theme = row.String(), sty.ThemeName
+			row.Reset()
+			spans = spans[1:]
+			if len(spans) == 0 {
+				break
+			}
+			start = end
+			end += len(ideDisplayText(line.text[spans[0].start:spans[0].end]))
+		}
+		offset = next
+	})
+}
+
 func (b *ideBuffer) render(sty Styles, width, rows int, match *ideRange) []string {
 	gutterWidth := b.gutterWidth()
 	width = max(1, width-gutterWidth)
@@ -545,8 +571,13 @@ func (b *ideBuffer) render(sty Styles, width, rows int, match *ideRange) []strin
 		line := &b.lines[pos.line]
 		span, padding, visible := b.viewSpan(pos, width)
 		if (span.highlight == "" || span.theme != sty.ThemeName) && span.start < span.end {
-			span.theme = sty.ThemeName
-			span.highlight = highlightCodeLine(sty, ideDisplayText(line.text[span.start:span.end]), false, filepath.Ext(b.path))
+			lang := filepath.Ext(b.path)
+			if b.hardWrap || len(line.spans) == 1 {
+				span.theme = sty.ThemeName
+				span.highlight = highlightCodeLine(sty, ideDisplayText(line.text[span.start:span.end]), false, lang)
+			} else {
+				line.highlightRows(sty, lang, line.spans[pos.part:min(len(line.spans), pos.part+rows-len(out))])
+			}
 		}
 		text := strings.Repeat(" ", padding) + span.highlight
 		text = b.withIndentGuides(sty, pos, span, width, text)

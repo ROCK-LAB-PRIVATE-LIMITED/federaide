@@ -145,7 +145,7 @@ func formatSkillRepositories(repositories []string) string {
 	return strings.Join(repositories, ", ")
 }
 
-func researchSetting(key, label string, field func(*config.GlobalSettings) *int, low, high int) globalSettingSpec {
+func integerSetting(key, label string, field func(*config.GlobalSettings) *int, low, high int) globalSettingSpec {
 	return globalField(key, field, func(current int) cmdNode {
 		return cmdNode{Desc: currentDesc(uiText(label), strconv.Itoa(current)), NeedsArg: true, Children: settingValueHint("<int>", strconv.Itoa(current))}
 	}, "%d", func(v string) (int, string) {
@@ -155,6 +155,24 @@ func researchSetting(key, label string, field func(*config.GlobalSettings) *int,
 		}
 		return n, ""
 	})
+}
+
+func attachmentSetting(key string, field func(*config.AttachmentLimits) *int, low, high, ishMax int) globalSettingSpec {
+	spec := integerSetting(key, key, func(gs *config.GlobalSettings) *int {
+		gs.AttachmentLimits = gs.AttachmentLimits.Effective(IsIPhoneMode())
+		return field(&gs.AttachmentLimits)
+	}, low, high)
+	apply := spec.apply
+	spec.apply = func(gs *config.GlobalSettings, ks *config.Keystore, raw string) (string, bool) {
+		if IsIPhoneMode() {
+			n, err := strconv.Atoi(strings.TrimSpace(raw))
+			if err != nil || n < 1 || n > ishMax {
+				return fmt.Sprintf(uiText("research_setting_range"), 1, ishMax), false
+			}
+		}
+		return apply(gs, ks, raw)
+	}
+	return spec
 }
 
 var globalSettingSpecs = []globalSettingSpec{
@@ -407,6 +425,9 @@ var globalSettingSpecs = []globalSettingSpec{
 			return v, ""
 		},
 	),
+	attachmentSetting("attachment_max_lines", func(a *config.AttachmentLimits) *int { return &a.AttachmentMaxLines }, 0, 2147483647, 1500),
+	attachmentSetting("attachment_max_kb", func(a *config.AttachmentLimits) *int { return &a.AttachmentMaxKB }, 1, config.MaxAttachmentKB, 512),
+	attachmentSetting("attachment_folder_max_kb", func(a *config.AttachmentLimits) *int { return &a.AttachmentFolderMaxKB }, 1, config.MaxAttachmentKB, 120),
 	globalField("tool_output_context_lines", func(gs *config.GlobalSettings) *int { return &gs.ToolOutputContextLines },
 		func(current int) cmdNode {
 			return cmdNode{Desc: currentDesc(uiText("tool_output_context_lines_desc"), strconv.Itoa(max(1, current))), NeedsArg: true, Children: settingValueHint("<lines>", strconv.Itoa(max(1, current)))}
@@ -525,10 +546,10 @@ var globalSettingSpecs = []globalSettingSpec{
 			return f, ""
 		},
 	),
-	researchSetting("max_research_agents", "research_agents", func(gs *config.GlobalSettings) *int { return &gs.MaxResearchAgents }, 1, 10),
-	researchSetting("research_context_tokens", "research_context", func(gs *config.GlobalSettings) *int { return &gs.ResearchContextTokens }, 2048, 128000),
-	researchSetting("research_min_length", "research_length", func(gs *config.GlobalSettings) *int { return &gs.ResearchMinLength }, 256, 32000),
-	researchSetting("research_report_attempts", "research_attempts", func(gs *config.GlobalSettings) *int { return &gs.ResearchReportAttempts }, 10, 100),
+	integerSetting("max_research_agents", "research_agents", func(gs *config.GlobalSettings) *int { return &gs.MaxResearchAgents }, 1, 10),
+	integerSetting("research_context_tokens", "research_context", func(gs *config.GlobalSettings) *int { return &gs.ResearchContextTokens }, 2048, 128000),
+	integerSetting("research_min_length", "research_length", func(gs *config.GlobalSettings) *int { return &gs.ResearchMinLength }, 256, 32000),
+	integerSetting("research_report_attempts", "research_attempts", func(gs *config.GlobalSettings) *int { return &gs.ResearchReportAttempts }, 10, 100),
 	globalField("max_search_results", func(gs *config.GlobalSettings) *int { return &gs.MaxSearchResults },
 		func(current int) cmdNode {
 			return cmdNode{Desc: fmt.Sprintf(uiText("max_search_results_cur_d"), current), NeedsArg: true, Children: settingValueHint("<int>", fmt.Sprintf("%d", current))}

@@ -773,11 +773,19 @@ func renderFencedCode(sty Styles, lang, code string, width int, quiet bool) stri
 
 func highlightCodeLine(sty Styles, line string, quiet bool, lang string) string {
 	line = strings.ReplaceAll(line, "\t", "    ")
+	if quiet || line == "" {
+		return lipgloss.NewStyle().Foreground(lipgloss.Color(sty.Palette.FgMoreSubtle)).Render(line)
+	}
+	var b strings.Builder
+	styleCodeTokens(sty, line, lang, func(style lipgloss.Style, text string) {
+		b.WriteString(style.Render(text))
+	})
+	return b.String()
+}
+
+func styleCodeTokens(sty Styles, line, lang string, emit func(lipgloss.Style, string)) {
 	p := sty.Palette
 	paint := func(color string) lipgloss.Style { return lipgloss.NewStyle().Foreground(lipgloss.Color(color)) }
-	if quiet || line == "" {
-		return paint(p.FgMoreSubtle).Render(line)
-	}
 	hash, slash, dash := true, true, false
 	switch strings.ToLower(strings.TrimPrefix(lang, ".")) {
 	case "python", "py", "sh", "bash", "zsh", "rb", "yaml", "yml", "toml", "r":
@@ -789,23 +797,25 @@ func highlightCodeLine(sty Styles, line string, quiet bool, lang string) string 
 		"kt":
 		hash = false
 	}
-	var b strings.Builder
+	var plain lipgloss.Style
 	prev := ""
 	for len(line) > 0 {
 		at := syntaxToken.FindStringIndex(line)
 		if at == nil {
-			b.WriteString(line)
+			emit(plain, line)
 			break
 		}
-		b.WriteString(line[:at[0]])
+		if at[0] > 0 {
+			emit(plain, line[:at[0]])
+		}
 		tok := line[at[0]:at[1]]
 		line = line[at[1]:]
 		if tok[0] == 27 {
-			b.WriteString(tok)
+			emit(plain, tok)
 			continue
 		}
 		if hash && tok == "#" || slash && tok == "//" || dash && tok == "--" {
-			b.WriteString(paint(p.FgMostSubtle).Italic(true).Render(tok + line))
+			emit(paint(p.FgMostSubtle).Italic(true), tok+line)
 			break
 		}
 		next := strings.TrimLeft(line, " ")
@@ -868,10 +878,9 @@ func highlightCodeLine(sty Styles, line string, quiet bool, lang string) string 
 		case strings.ContainsRune("+-*/%=!<>&|^~?:#@", first):
 			style = paint(p.Secondary)
 		}
-		b.WriteString(style.Render(tok))
+		emit(style, tok)
 		prev = tok
 	}
-	return b.String()
 }
 
 func RenderCodePreview(sty Styles, _ string, content string, width int, maxLines int, expanded bool) string {

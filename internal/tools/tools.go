@@ -19,6 +19,7 @@
 package tools
 
 import (
+	"bytes"
 	"context"
 	cryptorand "crypto/rand"
 	"encoding/json"
@@ -33,9 +34,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/i18n"
@@ -134,6 +137,44 @@ func ExpandPromptWithDisplay(ctx context.Context, workspaceDir, prompt string, l
 	return expandPromptReferences(ctx, workspaceDir, prompt, logFn, true)
 }
 
+// Stream numbered rows into the budget without allocating a slice per line.
+// A final newline terminates the last row rather than adding an empty row.
+func numberedAttachment(data []byte, maxLines, budget int) (string, int, bool) {
+	data = bytes.TrimSuffix(data, []byte("\n"))
+	total := bytes.Count(data, []byte("\n")) + 1
+	n := total
+	if maxLines > 0 {
+		n = min(n, maxLines)
+	}
+	width := len(strconv.Itoa(n))
+	var out strings.Builder
+	for i := 1; i <= n; i++ {
+		line, rest, _ := bytes.Cut(data, []byte("\n"))
+		data = rest
+		line = bytes.TrimRight(line, "\r")
+		remaining := budget - out.Len() - width - 2
+		if i > 1 {
+			remaining--
+		}
+		if remaining < 0 {
+			return out.String(), i - 1, true
+		}
+		if i > 1 {
+			out.WriteByte('\n')
+		}
+		fmt.Fprintf(&out, "%*d: ", width, i)
+		if len(line) > remaining {
+			for remaining > 0 && !utf8.RuneStart(line[remaining]) {
+				remaining--
+			}
+			out.Write(line[:remaining])
+			return out.String(), i, true
+		}
+		out.Write(line)
+	}
+	return out.String(), n, n < total
+}
+
 func expandPromptReferences(ctx context.Context, workspaceDir, prompt string, logFn func(string), withDisplay bool) (string, string) {
 	if !HasPromptReferences(prompt) {
 		return prompt, ""
@@ -164,11 +205,9 @@ func expandPromptReferences(ctx context.Context, workspaceDir, prompt string, lo
 	}
 
 	lowMem := lowMemoryPDF.Load()
-	textBudget, maxLines := 2*1024*1024, 3000
+	limits := config.LoadGlobalSettings().AttachmentLimits.Effective(lowMem)
+	textBudget, maxLines := limits.AttachmentMaxKB*1024, limits.AttachmentMaxLines
 	mediaRemaining := 6
-	if lowMem {
-		textBudget, maxLines = 512*1024, 1500
-	}
 	var out, display strings.Builder
 	cursor, displayCursor := 0, 0
 	replaceDisplay := func(start, end int, replacement string) {
@@ -262,6 +301,9 @@ func expandPromptReferences(ctx context.Context, workspaceDir, prompt string, lo
 				continue
 			}
 			if textBudget <= 0 {
+				if logFn != nil {
+					logFn(i18n.Tf("attachment_budget_reached", "Attachment limit reached: %s", slashDisp))
+				}
 				out.WriteString(leadingWS + fmt.Sprintf("[Attachment limit reached: %s]", slashDisp) + suffix)
 				continue
 			}
@@ -282,25 +324,30 @@ func expandPromptReferences(ctx context.Context, workspaceDir, prompt string, lo
 				out.WriteString(fullMatch)
 				continue
 			}
-			lines, extraLines := textLines(data, maxLines)
-			clipped = clipped || extraLines
-			numbered := FormatNumberedLines(lines, 1, len(lines))
+			numbered, count, shortened := numberedAttachment(data, maxLines, textBudget)
+			clipped = clipped || shortened
 			textBudget = max(0, textBudget-len(numbered)-len(slashDisp)-1)
 			if clipped {
+				if logFn != nil {
+					logFn(i18n.Tf("attachment_truncated", "Attachment truncated: %s", slashDisp))
+				}
 				numbered += "\n... (Attachment truncated. Use read to inspect more lines.)"
 			}
 			if logFn != nil {
-				logFn(i18n.Tf("log_attached_file", "Attached file '%s' (%d lines)", slashDisp, len(lines)))
+				logFn(i18n.Tf("log_attached_file", "Attached file '%s' (%d lines)", slashDisp, count))
 			}
-			out.WriteString(leadingWS + fmt.Sprintf("\n<!-- FEDLITE_ATTACH_FILE path=%q lines=%d -->\n--- Content of %s ---\n%s\n--- End of %s ---\n<!-- /FEDLITE_ATTACH_FILE -->\n", slashDisp, len(lines), slashDisp, numbered, slashDisp) + suffix)
+			out.WriteString(leadingWS + fmt.Sprintf("\n<!-- FEDLITE_ATTACH_FILE path=%q lines=%d -->\n--- Content of %s ---\n%s\n--- End of %s ---\n<!-- /FEDLITE_ATTACH_FILE -->\n", slashDisp, count, slashDisp, numbered, slashDisp) + suffix)
 			continue
 		}
 
 		if textBudget <= 0 {
+			if logFn != nil {
+				logFn(i18n.Tf("attachment_budget_reached", "Attachment limit reached: %s", slashDisp))
+			}
 			out.WriteString(leadingWS + fmt.Sprintf("[Attachment limit reached: %s]", slashDisp) + suffix)
 			continue
 		}
-		folder, err := readTextFolder(ctx, safePath, false, lowMem, min(textBudget, textFolderBudget(lowMem)))
+		folder, err := readTextFolder(ctx, safePath, false, lowMem, min(textBudget, limits.AttachmentFolderMaxKB*1024))
 		if err != nil {
 			if ctx != nil && ctx.Err() != nil {
 				return prompt, ""
@@ -317,6 +364,9 @@ func expandPromptReferences(ctx context.Context, workspaceDir, prompt string, lo
 			}
 			out.WriteString(leadingWS + fmt.Sprintf("[No readable text files in %s]", slashDisp) + suffix)
 			continue
+		}
+		if logFn != nil && (folder.skipped > 0 || folder.incomplete) {
+			logFn(i18n.Tf("attachment_folder_partial", "Folder attachment incomplete: %s", slashDisp))
 		}
 		preview := strings.Join(folder.names[:min(6, len(folder.names))], ", ")
 		if len(folder.names) > 6 {

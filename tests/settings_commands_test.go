@@ -91,10 +91,13 @@ func TestCommandModeAndGlobalSettingsValidation(t *testing.T) {
 			t.Fatalf("%s produced mode %s", step.command, got)
 		}
 	}
-	for _, setting := range []string{"precompress_mode borrow", "tool_result_visibility private", "tool_output_context_lines 17", "keep_verbatim_count 6", "max_api_retries 4", "precompress_mode invalid", "tool_result_visibility everyone", "tool_output_context_lines -5", "keep_verbatim_count invalid", "max_api_retries invalid"} {
+	for _, setting := range []string{"attachment_max_lines 0", "attachment_max_kb 32768", "attachment_folder_max_kb 16384", "attachment_max_lines -1", "attachment_max_kb 0", "attachment_folder_max_kb -1", "precompress_mode borrow", "tool_result_visibility private", "tool_output_context_lines 17", "keep_verbatim_count 6", "max_api_retries 4", "precompress_mode invalid", "tool_result_visibility everyone", "tool_output_context_lines -5", "keep_verbatim_count invalid", "max_api_retries invalid"} {
 		submit("/settings " + setting)
 	}
 	gs := config.LoadGlobalSettings()
+	if gs.AttachmentMaxLines != 0 || gs.AttachmentMaxKB != 32768 || gs.AttachmentFolderMaxKB != 16384 {
+		t.Fatal("attachment preferences lost")
+	}
 	if gs.PrecompressMode != "borrow" || gs.ToolResultVisibility != "private" || gs.ToolOutputContextLines != 17 || gs.KeepVerbatimCount != 6 || gs.MaxAPIRetries != 4 {
 		t.Fatal("invalid settings overwrote valid preferences")
 	}

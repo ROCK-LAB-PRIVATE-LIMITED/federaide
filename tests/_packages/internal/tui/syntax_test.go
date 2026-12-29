@@ -41,3 +41,29 @@ func TestSharedSyntaxColors(t *testing.T) {
 		}
 	}
 }
+
+func TestIDEWrappedSyntax(t *testing.T) {
+	old := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.TrueColor)
+	defer lipgloss.SetColorProfile(old)
+	sty := LoadTheme("charmtone-panther")
+	line := ideLine{text: []rune("\tprint(\"abc世界 #123456789\") # return True")}
+	spans := line.wrap(6)
+	for i := range spans {
+		line.highlightRows(sty, ".py", spans[i:i+1])
+	}
+	for _, s := range spans {
+		want := ideDisplayText(line.text[s.start:s.end])
+		if ansi.Strip(s.highlight) != want {
+			t.Fatalf("row %q became %q", want, s.highlight)
+		}
+	}
+	if got := spans[3].highlight; got != lipgloss.NewStyle().Foreground(lipgloss.Color(sty.Palette.Success)).Render(" #1234") {
+		t.Fatalf("lost string color: %q", got)
+	}
+	line.highlightRows(sty, ".py", spans)
+	last := spans[len(spans)-1]
+	if last.highlight != lipgloss.NewStyle().Foreground(lipgloss.Color(sty.Palette.FgMostSubtle)).Italic(true).Render(ideDisplayText(line.text[last.start:])) {
+		t.Fatalf("lost comment color: %q", last.highlight)
+	}
+}

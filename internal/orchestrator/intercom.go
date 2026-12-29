@@ -428,6 +428,9 @@ func (c *coordinator) execute(ctx context.Context, a *assignment, parallel bool,
 	hint := ""
 	if a.index > 0 && a.origin == "" && c.originalStages > 1 {
 		hint = fmt.Sprintf("Your current assignment is stage %d of the user’s original dispatch.", a.index)
+		if a.index > 1 {
+			hint += " The user called you directly. Earlier agents’ replies are shared context. Address the user unless the assignment calls for another audience."
+		}
 	}
 	if a.review {
 		hint = "Your delegates have finished or exhausted retries. Review the available results and complete your original assignment. Report normally without mentioning the dispatcher. Delegate again only if further work is needed."

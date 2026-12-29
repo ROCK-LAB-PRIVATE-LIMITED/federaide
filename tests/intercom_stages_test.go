@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -667,5 +668,33 @@ func TestIntercomSerialToParallelProtection(t *testing.T) {
 	intercomGroup(t, calls, "Ada")["Ada"].reply <- "@Rita serial again"
 	intercomGroup(t, calls, "Rita")["Rita"].reply <- "done"
 	intercomGroup(t, calls, "Fox")["Fox"].reply <- "finished"
+	waitForChatIdle(t, o)
+}
+
+func TestIntercomUserCheckIn(t *testing.T) {
+	o, calls := intercomFixture(t)
+	const prompt = "oh nothing just checking in @Ada @Rita"
+	if err := o.SubmitPrompt(prompt); err != nil {
+		t.Fatal(err)
+	}
+	intercomGroup(t, calls, "Ada")["Ada"].reply <- "Hi! Nice to hear from you."
+	second := intercomGroup(t, calls, "Rita")["Rita"]
+	var inputs []string
+	for _, msg := range second.Messages {
+		if msg.Role == llm.RoleUser {
+			inputs = append(inputs, msg.Content)
+		}
+	}
+	got := strings.Join(inputs, "\n")
+	request := strings.Index(got, prompt)
+	reply := strings.Index(got, `<AGENT_INTERCOM sender="Ada"`)
+	note := strings.LastIndex(got, "<DISPATCH_NOTE>")
+	if request < 0 || reply <= request || note <= reply ||
+		!strings.Contains(got[reply:note], "Hi! Nice to hear from you.") ||
+		!strings.Contains(got[note:], "stage 2 of the user’s original dispatch") ||
+		!strings.Contains(got[note:], "Address the user") {
+		t.Fatalf("ambiguous user dispatch: %s", got)
+	}
+	second.reply <- "Hello!"
 	waitForChatIdle(t, o)
 }
