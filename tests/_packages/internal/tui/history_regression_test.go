@@ -201,7 +201,7 @@ func TestInlineCredentialDisplay(t *testing.T) {
 	m := regModel(t)
 	m.mode = modeChat
 	m.input.SetWidth(80)
-	for _, prefix := range []string{"/edit api_key ", "/edit Rita api_key ", "/EDIT Rita BACKUP_API_KEY ", "/edit backup_api_key ", "/settings embedding_api_key ", "/voice key "} {
+	for _, prefix := range []string{"/edit api_key ", "/edit Rita api_key ", "/EDIT Rita BACKUP_API_KEY ", "/edit backup_api_key ", "/settings embedding_api_key ", "/voice key ", "/team git ", "/team relay ", "/settings mesh_relay_url "} {
 		value := prefix + "fixture-private"
 		m.input.SetValue(value)
 		m.input.SetCursor(len(prefix) + 3)

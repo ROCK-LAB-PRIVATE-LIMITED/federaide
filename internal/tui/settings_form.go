@@ -379,6 +379,7 @@ func (m *Model) startSettingsForm() tea.Cmd {
 				Validate(floatValidator(&fPos, nil)),
 			huh.NewInput().
 				Title(uiText("default_mesh_relay_url")).
+				EchoMode(huh.EchoModePassword).
 				Value(&sf.meshRelayURL),
 			huh.NewInput().
 				Title(uiText("mesh_poll_interval_seconds")).

@@ -679,7 +679,7 @@ func (m *Model) handleTeamCmd(args []string) tea.Cmd {
 			remote, _ := teamgit.TeamGitRemote(m.orch.Paths, m.orch.Keystore, abs)
 			fmt.Fprintf(&sb, "\n %s %s: %s", mark, t.Name, abs)
 			if remote != "" {
-				fmt.Fprintf(&sb, uiText("remote_s"), remote)
+				fmt.Fprintf(&sb, uiText("remote_s"), credentialStatus(true))
 			}
 		}
 		sb.WriteString(uiText("team_subcommands_help"))

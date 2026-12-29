@@ -179,7 +179,7 @@ func TestRelaySetupSteps(t *testing.T) {
 	}
 	for _, key := range []tea.KeyType{tea.KeyEnter, tea.KeyCtrlB, tea.KeyShiftTab, tea.KeyEnter, tea.KeyEnter} {
 		view := m.renderActiveOverlay(80, 24)
-		if strings.Contains(view, "fixture-only") || strings.Contains(view, "test channel") {
+		if strings.Contains(view, "fixture-only") || strings.Contains(view, "test channel") || strings.Contains(view, "relay.git") || strings.Contains(view, "tester") {
 			t.Fatal("unmasked secret")
 		}
 		regPress(m, key)
@@ -297,7 +297,7 @@ func TestTeamSetupIdentityAndRemotes(t *testing.T) {
 	regPress(m, tea.KeyCtrlU, "https://example.test/work.git", tea.KeyEnter, "work-user", tea.KeyEnter, "work-test-token", tea.KeyEnter)
 	workspaceToken := m.teamPicker.remotes[1].token
 	review := m.renderTeamPicker(120, 40)
-	if m.teamPicker.step != setupReview || strings.Contains(review, "test-token") || !strings.Contains(review, "Independent design team") {
+	if m.teamPicker.step != setupReview || strings.Contains(review, "test-token") || strings.Contains(review, "example.test") || strings.Contains(review, "-user") || !strings.Contains(review, "Independent design team") {
 		t.Fatal("unsafe or incomplete review")
 	}
 	shortcutStep(t, m, tea.KeyEnter)
@@ -783,5 +783,54 @@ func TestMoveInactiveTeamAndRefuseNewCollision(t *testing.T) {
 	shortcutStep(t, m, tea.KeyEnter)
 	if o.Paths.TeamDir() != other || config.LoadGlobalSettings().ActiveTeamDir != other || m.teamPicker.teams[m.overlayCursor].Path != filepath.Join(filepath.Dir(src), "renamed") {
 		t.Fatal("wrong active team or picker", m.teamPicker.problem)
+	}
+}
+
+func TestRepositoryDetailsStayOutOfViews(t *testing.T) {
+	m := regModel(t)
+	const remote = "https://example.test/hidden-repo.git"
+	const user = "private-user"
+	check := func(view string) {
+		t.Helper()
+		if strings.Contains(view, "example.test") || strings.Contains(view, "hidden-repo") || strings.Contains(view, user) {
+			t.Fatal("repository details visible")
+		}
+	}
+	for _, kind := range []string{"git", "workspace", "relay", "remote"} {
+		f := newGitCredentialForm(kind, remote, user)
+		for i := range 2 {
+			f.fields[i].Focus()
+			f.fields[i].SetCursor(3)
+			check(m.modalInputView(&f.fields[i], 100))
+			rows, _ := m.renderGitForm(f, 100)
+			check(strings.Join(rows, "\n"))
+		}
+		if f.fields[0].Value() != remote || f.fields[1].Value() != user {
+			t.Fatal("mask changed the stored values")
+		}
+	}
+	g := &ideGit{tab: gitRemote}
+	g.snapshot.Remote = remote
+	rows, _ := m.renderGitTab(g, 100, 15)
+	if !strings.Contains(strings.Join(rows, "\n"), remote) {
+		t.Fatal("ordinary Git remote was masked")
+	}
+	g.snapshot.ManagedRemote = true
+	rows, _ = m.renderGitTab(g, 100, 15)
+	check(strings.Join(rows, "\n"))
+	before := len(m.history)
+	m.handleChatSubmit("/settings mesh_relay_url "+remote, nil)
+	if config.LoadGlobalSettings().MeshRelayURL != remote || len(m.history) != before {
+		t.Fatal("relay URL was dropped or entered recall history")
+	}
+	check(formatAllGlobalSettings(m.orch.Keystore, nil))
+	for _, spec := range globalSettingSpecs {
+		if spec.key == "mesh_relay_url" {
+			node := spec.completion(config.LoadGlobalSettings())
+			check(node.Desc)
+			for _, child := range node.Children {
+				check(child.Desc)
+			}
+		}
 	}
 }

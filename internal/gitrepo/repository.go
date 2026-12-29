@@ -54,6 +54,7 @@ type Snapshot struct {
 	MoreHistory     bool
 	FilesTruncated  bool
 	Remote          string
+	ManagedRemote   bool
 	Ahead, Behind   int
 	HasRemoteCounts bool
 	MergeInProgress bool
@@ -224,6 +225,7 @@ func (r Repository) Snapshot(ctx context.Context, page int) (Snapshot, error) {
 	_, _, err = r.run(ctx, "rev-parse", "--verify", "--quiet", "MERGE_HEAD")
 	s.MergeInProgress = err == nil
 	s.Remote = r.remoteURL(ctx)
+	s.ManagedRemote = r.ManagedRemote()
 	if s.Remote != "" && s.Branch != "" && s.Head != "" {
 		out, _, err = r.run(ctx, "rev-list", "--left-right", "--count", "HEAD...refs/remotes/origin/"+s.Branch)
 		if parts := strings.Fields(out); err == nil && len(parts) == 2 {

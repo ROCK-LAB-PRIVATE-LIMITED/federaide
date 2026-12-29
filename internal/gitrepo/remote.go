@@ -73,17 +73,27 @@ func (r Repository) RemoteSettings(ctx context.Context, ks *config.Keystore) (Re
 
 // The IDE can open a registered team directory directly, including
 // through a symlink. Its Git panel must enforce the same privacy rule.
-func (r Repository) isTeamRoot() bool {
+func (r Repository) isTeamRoot() bool { return r.matchesRegisteredRoot(false) }
+
+// ManagedRemote limits UI masking to the three FEDERaiDE repositories.
+// A separate Git project nested in a workspace has its own root.
+func (r Repository) ManagedRemote() bool { return r.matchesRegisteredRoot(true) }
+
+func (r Repository) matchesRegisteredRoot(includeRelated bool) bool {
 	root, err := os.Stat(r.Root)
 	if err != nil {
 		return false
+	}
+	same := func(dir string) bool {
+		st, err := os.Stat(dir)
+		return err == nil && os.SameFile(st, root)
 	}
 	matches := func(dir string) bool {
 		if dir == "" {
 			return false
 		}
-		st, err := os.Stat(config.ExpandPath(dir))
-		return err == nil && os.SameFile(st, root)
+		dir = config.ExpandPath(dir)
+		return same(dir) || includeRelated && (same(config.WorkspaceForTeam(dir)) || same(config.RelayDirForTeam(dir)))
 	}
 	gs := config.LoadGlobalSettings()
 	if matches(gs.ActiveTeamDir) || matches(config.DefaultTeamDir()) {
@@ -200,6 +210,10 @@ func (r Repository) Sync(ctx context.Context, ks *config.Keystore, action, expec
 		}
 		out, err := gitauth.RunRemote(ctx, r.Root, target, auth.Username, auth.PAT, onCompromised, args, trailing...)
 		if err != nil {
+			// Anonymous Git diagnostics can include the complete remote URL.
+			if out != "" && r.ManagedRemote() {
+				return err
+			}
 			return gitError(out, err)
 		}
 		return nil

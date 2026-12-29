@@ -54,7 +54,7 @@ func RelayLocalDir(paths *config.Paths, teamDir string) string {
 	if teamDir == "" {
 		teamDir = paths.TeamDir()
 	}
-	return filepath.Join(config.SysDir(), "mesh_relays", config.TeamTagForDir(teamDir))
+	return config.RelayDirForTeam(teamDir)
 }
 
 func GetOrCreateSeed(paths *config.Paths, ks *config.Keystore, teamDir string) (string, error) {

@@ -668,6 +668,10 @@ func (p *Paths) TeamTag() string {
 	return TeamTagForDir(p.TeamDir())
 }
 
+func RelayDirForTeam(teamDir string) string {
+	return filepath.Join(SysDir(), "mesh_relays", TeamTagForDir(teamDir))
+}
+
 func TeamTagForDir(teamDir string) string {
 	base := filepath.Base(TeamStorageDir(teamDir))
 	tag := strings.ToLower(nonAlnumUnderscore.ReplaceAllString(base, "_"))

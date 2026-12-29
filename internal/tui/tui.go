@@ -3521,7 +3521,7 @@ func (m *Model) renderComposerPrompt(agentColor string) string {
 }
 
 // Match only inline credential arguments, leaving the command and target visible.
-var credentialPrefix = regexp.MustCompile(`(?i)^\s*/(?:edit\s+(?:backup_)?api_key|edit\s+\S+\s+(?:backup_)?api_key|settings\s+embedding_api_key|voice\s+key)\s+`)
+var credentialPrefix = regexp.MustCompile(`(?i)^\s*/(?:edit\s+(?:backup_)?api_key|edit\s+\S+\s+(?:backup_)?api_key|settings\s+(?:embedding_api_key|mesh_relay_url)|team\s+(?:git|relay)|voice\s+key)\s+`)
 
 func (m *Model) composerView() string {
 	value := m.input.Value()
@@ -4171,7 +4171,7 @@ func isCredentialSetting(prompt string) bool {
 	}
 	switch strings.ToLower(fields[0]) {
 	case "/settings":
-		return strings.EqualFold(fields[1], "embedding_api_key")
+		return strings.EqualFold(fields[1], "embedding_api_key") || strings.EqualFold(fields[1], "mesh_relay_url")
 	// Also exclude rejected legacy credential commands from prompt history.
 	case "/edit", "/edit_agent", "/edit_agents":
 		for _, field := range fields[1:] {

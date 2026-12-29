@@ -184,11 +184,9 @@ func (m *Model) renderTeamPicker(w, h int) string {
 				rows = append(rows, oneLine(identity))
 			}
 			for i, f := range p.remotes {
-				if url := strings.TrimSpace(f.fields[0].Value()); url != "" {
-					rows = append(rows, remoteLabel(i)+" · "+oneLine(url))
-					if user := strings.TrimSpace(f.fields[1].Value()); user != "" {
-						rows = append(rows, oneLine(user))
-					}
+				if strings.TrimSpace(f.fields[0].Value()) != "" {
+					rows = append(rows, remoteLabel(i)+" · "+credentialStatus(true),
+						uiText("team_setup_username")+" · "+credentialStatus(strings.TrimSpace(f.fields[1].Value()) != ""))
 				}
 			}
 			if p.canRestore() {

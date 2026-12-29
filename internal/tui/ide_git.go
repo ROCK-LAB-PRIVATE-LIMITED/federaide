@@ -227,6 +227,11 @@ func (m *Model) finishIDEGit(msg ideGitResult) tea.Cmd {
 	if msg.settings != nil {
 		settings := *msg.settings
 		g.form = newGitCredentialForm("remote", settings.URL, settings.Username)
+		if !g.snapshot.ManagedRemote {
+			for i := range g.form.fields[:2] {
+				g.form.fields[i].EchoMode = textinput.EchoNormal
+			}
+		}
 		g.form.hasPAT = settings.HasPAT
 		return g.form.fields[0].Focus()
 	}
@@ -674,7 +679,11 @@ func (m *Model) handleGitRemoteKey(key tea.KeyMsg, rows int) tea.Cmd {
 		})
 	}
 	if operation == "push" && g.snapshot.Remote != "" {
-		return g.ask(fmt.Sprintf(uiText("ide_git_confirm_push"), gitOneLine(g.snapshot.Branch), gitOneLine(g.snapshot.Remote)), run)
+		display := gitOneLine(target)
+		if g.snapshot.ManagedRemote {
+			display = "origin"
+		}
+		return g.ask(fmt.Sprintf(uiText("ide_git_confirm_push"), gitOneLine(g.snapshot.Branch), display), run)
 	}
 	return run()
 }

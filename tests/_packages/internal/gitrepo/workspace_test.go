@@ -131,3 +131,21 @@ func TestTeamCheckpointOmitsLegacyToolPermissions(t *testing.T) {
 		t.Fatalf("checkpoint changed the live file before import: %v", err)
 	}
 }
+
+func TestManagedRemoteRequiresExactRepositoryRoot(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("FEDLITE_WORKSPACES_DIR", "")
+	team := config.DefaultTeamDir()
+	work := config.WorkspaceForTeam(team)
+	for _, dir := range []string{team, work, config.RelayDirForTeam(team), filepath.Join(work, "other"), t.TempDir()} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		repo := Repository{Root: dir}
+		if repo.ManagedRemote() != (dir == team || dir == work || dir == config.RelayDirForTeam(team)) || repo.isTeamRoot() != (dir == team) {
+			t.Fatalf("wrong repository classification for %s", dir)
+		}
+	}
+}

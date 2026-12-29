@@ -9,6 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/rock-lab/fedlite/internal/gitauth"
 	"github.com/rock-lab/fedlite/internal/gitrepo"
@@ -18,6 +19,10 @@ import (
 
 func newGitCredentialForm(kind, url, user string) *ideGitForm {
 	form := newIDEGitForm(kind, []string{uiText("https_git_remote_url"), uiText("ide_git_username"), uiText("ide_git_pat")}, []string{url, user, ""})
+	for i := range form.fields[:2] {
+		form.fields[i].EchoMode = textinput.EchoPassword
+		form.fields[i].EchoCharacter = '•'
+	}
 	// A fixed capacity avoids reallocating and leaving prior token copies behind.
 	form.token = make([]byte, 0, 4096)
 	return form
@@ -355,7 +360,7 @@ func (m *Model) renderRelaySetup(w, h int) string {
 		if len(bytes.TrimSpace(f.psk)) > 0 {
 			psk = uiText("relay_psk_new")
 		}
-		rows = []string{oneLine(m.orch.Paths.TeamName()), oneLine(f.fields[0].Value()), oneLine(f.fields[1].Value()), pat, psk}
+		rows = []string{oneLine(m.orch.Paths.TeamName()), uiText("https_relay_repo_url") + " · " + credentialStatus(f.fields[0].Value() != ""), uiText("ide_git_username") + " · " + credentialStatus(f.fields[1].Value() != ""), pat, psk}
 	}
 	if f.problem != "" {
 		subtitle = oneLine(f.problem)

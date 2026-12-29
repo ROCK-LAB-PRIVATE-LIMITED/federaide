@@ -648,12 +648,15 @@ var globalSettingSpecs = []globalSettingSpec{
 	),
 	{key: "mesh_relay_url",
 		completion: func(gs config.GlobalSettings) cmdNode {
-			return cmdNode{Desc: fmt.Sprintf(uiText("default_mesh_relay_url_cur"), gs.MeshRelayURL), NeedsArg: true, Children: settingValueHint("<url>", gs.MeshRelayURL)}
+			status := credentialStatus(gs.MeshRelayURL != "")
+			return cmdNode{Desc: fmt.Sprintf(uiText("default_mesh_relay_url_cur"), status), NeedsArg: true, Children: settingValueHint("<url>", status)}
 		},
-		format: func(gs config.GlobalSettings, _ *config.Keystore) string { return gs.MeshRelayURL },
+		format: func(gs config.GlobalSettings, _ *config.Keystore) string {
+			return credentialStatus(gs.MeshRelayURL != "")
+		},
 		apply: func(gs *config.GlobalSettings, _ *config.Keystore, v string) (string, bool) {
 			gs.MeshRelayURL = strings.TrimSpace(v)
-			return v, true
+			return credentialStatus(gs.MeshRelayURL != ""), true
 		},
 	},
 	globalField("mesh_poll_interval", func(gs *config.GlobalSettings) *float64 { return &gs.MeshPollInterval },

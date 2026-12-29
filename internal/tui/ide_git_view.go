@@ -257,6 +257,8 @@ func (m *Model) renderGitTab(g *ideGit, width, rows int) ([]string, string) {
 		remote, counts := snap.Remote, uiText("ide_git_remote_unfetched")
 		if remote == "" {
 			remote = uiText("ide_git_remote_unset")
+		} else if snap.ManagedRemote {
+			remote = "origin · " + credentialStatus(true)
 		}
 		if snap.HasRemoteCounts {
 			counts = fmt.Sprintf(uiText("ide_git_remote_counts"), snap.Ahead, snap.Behind)
