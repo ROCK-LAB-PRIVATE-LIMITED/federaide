@@ -3,6 +3,7 @@ package tools
 import (
 	"bytes"
 	"compress/zlib"
+	"context"
 	"encoding/binary"
 	"io"
 	"math"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-opentype/fonts/dejavusans"
 )
@@ -174,5 +176,14 @@ func TestRegressionDocumentFontsAndStyle(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(dir, "sample.pdf"))
 	if err != nil || !bytes.Contains(data, []byte("/FontFile2")) || bytes.Count(data, []byte("/Type /Page ")) < 2 {
 		t.Fatalf("font or page missing: %v, bytes %d", err, len(data))
+	}
+}
+
+func TestPDFParagraphAlwaysAdvances(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	md := "# Heading\n\nIntro\n#tag\n>5\n####### Too deep\n> Quote\n\n#FEDERaiDE #RockLab"
+	if _, err := renderMarkdownToPDFCore(ctx, t.TempDir(), md, "", "tags.pdf", "", nil, false, nil); err != nil {
+		t.Fatal(err)
 	}
 }

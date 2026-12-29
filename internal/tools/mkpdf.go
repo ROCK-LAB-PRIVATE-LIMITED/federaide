@@ -2489,7 +2489,10 @@ func renderMarkdownToPDFCore(
 			continue
 		}
 
-		var paraParts []string
+		// No block matched this line. Consume it as text before checking
+		// subsequent lines for possible block starts (e.g. #tag or >5).
+		paraParts := []string{trimmed}
+		i++
 		for i < len(lines) {
 			pl := lines[i]
 			pt := strings.TrimSpace(pl)
