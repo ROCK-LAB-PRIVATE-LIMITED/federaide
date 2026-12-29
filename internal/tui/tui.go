@@ -2641,7 +2641,7 @@ func (m *Model) updateCompletions() {
 		}
 		m.histIdx = -1
 	}
-	if strings.Contains(val, "\n") {
+	if strings.Contains(val, "\n") || (m.mode == modeChat && credentialPrefix.MatchString(val)) {
 		m.compOpen = false
 		m.compItems = nil
 		m.compNavigated = false
@@ -3520,6 +3520,47 @@ func (m *Model) renderComposerPrompt(agentColor string) string {
 	return agent.Render(chevrons[:active]) + accent.Render(">") + agent.Render(chevrons[active+1:]) + " "
 }
 
+// Match only inline credential arguments, leaving the command and target visible.
+var credentialPrefix = regexp.MustCompile(`(?i)^\s*/(?:edit\s+(?:backup_)?api_key|edit\s+\S+\s+(?:backup_)?api_key|settings\s+embedding_api_key|voice\s+key)\s+`)
+
+func (m *Model) composerView() string {
+	value := m.input.Value()
+	if inlinePSK(value) {
+		return uiText("psk_use_form")
+	}
+	if m.mode != modeChat {
+		return m.input.View()
+	}
+	match := credentialPrefix.FindStringIndex(value)
+	if match == nil || match[1] == len(value) {
+		return m.input.View()
+	}
+	// Render a separate buffer so editing, pasting and submission retain the original.
+	masked := value[:match[1]] + strings.Map(func(r rune) rune {
+		if r == '\n' {
+			return r
+		}
+		return '•'
+	}, value[match[1]:])
+	view := textarea.New()
+	view.ShowLineNumbers, view.Prompt, view.CharLimit = false, "", 0
+	view.FocusedStyle, view.BlurredStyle = m.input.FocusedStyle, m.input.BlurredStyle
+	view.SetWidth(m.input.Width())
+	view.SetHeight(m.input.Height())
+	if m.input.Focused() {
+		view.Focus()
+	}
+	view.Cursor = m.input.Cursor
+	view.SetValue(masked)
+	for view.Line() > m.input.Line() {
+		view.CursorUp()
+	}
+	info := m.input.LineInfo()
+	view.SetCursor(info.StartColumn + info.ColumnOffset)
+	view, _ = view.Update(nil)
+	return view.View()
+}
+
 func (m *Model) renderBottomArea() string {
 	w := m.width
 	if w <= 0 {
@@ -3589,11 +3630,7 @@ func (m *Model) renderBottomArea() string {
 		inputView = m.passInput.View()
 		rows = 1
 	} else {
-		if inlinePSK(m.input.Value()) {
-			inputView = uiText("psk_use_form")
-		} else {
-			inputView = m.input.View()
-		}
+		inputView = m.composerView()
 		rows = m.input.Height()
 		if rows < 1 {
 			rows = 1

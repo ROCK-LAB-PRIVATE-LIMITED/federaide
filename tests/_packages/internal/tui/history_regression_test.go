@@ -196,3 +196,24 @@ func TestCredentialValuePasteStillWorks(t *testing.T) {
 		t.Fatal("ordinary multiline chat was blocked")
 	}
 }
+
+func TestInlineCredentialDisplay(t *testing.T) {
+	m := regModel(t)
+	m.mode = modeChat
+	m.input.SetWidth(80)
+	for _, prefix := range []string{"/edit api_key ", "/edit Rita api_key ", "/EDIT Rita BACKUP_API_KEY ", "/edit backup_api_key ", "/settings embedding_api_key ", "/voice key "} {
+		value := prefix + "fixture-private"
+		m.input.SetValue(value)
+		m.input.SetCursor(len(prefix) + 3)
+		m.updateCompletions()
+		if view := m.composerView(); strings.Contains(view, "fixture") || strings.Contains(view, "private") || !strings.Contains(view, "••") || m.compOpen || m.input.Value() != value {
+			t.Fatal("credential display or input changed for " + prefix)
+		}
+	}
+	for _, prefix := range []string{"/edit base_url ", "/mcp add server ", "/edit apikey ", "/oauth ", "discuss /edit api_key "} {
+		m.input.SetValue(prefix + "fixture")
+		if !strings.Contains(m.composerView(), "fixture") {
+			t.Fatal("unexpected masking for " + prefix)
+		}
+	}
+}
