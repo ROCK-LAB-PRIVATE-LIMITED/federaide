@@ -126,3 +126,23 @@ func TestStablePeerPrompt(t *testing.T) {
 		previous = prompt
 	}
 }
+
+func TestRosterMarksHostWithoutRepeatingBackstory(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	paths := config.NewPaths(t.TempDir())
+	host, peer := config.DefaultAgentConfig("Leila"), config.DefaultAgentConfig("Rita")
+	host.Backstory, peer.Backstory = "I study tides.", "I study clouds."
+	cache := map[string]BackstoryCacheEntry{
+		host.Name: {Original: host.Backstory, Translated: "Leila studies tides."},
+		peer.Name: {Original: peer.Backstory, Translated: "Rita studies clouds."},
+	}
+	for _, noMemory := range []bool{false, true} {
+		prompt := BuildFullSystemPrompt(paths, host, []config.AgentConfig{peer, host}, cache, noMemory)
+		if !strings.HasPrefix(prompt, host.Backstory) || strings.Count(prompt, host.Backstory) != 1 ||
+			!strings.Contains(prompt, "- Rita: Rita studies clouds.\n- Leila: (You)\n") {
+			t.Fatalf("incorrect identity or roster with noMemory=%t", noMemory)
+		}
+	}
+}

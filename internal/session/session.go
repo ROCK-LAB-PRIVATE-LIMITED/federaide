@@ -694,10 +694,10 @@ func buildSystemPrompt(paths *config.Paths, host config.AgentConfig, allAgents [
 	var teamInfo strings.Builder
 	for _, a := range allAgents {
 		desc := a.Backstory
-		if a.Name != host.Name {
-			if entry, ok := cache[a.Name]; ok && entry.Original == a.Backstory && entry.Translated != "" {
-				desc = entry.Translated
-			}
+		if a.Name == host.Name {
+			desc = "(You)"
+		} else if entry, ok := cache[a.Name]; ok && entry.Original == a.Backstory && entry.Translated != "" {
+			desc = entry.Translated
 		}
 		teamInfo.WriteString(fmt.Sprintf("- %s: %s\n", a.Name, desc))
 	}
