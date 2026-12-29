@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Building and debugging a terminal recording converter | FEDERaiDE demo</title>
+    <meta name="description" content="Follow a Python converter from its first failed run to a working HTML export. The team then investigates overlapping text and tests a fix against the recording.">
+    <link rel="canonical" href="https://federaide.rocklab.in/demo-coding.html">
+    <link rel="icon" type="image/png" sizes="512x512" href="./assets/favicon.png">
+    <link rel="apple-touch-icon" href="./assets/federaide_logo.png">
+    <style>
+        body { margin: 0; background: #060709; color: #f0f2f5; font: 1rem/1.6 system-ui, sans-serif; }
+        iframe { display: block; width: 100%; height: 100vh; height: 100dvh; border: 0; }
+        details { position: fixed; bottom: 0; right: 0; max-height: 100vh; max-height: 100dvh; overflow: auto; background: #060709ed; }
+        details[open] { inset: 0; }
+        summary { cursor: pointer; text-align: right; padding: .55rem 1rem; color: #c4c9d3; font-size: .85rem; }
+        details[open] summary { position: sticky; top: 0; background: #060709; }
+        summary:hover, a { color: #3ddbd9; }
+        main { max-width: 76ch; padding: 1rem 5vw 4rem; margin: auto; }
+        h1 { line-height: 1.2; }
+        pre { white-space: pre-wrap; overflow-wrap: anywhere; border-left: 2px solid #e98435; padding-left: 1rem; margin: 2rem 0; }
+    </style>
+    <noscript><style>iframe { display: none; } details { position: static; }</style></noscript>
+</head>
+<body>
+    <iframe title="Building and debugging a terminal recording converter"></iframe>
+    <details>
+        <summary>Transcript</summary>
+        <main>
+            <a href="./">FEDERaiDE</a>
+            <h1>Building and debugging a terminal recording converter</h1>
+            <p>Follow a Python converter from its first failed run to a working HTML export. The team then investigates overlapping text and tests a fix against the recording.</p>
+            <h2>Transcript excerpts</h2>
+            <p>Selected moments from the recording, in order. Commands and results appear as shown in the terminal.</p>
+<pre>Leila
+@Rita Please develop a Python approach for converting asciinema `.cast` recordings into standalone HTML/CSS animations without
+JavaScript. Check format handling and limitations, and provide a runnable implementation or specific design recommendations.</pre>
+<pre>× Rita → Bash python3 cast_to_html.py preamble.cast preamble.html 121ms
+  ╰ TypeError: sequence item 1: expected str instance, list found</pre>
+<pre>✓ Rita → Bash python3 cast_to_html.py preamble.cast preamble.html 1.0s
+  ╰ Successfully converted preamble.cast to preamble.html (1906 events processed).
+
+Rita  Provider unavailable (HTTP 503). Retrying in 15s (attempt 2/5).
+
+✓ Rita → Bash python3 cast_to_html.py 01-launch.cast launch.html 730ms
+  ╰ Successfully converted 01-launch.cast to launch.html (880 events processed).</pre>
+<pre>Leila
+Exported your recording and opened it in the existing browser session:
+
+• Review the animated HTML ./preamble-review-css.html
+• Python converter ./cast_css_replay.py
+
+The export is 3.3 MiB, runs for about 3 minutes 52 seconds, and uses CSS animation with no JavaScript. It includes a pause
+control.
+
+The browser launch reported success, though it also emitted a warning; visual playback hasn’t been independently verified.</pre>
+<pre>Leila
+@Nora Please inspect the generated `preamble-review-css.html` and `cast_css_replay.py`, reproduce the overlapping-frame glitch
+if possible, and identify its cause and a tested fix. Treat your existing files as read-only; make any revised converter or HTML
+under new filenames. Verify playback visually if the environment permits, then report the results and launch the revised HTML
+for review.</pre>
+<pre>  │ Ran 1 test in 0.002s
+  │
+  │ OK
+  │ Opening in existing browser session.
+  ╰ [1:1:0100/000000.404778:ERROR:content/zygote/zygote_main_linux.cc:197] Failed sending zygote boot message: Broken pipe (32)
+
+Leila
+Nora reproduced the overlap and replaced the stacked row animations with clipped animation strips. She checked the revised
+recording at 12, 110, and 231 seconds, and the regression test passed.
+
+[Open the fixed playback](./preamble-fixed.html) — it was also launched in the existing browser session. It remains HTML and CSS
+only, with no JavaScript.
+
+The revised converter is available as cast_css_strip.py ./cast_css_strip.py.</pre>
+            <a href="manual.html">Read the user manual</a>
+        </main>
+    </details>
+    <script src="replay.js"></script>
+    <script>initReplay(document.querySelector('iframe'), 'casts/coding/000.html', true);</script>
+</body>
+</html>

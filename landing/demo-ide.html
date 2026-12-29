@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Running Mandelbrot programs in the terminal IDE | FEDERaiDE demo</title>
+    <meta name="description" content="Watch Rita write Python, Go and C programs, fix a build error and run a Mandelbrot renderer. Compare the source, ASCII output and timings from this session.">
+    <link rel="canonical" href="https://federaide.rocklab.in/demo-ide.html">
+    <link rel="icon" type="image/png" sizes="512x512" href="./assets/favicon.png">
+    <link rel="apple-touch-icon" href="./assets/federaide_logo.png">
+    <style>
+        body { margin: 0; background: #060709; color: #f0f2f5; font: 1rem/1.6 system-ui, sans-serif; }
+        iframe { display: block; width: 100%; height: 100vh; height: 100dvh; border: 0; }
+        details { position: fixed; bottom: 0; right: 0; max-height: 100vh; max-height: 100dvh; overflow: auto; background: #060709ed; }
+        details[open] { inset: 0; }
+        summary { cursor: pointer; text-align: right; padding: .55rem 1rem; color: #c4c9d3; font-size: .85rem; }
+        details[open] summary { position: sticky; top: 0; background: #060709; }
+        summary:hover, a { color: #3ddbd9; }
+        main { max-width: 76ch; padding: 1rem 5vw 4rem; margin: auto; }
+        h1 { line-height: 1.2; }
+        pre { white-space: pre-wrap; overflow-wrap: anywhere; border-left: 2px solid #e98435; padding-left: 1rem; margin: 2rem 0; }
+    </style>
+    <noscript><style>iframe { display: none; } details { position: static; }</style></noscript>
+</head>
+<body>
+    <iframe title="Running Mandelbrot programs in the terminal IDE"></iframe>
+    <details>
+        <summary>Transcript</summary>
+        <main>
+            <a href="./">FEDERaiDE</a>
+            <h1>Running Mandelbrot programs in the terminal IDE</h1>
+            <p>Watch Rita write Python, Go and C programs, fix a build error and run a Mandelbrot renderer. Compare the source, ASCII output and timings from this session.</p>
+            <h2>Transcript excerpts</h2>
+            <p>Selected moments from the recording, in order. Commands and results appear as shown in the terminal.</p>
+<pre>Nick  14:14:11
+write me a python a go and a c code that i can test run, please.</pre>
+<pre>✓ Rita → Write mandelbrot.c 10ms
+  │ + mandelbrot.c (+40 lines) ++++++++++++++++++++
+  │ 1 │ #include &lt;stdio.h&gt;
+  │ 2 │ #include &lt;complex.h&gt;
+  │ 3 │ #include &lt;time.h&gt;
+  │ 4 │
+  │ 5 │ int mandel(double complex c, int max_iter) {
+  │ 6 │     double complex z = 0;
+  │ 7 │     for (int i = 0; i &lt; max_iter; i++) {
+  │ 8 │         if (cabs(z) &gt; 2.0) {</pre>
+<pre>  ╰ make: *** [Makefile:7: mandelbrot_go] Error 1
+
+✓ Rita → Write mandelbrot.go 9ms
+  │ + mandelbrot.go (+40 lines) ++++++++++++++++++++
+  │ 1 │ package main</pre>
+<pre> 4 │ def mandel(c, max_iter):
+ 5 │     z = 0.0j
+ 6 │     for i in range(max_iter):
+ 7 │         if abs(z) &gt; 2.0:
+ 8 │             return i
+ 9 │         z = z * z + c
+10 │     return max_iter
+11 │
+12 │ def main():
+13 │     width, height = 78, 40
+14 │     max_iter = 100
+15 │     chars = " .-:=+*#%@"</pre>
+<pre> -.-.@@@@@@@@@@@@:@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+.   .@@@@@@@@@@@@-@@@@@@@@@@@@@@@@@@@@@@@@@@@@.
+    .-@@@@@@@@@@..@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+     ..@=@@@@@%=..@@@@@@@@@@@@@@@@@@@@@@@@@@@@@.
+      .=..=%..   .+@@@@@@@@@@@@@@@@@@@@@@@@@@@+
+    .  .  .       .@@@@@@@@@@@@@@@@@@@@@@@@@@@@=.
+    .     .        .@@@@@@@@@@@@@@@@@@@@@@@@@@. .
+                   *@:@@@@@@@@@@@@@@@@@@@@@@@-
+                    ..-@@@@@@@@@@@@@@@@@@@@@%.
+                      @@@@@@@@@@@@@@@@@@@@-@@=
+                      .@@.@@@@@@@@@@@@@@:+.....
+                     .-.- :%.@=@@@@@@---#    .
+                       .      .@@@@@.
+                              .@@@@@:
+                              .@@@@@=
+                             ....@@:..
+                                ..-.
+                                 ..
+                                 .</pre>
+<pre>C
+│  bash
+│ gcc -O3 mandelbrot.c -o mandelbrot_c -lm &amp;&amp; ./mandelbrot_c
+
+Observed execution times
+
+┌
+│ Language │     Time │
+├
+│ Python   │ 10.40 ms │
+│ Go       │  5.87 ms │
+│ C        │  0.90 ms │
+└
+
+All three produced the same visual output. These timings are illustrative rather than a controlled benchmark because the
+programs measure rendering differently.
+
+No third-party libraries are required.</pre>
+            <a href="manual.html">Read the user manual</a>
+        </main>
+    </details>
+    <script src="replay.js"></script>
+    <script>initReplay(document.querySelector('iframe'), 'casts/ide/000.html', true);</script>
+</body>
+</html>

@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Saving and reusing a terminal replay skill | FEDERaiDE demo</title>
+    <meta name="description" content="Theo checks browser behavior while Nora builds a static player for GitHub Pages. See the team save the procedure as a skill, revisit it and test new segment lengths.">
+    <link rel="canonical" href="https://federaide.rocklab.in/demo-skills.html">
+    <link rel="icon" type="image/png" sizes="512x512" href="./assets/favicon.png">
+    <link rel="apple-touch-icon" href="./assets/federaide_logo.png">
+    <style>
+        body { margin: 0; background: #060709; color: #f0f2f5; font: 1rem/1.6 system-ui, sans-serif; }
+        iframe { display: block; width: 100%; height: 100vh; height: 100dvh; border: 0; }
+        details { position: fixed; bottom: 0; right: 0; max-height: 100vh; max-height: 100dvh; overflow: auto; background: #060709ed; }
+        details[open] { inset: 0; }
+        summary { cursor: pointer; text-align: right; padding: .55rem 1rem; color: #c4c9d3; font-size: .85rem; }
+        details[open] summary { position: sticky; top: 0; background: #060709; }
+        summary:hover, a { color: #3ddbd9; }
+        main { max-width: 76ch; padding: 1rem 5vw 4rem; margin: auto; }
+        h1 { line-height: 1.2; }
+        pre { white-space: pre-wrap; overflow-wrap: anywhere; border-left: 2px solid #e98435; padding-left: 1rem; margin: 2rem 0; }
+    </style>
+    <noscript><style>iframe { display: none; } details { position: static; }</style></noscript>
+</head>
+<body>
+    <iframe title="Saving and reusing a terminal replay skill"></iframe>
+    <details>
+        <summary>Transcript</summary>
+        <main>
+            <a href="./">FEDERaiDE</a>
+            <h1>Saving and reusing a terminal replay skill</h1>
+            <p>Theo checks browser behavior while Nora builds a static player for GitHub Pages. See the team save the procedure as a skill, revisit it and test new segment lengths.</p>
+            <h2>Transcript excerpts</h2>
+            <p>Selected moments from the recording, in order. Commands and results appear as shown in the terminal.</p>
+<pre>Nora
+@@Theo Please check whether timed HTML segment transitions inside an iframe work with JavaScript disabled in Chromium, including
+looping and fractional refresh timing. Keep existing files read-only and report any limitations.
+@Nora Build and test a static GitHub Pages version from the existing HTML, with small sequential HTML segments, automatic looping,
+and no visible header or controls.</pre>
+<pre>Theo
+@Nora Confirmed in Chromium with JavaScript disabled: iframe meta-refresh navigation and looping work, but fractional refresh is
+unsafe. `content="0.5;url=..."` caused immediate transitions: 301 requests in 2.3 seconds, not half-second playback. Use whole-
+second segment durations and pad the final segment to a whole second. I’m checking integer timing next.</pre>
+<pre>✓ Nora → Distill Skill cast_pages (successful_steps=Use cast_pages.py on trusted cast_css_strip.py output. Carry row states forward, 5ms
+  ╰ Success: Skill 'static_cast_pages' has been distilled and saved to your library.</pre>
+<pre>Nora
+Done! The GitHub Pages-compatible version is ready and launched.
+
+• Preview playback ./coding-pages/index.html
+• Download deployment ZIP ./coding-pages.zip
+• Python converter ./cast_pages.py
+
+It uses 60 sequential HTML segments, loading just 58 KB initially instead of 19 MB.
+
+• Automatic looping, verified in Chromium
+• No visible headers or controls
+• Zero JavaScript
+• No Python required on the server
+
+Extract the ZIP and upload its contents to GitHub Pages.
+
+The only trade-off is that slow connections may introduce brief pauses between segments.</pre>
+<pre>✓ Nora → Read Skill static_cast_pages 1ms
+  │ # Task: Static segmented HTML playback for GitHub Pages
+  │
+  │ ## Playbook
+  ╰ Use cast_pages.py on trusted cast_css_strip.py output. Carry row states forward, subset styles per segment, and use integer-secon…</pre>
+<pre>Nora
+The converter now automatically selects segment duration based on recording length.
+
+┌
+│ Recording length │ Segment duration │
+├
+│ Up to 5 minutes  │       15 seconds │
+│ Over 5 minutes   │       30 seconds │
+└
+
+Your 9-minute-53-second recording now uses 20 segments instead of 60, with automatic looping and no JavaScript.
+
+• Preview updated playback ./coding-auto/index.html
+• Download GitHub Pages package ./coding-auto.zip
+• Updated converter ./cast_pages.py
+
+All three regression tests passed. You can also override the automatic duration using `--seconds 15` or `--seconds 30`.</pre>
+<pre>Rita
+Initialized the Git repository, configured `.gitignore` to exclude all recording (`.cast`), export (`.html`), image (`.png`), and
+archive (`.zip`) artifacts, and committed all Python codefiles and unit tests:
+
+• `.gitignore`: Configured to ignore binary/output assets (`*.cast`, `*.html`, `*.png`, `*.zip`, output folders).
+• Python Converters Committed:
+  • `cast_to_html.py` &amp; `cast_to_html_optimized.py` (Base CSS keyframe generators)
+  • `cast_css_replay.py` &amp; `cast_css_strip.py` (Overlap-free clipped row strip animation)
+  • `cast_stream.py` (Local HTTP streaming server)
+  • `cast_pages.py` (Static GitHub Pages segment generator with automatic duration scaling)
+• Unit Tests: `test_cast_css_strip.py`, `test_cast_pages.py`, `test_cast_stream.py`
+• Commit Message: `feat: add pure CSS and streaming asciinema-to-HTML replay converters and tests`</pre>
+            <a href="manual.html">Read the user manual</a>
+        </main>
+    </details>
+    <script src="replay.js"></script>
+    <script>initReplay(document.querySelector('iframe'), 'casts/skills/000.html', true);</script>
+</body>
+</html>

@@ -7,21 +7,23 @@
     <title>FEDERaiDE demo</title>
     <link rel="icon" type="image/png" sizes="512x512" href="./assets/favicon.png">
     <link rel="apple-touch-icon" href="./assets/federaide_logo.png">
-    <style>
-        body { margin: 0; background: #060709; }
-        iframe { display: block; width: 100%; height: 100vh; height: 100dvh; border: 0; }
-    </style>
-</head>
-<body>
-    <iframe title="FEDERaiDE terminal replay"></iframe>
-    <script src="replay.js"></script>
+    <style>a { color: #3ddbd9; }</style>
     <script>
         const demo = new URLSearchParams(location.search).get('demo');
-        if (['hero', 'coding', 'skills', 'ide', 'drilling'].includes(demo)) {
-            initReplay(document.querySelector('iframe'), 'casts/' + demo + '/000.html', true);
-        } else {
-            location.replace('./');
-        }
+        const known = ['hero', 'coding', 'skills', 'ide', 'drilling'];
+        location.replace(known.includes(demo) ? 'demo-' + demo + '.html' : './');
     </script>
+</head>
+<body style="background: #060709; color: #f0f2f5">
+    <noscript>
+        <h1>FEDERaiDE demo transcripts</h1>
+        <ul>
+            <li><a href="demo-hero.html">Team conversation</a></li>
+            <li><a href="demo-coding.html">Coding and debugging</a></li>
+            <li><a href="demo-skills.html">Agent skills</a></li>
+            <li><a href="demo-ide.html">Terminal IDE</a></li>
+            <li><a href="demo-drilling.html">Deep research</a></li>
+        </ul>
+    </noscript>
 </body>
 </html>
