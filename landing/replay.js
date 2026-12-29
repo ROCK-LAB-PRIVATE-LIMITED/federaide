@@ -57,6 +57,18 @@ function initReplay(screen, source, fullPage = false) {
             const { width, height } = grid.getBoundingClientRect();
             grid.style.fontSize = `min(${10000 / width}vw, ${10000 / height}vh)`;
         }
+        // Each strip can travel hundreds of rows. Fractional line boxes accumulate
+        // rounding error relative to translateY, making stationary text wobble.
+        const rows = grid.querySelectorAll('.slot').length;
+        const fitRows = () => {
+            const padding = parseFloat(doc.defaultView.getComputedStyle(grid.parentElement).paddingTop);
+            const available = (frame.clientHeight - 2 * padding) / rows;
+            const pitch = parseFloat(doc.defaultView.getComputedStyle(grid).fontSize) * 1.3;
+            grid.style.setProperty('--pitch', Math.max(1, Math.min(Math.round(pitch), Math.floor(available))) + 'px');
+        };
+        fitRows();
+        doc.defaultView.addEventListener('resize', fitRows);
+        // The last segment points to 000.html. Buffer it just like any other segment.
         path = new URL(next.content, doc.baseURI);
         loading = false;
         ready = true;
