@@ -30,7 +30,7 @@ func fixtureResearch(t *testing.T) *researchRun {
 	r.settings.MaxResearchAgents = 2
 	r.settings.ResearchContextTokens = 2048
 	r.search = func(ctx context.Context, q string, log func(string)) ([]tools.WebResult, string) {
-		return []tools.WebResult{{Link: "file:///etc/passwd"}, {Link: "https://example.org/" + q}, {Link: "https://example.org/" + q + "#dup"}}, ""
+		return []tools.WebResult{{Link: "file:///etc/passwd"}, {Title: "Study " + q, Link: "https://example.org/" + q}, {Link: "https://example.org/" + q + "#dup"}}, ""
 	}
 	r.fetch = func(ctx context.Context, u string) string {
 		if !strings.HasPrefix(u, "https://example.org/") {
@@ -51,7 +51,7 @@ func fixtureResearch(t *testing.T) *researchRun {
 		case strings.HasPrefix(system, "Plan"):
 			return `{"title":"../../My Report","tasks":[{"task_name":"First","search_prompt":"one"},{"task_name":"Second","search_prompt":"two"},{"task_name":"Missing","search_prompt":"offline"}]}`, nil
 		case strings.HasPrefix(system, "Write"):
-			if !strings.Contains(body, "Evidence for") || strings.Contains(body, "#dup") {
+			if !strings.Contains(body, "Citation lookup") || !strings.Contains(body, "Evidence for") || strings.Contains(body, "#dup") {
 				t.Error(body)
 			}
 			if strings.Contains(body, "ANNEXURE A") {
@@ -59,6 +59,9 @@ func fixtureResearch(t *testing.T) *researchRun {
 			}
 			return strings.Repeat("Second finding [B1].", 45), nil
 		case strings.HasPrefix(system, "Synthesize"):
+			if !strings.Contains(body, `[A1] "Study one"`) || !strings.Contains(body, `[B1] "Study two"`) || strings.Contains(body, "https://") {
+				t.Error("incorrect synthesis citation lookup", body)
+			}
 			if !strings.Contains(body, "First finding") || !strings.Contains(body, "Second finding") {
 				t.Error("missing annexes")
 			}
@@ -133,6 +136,14 @@ func testResearchReports(t *testing.T, target int) {
 	for _, name := range []string{"My_Report", "ANNEXURE_A_First", "ANNEXURE_B_Second"} {
 		for _, ext := range []string{".md", ".pdf"} {
 			raw, err := os.ReadFile(filepath.Join(dir, name+ext))
+			if name != "ANNEXURE_B_Second" {
+				if ext == ".md" && strings.Count(string(raw), "[A1](https://example.org/one)") < 2 {
+					t.Error("missing inline or bibliography link", name)
+				}
+				if ext == ".pdf" && strings.Count(string(raw), "https://example.org/one") < 2 {
+					t.Error("missing PDF link annotations", name)
+				}
+			}
 			if err != nil || len(raw) == 0 || ext == ".pdf" && !strings.HasPrefix(string(raw), "%PDF-") {
 				t.Fatal(name, ext, err)
 			}
@@ -157,7 +168,7 @@ func TestResearchFailureModes(t *testing.T) {
 	}
 	r = fixtureResearch(t)
 	r.ask = func(context.Context, string, string, int) (string, error) { return "fake [A99]", nil }
-	if _, err := r.write(t.Context(), "", "", []string{"[A1] https://example.org"}, 256); err == nil {
+	if _, err := r.write(t.Context(), "", "", []researchSource{{id: "[A1]", link: "https://example.org"}}, 256); err == nil {
 		t.Fatal("bad citation accepted")
 	}
 	if _, err := r.plan(t.Context(), "x"); err == nil {
@@ -183,13 +194,19 @@ func TestResearchBucketEnforced(t *testing.T) {
 		if strings.HasPrefix(system, "Generate") {
 			return "offline", nil
 		}
-		if strings.HasPrefix(system, "Synthesize") {
-			t.Error("synthesized incomplete research")
+		if strings.HasPrefix(system, "Synthesize") && !strings.Contains(body, "Missing: ANNEXURE C - Missing") {
+			t.Error("missing coverage gap")
 		}
 		return ask(ctx, system, body, n)
 	}
-	if _, err := r.run(t.Context(), "topic", ""); err == nil || !strings.Contains(err.Error(), "ANNEXURE C - Missing: evidence bucket incomplete (0/2048") {
-		t.Fatal(err)
+	result, err := r.run(t.Context(), "topic", "")
+	if err != nil || !strings.Contains(result, "Partial research (2/3") {
+		t.Fatal(result, err)
+	}
+	md, _, _ := strings.Cut(result, "\n")
+	log, err := os.ReadFile(filepath.Join(r.workspace, filepath.Dir(md), "research_status.log"))
+	if err != nil || !strings.Contains(string(log), "ANNEXURE C - Missing: evidence bucket incomplete (0/2048") {
+		t.Fatal(string(log), err)
 	}
 }
 func TestResearchFollowUp(t *testing.T) {
@@ -329,7 +346,7 @@ func TestResearchRejectsUnrelatedLeadsAndPivots(t *testing.T) {
 		return "", errors.New("unexpected step")
 	}
 	m := r.investigate(t.Context(), "Chemical separation", researchTask{Prompt: "distillation"}, 0)
-	if m.err != nil || queries != 2 || m.tokens < 2400 || m.tokens > 2410 || len(m.sources) != 1 || m.sources[0] != "[A1] https://example.org/study" {
+	if m.err != nil || queries != 2 || m.tokens < 2400 || m.tokens > 2410 || len(m.sources) != 1 || m.sources[0].id != "[A1]" || m.sources[0].link != "https://example.org/study" {
 		t.Fatal(m.err, queries, m.tokens, m.sources)
 	}
 }
@@ -345,7 +362,7 @@ func TestResearchScreenFailsClosed(t *testing.T) {
 	if err != nil || got != "accepted" {
 		t.Fatal(err, got)
 	}
-	if sources := citedSources("only [A2]", []string{"[A1] rejected", "[A2] used"}); len(sources) != 1 || sources[0] != "[A2] used" {
+	if sources := citedSources("only [A2]", []researchSource{{id: "[A1]", title: "rejected"}, {id: "[A2]", title: "used"}}); len(sources) != 1 || sources[0].title != "used" {
 		t.Fatal(sources)
 	}
 }
@@ -373,7 +390,7 @@ func TestResearchShortReportFallback(t *testing.T) {
 		}
 		return "tiny [A1].", nil
 	}
-	if got, err := r.write(t.Context(), "", "", []string{"[A1] link"}, 256); err != nil || got != strings.TrimSpace(best) || calls != 12 {
+	if got, err := r.write(t.Context(), "", "", []researchSource{{id: "[A1]", link: "link"}}, 256); err != nil || got != strings.TrimSpace(best) || calls != 12 {
 		t.Fatal(got, err, calls)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
@@ -386,7 +403,45 @@ func TestResearchShortReportFallback(t *testing.T) {
 		}
 		return ask(ctx, sys, body, n)
 	}
-	if _, err := r.write(ctx, "", "", []string{"[A1] link"}, 256); !errors.Is(err, context.Canceled) {
+	if _, err := r.write(ctx, "", "", []researchSource{{id: "[A1]", link: "link"}}, 256); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
+	}
+}
+
+func TestResearchPartialSynthesis(t *testing.T) {
+	r := fixtureResearch(t)
+	ask := r.ask
+	r.ask = func(ctx context.Context, system, body string, output int) (string, error) {
+		if strings.HasPrefix(system, "Write") && strings.Contains(body, "ANNEXURE A") {
+			return "Unsupported claim [A99].", nil
+		}
+		if strings.HasPrefix(system, "Synthesize") {
+			if !strings.Contains(body, "Missing: ANNEXURE A - First") || !strings.Contains(body, "Second finding") || strings.Contains(body, "Unsupported claim") {
+				t.Fatal(body)
+			}
+			return strings.Repeat("Second finding [B1].", 45), nil
+		}
+		return ask(ctx, system, body, output)
+	}
+	result, err := r.run(t.Context(), "Example", "")
+	if err != nil || !strings.Contains(result, "Partial research (1/2") || strings.Contains(result, "https://example.org/one") {
+		t.Fatal(result, err)
+	}
+	md, _, _ := strings.Cut(result, "\n")
+	data, err := os.ReadFile(filepath.Join(r.workspace, md))
+	if err != nil || !strings.Contains(string(data), "Missing: ANNEXURE A - First") || !strings.Contains(string(data), "https://example.org/two") {
+		t.Fatal(string(data), err)
+	}
+}
+
+func TestResearchCitationDestinations(t *testing.T) {
+	sources := []researchSource{
+		{"[A1]", "One", "https://example.org/a_(study)?v=1&b=2"},
+		{"[B1]", "Two", "https://example.org/b"},
+	}
+	got := renderResearchCitations("Check [B1] and [A1].", sources)
+	if !strings.HasPrefix(got, "Check [B1](https://example.org/b) and [A1](https://example.org/a_%28study%29?v=1&b=2).") ||
+		!strings.Contains(got, "## Sources") || !strings.Contains(got, ") One") || !strings.Contains(got, ") Two") {
+		t.Fatal(got)
 	}
 }

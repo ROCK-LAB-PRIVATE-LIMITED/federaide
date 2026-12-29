@@ -79,7 +79,7 @@ func startPTYCommand(terminal gopty.Pty, args []string, dir string, env []string
 }
 
 func retryTermuxCommand(terminal gopty.Pty, cmd *gopty.Cmd, args []string, startErr error) (*gopty.Cmd, error) {
-	linker, path := termuxExecLauncher(startErr)
+	linker, path := TermuxExecLauncher(startErr)
 	if linker == "" {
 		return nil, startErr
 	}
@@ -96,7 +96,8 @@ func retryTermuxCommand(terminal gopty.Pty, cmd *gopty.Cmd, args []string, start
 	return retry, nil
 }
 
-func termuxExecLauncher(startErr error) (linker, path string) {
+// TermuxExecLauncher identifies the Android linker for a denied Termux executable.
+func TermuxExecLauncher(startErr error) (linker, path string) {
 	var pathErr *os.PathError
 	if !errors.As(startErr, &pathErr) || pathErr.Op != "fork/exec" || !errors.Is(startErr, os.ErrPermission) {
 		return "", ""

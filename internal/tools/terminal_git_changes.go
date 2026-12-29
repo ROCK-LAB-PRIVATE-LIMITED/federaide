@@ -66,7 +66,7 @@ func runTerminalGit(ctx context.Context, dir string, stdout io.Writer, args ...s
 	}
 	err := run("git", gitArgs, env)
 	if runtime.GOOS == "android" {
-		if linker, path := termuxExecLauncher(err); linker != "" {
+		if linker, path := TermuxExecLauncher(err); linker != "" {
 			err = run(linker, append([]string{path}, gitArgs...), append(env, "TERMUX_EXEC__PROC_SELF_EXE="+path))
 		}
 	}

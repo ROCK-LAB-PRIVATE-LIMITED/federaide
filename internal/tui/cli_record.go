@@ -5,10 +5,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/selfupdate"
+	"github.com/rock-lab/fedlite/internal/tools"
 )
 
 func recordCLI(workspace string, args []string) (bool, error) {
@@ -35,7 +37,24 @@ func recordCLI(workspace string, args []string) (bool, error) {
 	}
 	rec := exec.Command(recorder, "rec", "-c", command.String(), cast)
 	rec.Stdin, rec.Stdout, rec.Stderr = os.Stdin, os.Stdout, os.Stderr
-	return true, rec.Run()
+	if err := rec.Start(); err != nil {
+		if runtime.GOOS != "android" {
+			return true, err
+		}
+		linker, path := tools.TermuxExecLauncher(err)
+		if linker == "" {
+			return true, err
+		}
+		return true, recordViaLinker(rec, linker, path)
+	}
+	return true, rec.Wait()
+}
+
+func recordViaLinker(rec *exec.Cmd, linker, path string) error {
+	retry := exec.Command(linker, append([]string{path}, rec.Args[1:]...)...)
+	retry.Env = append(rec.Environ(), "TERMUX_EXEC__PROC_SELF_EXE="+path)
+	retry.Stdin, retry.Stdout, retry.Stderr = rec.Stdin, rec.Stdout, rec.Stderr
+	return retry.Run()
 }
 
 func recordingPath(dir string) (string, error) {

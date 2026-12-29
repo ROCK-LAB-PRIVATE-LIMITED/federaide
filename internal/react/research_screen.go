@@ -121,13 +121,35 @@ func (r *researchRun) selectEvidence(ctx context.Context, assignment, text strin
 	return r.budget.clip(strings.TrimSpace(accepted.String()), remaining), reason, nil
 }
 
-func citedSources(body string, sources []string) []string {
-	var used []string
+type researchSource struct {
+	id, title, link string
+}
+
+func citedSources(body string, sources []researchSource) []researchSource {
+	var used []researchSource
 	for _, source := range sources {
-		id, _, _ := strings.Cut(source, " ")
-		if strings.Contains(body, id) {
+		if strings.Contains(body, source.id) {
 			used = append(used, source)
 		}
 	}
 	return used
+}
+
+// Keep annexes as plain IDs until export so synthesis sees no injected URLs.
+func renderResearchCitations(body string, sources []researchSource) string {
+	links := make(map[string]string, len(sources))
+	var bibliography strings.Builder
+	bibliography.WriteString("\n\n## Sources\n\n")
+	escapeURL := strings.NewReplacer("(", "%28", ")", "%29", " ", "%20", "<", "%3C", ">", "%3E", "\\", "%5C", "\"", "%22")
+	for _, source := range sources {
+		link := source.id + "(" + escapeURL.Replace(source.link) + ")"
+		links[source.id] = link
+		fmt.Fprintf(&bibliography, "%s %s\n\n", link, source.title)
+	}
+	return researchRef.ReplaceAllStringFunc(body, func(id string) string {
+		if link, ok := links[id]; ok {
+			return link
+		}
+		return id
+	}) + strings.TrimRight(bibliography.String(), "\n")
 }
