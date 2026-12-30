@@ -246,6 +246,7 @@ type AgentConfig struct {
 	MaxTokens                 int      `json:"max_tokens"`
 	SubagentMaxTokens         int      `json:"subagent_max_tokens"`
 	TokenEquivalentCharNumber float64  `json:"token_equivalent_char_number"`
+	LocalSkills               bool     `json:"local_skills,omitempty"`
 	EnableEmotions            bool     `json:"enable_emotions"`
 	EmotionalSensitivity      float64  `json:"emotional_sensitivity"`
 	MoodResilience            float64  `json:"mood_resilience"`

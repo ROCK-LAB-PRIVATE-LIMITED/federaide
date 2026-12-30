@@ -35,7 +35,7 @@ func TestRegressionFormAndEdits(t *testing.T) {
 	if config.LoadGlobalSettings().UserName != "Robin" {
 		t.Fatal("escape saved")
 	}
-	for _, edit := range []string{"model fixture", "base_url https://fixture.invalid/v1", "provider openai", "pronouns she/her", "color #abcdef", "is_capable_vision yes", "enable_streaming no", "reasoning_effort high", "temperature 0.31", "max_tokens 3599", "subagent_max_tokens 1678", "token_equivalent_char_number 3", "enable_emotions no", "emotional_expressiveness subtle", "emotional_sensitivity 0.41", "mood_resilience 0.82", "disable_all_tools yes", "backup_model fallback", "backup_base_url https://backup.invalid/v1", "use_backup yes"} {
+	for _, edit := range []string{"model fixture", "base_url https://fixture.invalid/v1", "provider openai", "pronouns she/her", "color #abcdef", "is_capable_vision yes", "enable_streaming no", "reasoning_effort high", "temperature 0.31", "max_tokens 3599", "subagent_max_tokens 1678", "token_equivalent_char_number 3", "enable_emotions no", "local_skills yes", "emotional_expressiveness subtle", "emotional_sensitivity 0.41", "mood_resilience 0.82", "disable_all_tools yes", "backup_model fallback", "backup_base_url https://backup.invalid/v1", "use_backup yes"} {
 		before := m.orch.ActiveAgent()
 		m.toastText = ""
 		m.handleSlashCommand("/edit Rita " + edit)
@@ -43,11 +43,14 @@ func TestRegressionFormAndEdits(t *testing.T) {
 		if !ok || m.toastType != toastSuccess || !reflect.DeepEqual(after, m.orch.ActiveAgent()) {
 			t.Errorf("edit %s: %s", edit, m.toastText)
 		}
+		if edit == "local_skills yes" && !after.LocalSkills {
+			t.Fatal("local skill setting was not saved")
+		}
 		if !reflect.DeepEqual(before, after) && after.Name != before.Name {
 			t.Fatal("unexpected rename")
 		}
 	}
-	for _, key := range strings.Fields("temperature max_tokens subagent_max_tokens token_equivalent_char_number enable_emotions enable_streaming is_capable_vision disable_all_tools emotional_sensitivity mood_resilience use_backup") {
+	for _, key := range strings.Fields("temperature max_tokens subagent_max_tokens token_equivalent_char_number local_skills enable_emotions enable_streaming is_capable_vision disable_all_tools emotional_sensitivity mood_resilience use_backup") {
 		before := m.orch.ActiveAgent()
 		m.handleSlashCommand("/edit " + key + " invalid")
 		if !reflect.DeepEqual(before, m.orch.ActiveAgent()) {
@@ -158,5 +161,34 @@ func TestImageProviderSetting(t *testing.T) {
 	m.finishSettingsForm()
 	if config.LoadGlobalSettings().ImageSearchProvider != "openverse" {
 		t.Fatal("form save")
+	}
+}
+
+func TestLocalSkillsSlashOptIn(t *testing.T) {
+	m := regModel(t)
+	dir := filepath.Join(m.orch.Paths.WorkspaceDir(), ".agents", "skills", "example")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("private body"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if m.orch.ActiveAgent().LocalSkills {
+		t.Fatal("unexpected opt-in")
+	}
+	m.handleSlashCommand("/edit local_skills yes")
+	for _, command := range []string{"/skills", "/memory"} {
+		run, _ := m.handleSlashCommand(command)
+		if run == nil {
+			t.Fatal("no discovery command")
+		}
+		text := run().(cmdOutputMsg).text
+		if !strings.Contains(text, "workspace:example") || strings.Contains(text, "private body") {
+			t.Fatal(text)
+		}
+	}
+	m.handleSlashCommand("/edit local_skills no")
+	if m.orch.ActiveAgent().LocalSkills {
+		t.Fatal("failed to disable")
 	}
 }

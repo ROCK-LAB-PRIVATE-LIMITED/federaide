@@ -2203,3 +2203,8 @@ Remaining output:
 "activity_compression","Compressing chat history","চ্যাটের ইতিহাস সংক্ষিপ্ত করা হচ্ছে","चैट का इतिहास संक्षिप्त किया जा रहा है"
 "activity_oauth_refresh","Refreshing OAuth token","OAuth টোকেন নবায়ন করা হচ্ছে","OAuth टोकन रीफ़्रेश हो रहा है"
 "activity_backstories","Preparing team backstories","দলের সদস্যদের পটভূমি প্রস্তুত করা হচ্ছে","टीम के सदस्यों की पृष्ठभूमि तैयार हो रही है"
+"local_skills_cur","Discover local passive skills (cur: %s)","স্থানীয় প্যাসিভ স্কিল খুঁজুন (বর্তমান: %s)","स्थानीय निष्क्रिय कौशल खोजें (वर्तमान: %s)"
+"command_local_skills_yes","Include read-only playbooks from home and workspace .agents/skills directories.","হোম ও কর্মক্ষেত্রের .agents/skills থেকে শুধু পাঠযোগ্য নির্দেশিকা নিন।","होम और कार्यक्षेत्र की .agents/skills निर्देशिकाओं से केवल पढ़ने योग्य गाइड जोड़ें।"
+"command_local_skills_no","Stop discovering local playbooks for this agent.","এই এজেন্টের স্থানীয় নির্দেশিকা খোঁজা বন্ধ করুন।","इस एजेंट के लिए स्थानीय गाइड खोजना बंद करें।"
+"local_skill_unavailable","Local playbook unavailable or invalid.","স্থানীয় নির্দেশিকা অনুপস্থিত বা অবৈধ।","स्थानीय गाइड अनुपलब्ध या अमान्य है।"
+"local_skill_readonly","Local playbooks are read-only.","স্থানীয় নির্দেশিকা শুধু পড়া যায়।","स्थानीय गाइड केवल पढ़ी जा सकती हैं।"

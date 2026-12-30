@@ -27,6 +27,7 @@ func TestBooleanSlashChoicesUseLocalizedDescriptions(t *testing.T) {
 		{"/settings use_os_keychain", "keychain"},
 		{"/edit is_capable_vision", "vision"},
 		{"/edit Rita enable_streaming", "streaming"},
+		{"/edit local_skills", "local_skills"},
 		{"/edit enable_emotions", "emotions"},
 		{"/edit disable_all_tools", "disable_tools"},
 		{"/edit use_backup", "backup"},

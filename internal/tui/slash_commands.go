@@ -469,14 +469,21 @@ func (m *Model) handleSlashCommand(cmdLine string) (tea.Cmd, bool) {
 	case "/secrets":
 		return m.openSecrets(), false
 
-	case "/skills":
+	case "/skills", "/memory":
 		ag := m.orch.ActiveAgent()
-		m.appendLog(uiText("skills"), memory.ListSkills(m.orch.Paths, ag.Name))
-		return nil, false
-
-	case "/memory":
-		ag := m.orch.ActiveAgent()
-		m.appendLog(uiText("memory"), memory.FormatPromptSections(m.orch.Paths, ag.Name, m.orch.Sessions.IsNoMemory()))
+		paths := m.orch.Paths.Snapshot()
+		noMemory := m.orch.Sessions.IsNoMemory()
+		render := func() cmdOutputMsg {
+			if cmd == "/skills" {
+				return cmdOutputMsg{title: uiText("skills"), text: memory.AgentSkills(paths, ag)}
+			}
+			return cmdOutputMsg{title: uiText("memory"), text: memory.AgentPromptSections(paths, ag, noMemory)}
+		}
+		if ag.LocalSkills {
+			return func() tea.Msg { return render() }, false
+		}
+		result := render()
+		m.appendLog(result.title, result.text)
 		return nil, false
 
 	case "/mood":

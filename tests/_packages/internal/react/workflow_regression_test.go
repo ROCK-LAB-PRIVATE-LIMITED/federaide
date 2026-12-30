@@ -25,6 +25,14 @@ func TestRegressionToolWorkflows(t *testing.T) {
 	}
 	am := session.NewAgentManager(p, ks)
 	a := config.DefaultAgentConfig("Rita")
+	a.LocalSkills = true
+	skill := filepath.Join(home, ".agents", "skills", "example")
+	if err := os.MkdirAll(skill, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(skill, "SKILL.md"), []byte("local guide"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	if err = am.SaveAgent(a); err != nil {
 		t.Fatal(err)
 	}
@@ -53,6 +61,8 @@ func TestRegressionToolWorkflows(t *testing.T) {
 		{"save_skill", map[string]any{"skill_name": "notes", "content": "use headings"}, "saved"},
 		{"read_skill", map[string]any{"skill_name": "notes"}, "use headings"},
 		{"list_skills", nil, "notes"},
+		{"list_skills", nil, "local:example"},
+		{"read_skill", map[string]any{"skill_name": "local:example"}, "local guide"},
 	} {
 		if out := invoke(tc.name, tc.args); !strings.Contains(out, tc.want) {
 			t.Error(tc.name, out)
@@ -73,6 +83,9 @@ func TestRegressionToolWorkflows(t *testing.T) {
 	}
 	if _, ok := reg.Tool("save_skill"); ok {
 		t.Fatal("inherited unapproved tool")
+	}
+	if got := invoke("read_skill", map[string]any{"skill_name": "local:example"}); got != "local guide" {
+		t.Fatal(got)
 	}
 	if got := invoke("read_skill", map[string]any{"skill_name": "notes"}); !strings.Contains(got, "use headings") {
 		t.Fatal(got)

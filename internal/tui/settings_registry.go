@@ -1024,6 +1024,24 @@ var agentSettingSpecs = []agentSettingSpec{
 			return agentSettingResult{message: fmt.Sprintf("%s token_equivalent_char_number = %.2f", target.Name, f)}
 		},
 	},
+	{key: "local_skills",
+		completion: func(ag config.AgentConfig, _ CompletionContext) cmdNode {
+			return cmdNode{Desc: fmt.Sprintf(uiText("local_skills_cur"), settingBoolText(ag.LocalSkills)), NeedsArg: true,
+				Children: settingBoolOptions(uiText("command_local_skills_yes"), uiText("command_local_skills_no"))}
+		},
+		format: func(ag config.AgentConfig, _ bool, _ bool) string { return settingBoolText(ag.LocalSkills) },
+		apply: func(edit agentSettingEdit) agentSettingResult {
+			m := edit.model
+			target := edit.agent
+			val := edit.value
+			b, ok := parseBoolFlag(val)
+			if !ok {
+				return agentSettingResult{cmd: m.showToast(toastError, uiText("command_choose_yes_or_no")), done: true}
+			}
+			target.LocalSkills = b
+			return agentSettingResult{message: fmt.Sprintf(uiText("agent_setting_updated"), target.Name, edit.key, settingBoolText(b))}
+		},
+	},
 	{key: "enable_emotions",
 		completion: func(ag config.AgentConfig, _ CompletionContext) cmdNode {
 			return cmdNode{Desc: fmt.Sprintf(uiText("inner_life_enabled_cur_s"), settingBoolText(ag.EnableEmotions)), NeedsArg: true,

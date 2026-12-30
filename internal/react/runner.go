@@ -365,6 +365,9 @@ func BuildToolRegistry(
 			fn: func(_ context.Context, args map[string]any) string {
 				sn, _ := args["skill_name"].(string)
 				c, _ := args["content"].(string)
+				if agent.LocalSkills && memory.IsLocalSkill(sn) {
+					return i18n.T("local_skill_readonly", "Local playbooks are read-only.")
+				}
 				return memory.SaveSkill(paths, agent.Name, sn, c)
 			},
 		},
@@ -385,6 +388,9 @@ func BuildToolRegistry(
 			},
 			fn: func(_ context.Context, args map[string]any) string {
 				sn, _ := args["skill_name"].(string)
+				if agent.LocalSkills && memory.IsLocalSkill(sn) {
+					return memory.ReadLocalSkill(paths, agent, sn)
+				}
 				if definition, ok := library.Describe(sn); ok {
 					return definition
 				}
@@ -408,6 +414,9 @@ func BuildToolRegistry(
 			},
 			fn: func(_ context.Context, args map[string]any) string {
 				sn, _ := args["skill_name"].(string)
+				if agent.LocalSkills && memory.IsLocalSkill(sn) {
+					return i18n.T("local_skill_readonly", "Local playbooks are read-only.")
+				}
 				return memory.DeletePassiveSkill(paths, agent.Name, sn)
 			},
 		},
@@ -421,7 +430,7 @@ func BuildToolRegistry(
 				},
 			},
 			fn: func(_ context.Context, _ map[string]any) string {
-				return memory.ListSkills(paths, agent.Name)
+				return memory.AgentSkills(paths, agent)
 			},
 		},
 		{
@@ -443,6 +452,9 @@ func BuildToolRegistry(
 			},
 			fn: func(_ context.Context, args map[string]any) string {
 				sn, _ := args["skill_name"].(string)
+				if agent.LocalSkills && memory.IsLocalSkill(sn) {
+					return i18n.T("local_skill_readonly", "Local playbooks are read-only.")
+				}
 				ts, _ := args["task_summary"].(string)
 				ss, _ := args["successful_steps"].(string)
 				var allAgents []config.AgentConfig

@@ -327,12 +327,15 @@ func (r *Runner) scheduledRegistry() (*ToolRegistry, error) {
 		case "list_skills":
 			def = scheduleToolDefinition(name, i18n.T("list_active_and_passive_skills", "List the active agent's executable skills and playbooks"))
 			exec = func(_ context.Context, _ map[string]any) (string, error) {
-				return memory.ListSkills(r.paths, agent.Name), nil
+				return memory.AgentSkills(r.paths, agent), nil
 			}
 		case "read_skill":
 			def = scheduleToolDefinition(name, i18n.T("schedule_tool_read_skill", "Read a named playbook or skill definition from this agent's library."), "skill_name")
 			exec = func(_ context.Context, args map[string]any) (string, error) {
 				name, _ := args["skill_name"].(string)
+				if agent.LocalSkills && memory.IsLocalSkill(name) {
+					return memory.ReadLocalSkill(r.paths, agent, name), nil
+				}
 				return r.readScheduledSkill(agent.Name, name)
 			}
 		case commonSkillsTool:

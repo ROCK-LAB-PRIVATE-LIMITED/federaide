@@ -742,7 +742,7 @@ func buildSystemPrompt(paths *config.Paths, host config.AgentConfig, allAgents [
 			host.Backstory, genderDesc, genderDesc, body)
 	}
 
-	prompt += memory.FormatPromptSections(paths, host.Name, noMemory)
+	prompt += memory.AgentPromptSections(paths, host, noMemory)
 	prompt += affect.GetSystemPromptSection(paths, host, noAffect)
 
 	wsRoot := paths.WorkspaceDir()
