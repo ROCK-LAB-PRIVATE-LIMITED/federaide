@@ -53,20 +53,20 @@ func (o *Orchestrator) initTeamGit() {
 		}
 		ok, _, conflict := teamgit.SyncWithConflict(ctx, o.Paths, o.Keystore, o.DB, "pull", teamDir, o.alertFn(), nil)
 		if ok && ctx.Err() == nil {
-			o.refreshTeamAfterPull()
+			o.refreshTeamAfterPull(ctx)
 		}
 		o.notifyTeamConflict(ctx, conflict)
 	})
 }
 
-func (o *Orchestrator) refreshTeamAfterPull() {
+func (o *Orchestrator) refreshTeamAfterPull(ctx context.Context) {
 	o.Agents.LoadAgents()
 	o.turnLock.Lock()
 	if _, ok := o.Agents.GetAgent(o.activeAgent.Name); !ok {
 		o.activeAgent = defaultAgent(o.Agents)
 	}
 	o.turnLock.Unlock()
-	o.Sessions.SyncAllSessions()
+	o.Sessions.SyncAllSessionsContext(ctx)
 }
 
 // Only published turns belong in the team snapshot. Private branches
@@ -109,7 +109,7 @@ func (o *Orchestrator) TeamGitAction(dir, action string, expected *teamgit.Confl
 	defer o.teamGitWorkers.Done()
 	ok, detail, c := teamgit.SyncWithConflict(ctx, o.Paths, o.Keystore, o.DB, action, dir, o.alertFn(), expected)
 	if ok && action != "force-push" && ctx.Err() == nil {
-		o.refreshTeamAfterPull()
+		o.refreshTeamAfterPull(ctx)
 	}
 	return ok, detail, c
 }

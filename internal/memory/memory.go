@@ -759,6 +759,10 @@ func (e *Engine) HistoryIndexer() HistoryIndexer {
 }
 
 func (e HistoryIndexer) IndexHistoryMessage(agentName, sessionID string, messageIdx int, role, text, modelName string, affectSnapshot *affect.AffectSnapshot) {
+	e.indexHistoryMessage(context.Background(), agentName, sessionID, messageIdx, role, text, modelName, affectSnapshot)
+}
+
+func (e HistoryIndexer) indexHistoryMessage(parent context.Context, agentName, sessionID string, messageIdx int, role, text, modelName string, affectSnapshot *affect.AffectSnapshot) {
 	defer worker.Recover(nil)
 	if !e.CanEmbed() || strings.TrimSpace(text) == "" || strings.HasPrefix(sessionID, "sess_nomem_") {
 		return
@@ -766,21 +770,25 @@ func (e HistoryIndexer) IndexHistoryMessage(agentName, sessionID string, message
 	provider, resolvedModel, _, _, _, _ := e.resolveEmbeddingConfig(modelName)
 	if provider == "local" {
 		// Prepare the model before starting the short per-message deadline.
-		ctx, cancel := context.WithTimeout(context.Background(), embeddingModelDownloadTimeout)
+		ctx, cancel := context.WithTimeout(parent, embeddingModelDownloadTimeout)
 		_, err := e.getEncoder(ctx, resolvedModel)
 		cancel()
 		if err != nil {
 			return
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 15*time.Second)
 	defer cancel()
 	_ = e.indexMessageErr(ctx, agentName, sessionID, messageIdx, text, modelName, messageSpeaker(agentName, role, text), affectSnapshot, 0, nil)
 }
 
 func (e HistoryIndexer) SyncHistoryMessage(agent, sess string, idx int, role, text string, snapshot *affect.AffectSnapshot) {
+	e.SyncHistoryMessageContext(context.Background(), agent, sess, idx, role, text, snapshot)
+}
+
+func (e HistoryIndexer) SyncHistoryMessageContext(parent context.Context, agent, sess string, idx int, role, text string, snapshot *affect.AffectSnapshot) {
 	if indexed, missing := e.indexStatus(agent, sess, idx); !indexed {
-		e.IndexHistoryMessage(agent, sess, idx, role, text, "", snapshot)
+		e.indexHistoryMessage(parent, agent, sess, idx, role, text, "", snapshot)
 	} else if missing {
 		e.backfillSpeaker(agent, sess, idx, role, text)
 	}

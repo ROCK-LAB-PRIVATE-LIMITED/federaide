@@ -1412,6 +1412,11 @@ func (sm *SessionManager) BroadcastTurn(senderName string, isAI bool, msg Histor
 }
 
 func (sm *SessionManager) SyncAllSessions() {
+	sm.SyncAllSessionsContext(context.Background())
+}
+
+// A team switch cancels post-pull indexing before reconnecting the database.
+func (sm *SessionManager) SyncAllSessionsContext(ctx context.Context) {
 	defer worker.Recover(nil)
 	var indexer memory.HistoryIndexer
 	if sm.mem != nil {
@@ -1419,11 +1424,17 @@ func (sm *SessionManager) SyncAllSessions() {
 	}
 
 	for _, sDir := range []string{sm.paths.SessionsDir(), sm.paths.NoMemSessionsDir()} {
+		if ctx.Err() != nil {
+			return
+		}
 		entries, err := os.ReadDir(sDir)
 		if err != nil {
 			continue
 		}
 		for _, ent := range entries {
+			if ctx.Err() != nil {
+				return
+			}
 			name := ent.Name()
 			if ent.IsDir() || !strings.HasSuffix(name, ".json") {
 				continue
@@ -1450,13 +1461,19 @@ func (sm *SessionManager) SyncAllSessions() {
 				continue
 			}
 			for idx, msg := range history {
+				if ctx.Err() != nil {
+					return
+				}
 				if msg.Role == "system" {
 					continue
 				}
 				if sDir == sm.paths.SessionsDir() && sm.mem != nil && sm.mem.CanEmbed() && strings.TrimSpace(msg.Content) != "" {
-					indexer.SyncHistoryMessage(agentName, sessionID, idx, msg.Role, msg.Content, msg.AffectSnapshot)
+					indexer.SyncHistoryMessageContext(ctx, agentName, sessionID, idx, msg.Role, msg.Content, msg.AffectSnapshot)
 				}
 				for _, out := range msg.ToolOutputs {
+					if ctx.Err() != nil {
+						return
+					}
 					if out.GlobalID != 0 {
 						_ = sm.db.InsertToolResultIgnore(out.GlobalID, sessionID, agentName, out.Name, out.Args, out.Content, out.Timestamp)
 					}

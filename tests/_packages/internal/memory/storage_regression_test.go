@@ -196,3 +196,35 @@ func TestLegacySpeakerMigration(t *testing.T) {
 		t.Fatal("assistant's quoted intercom changed its speaker")
 	}
 }
+
+func TestCanceledPullDoesNotWaitForLocalEncoder(t *testing.T) {
+	regPaths(t)
+	g := config.LoadGlobalSettings()
+	g.EmbeddingProvider = "local"
+	if err := config.SaveGlobalSettings(g); err != nil {
+		t.Fatal(err)
+	}
+	e, err := NewEngine(filepath.Join(t.TempDir(), "memory.db"), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	if !e.CanEmbed() {
+		t.Skip("local embeddings unavailable")
+	}
+	// Simulate another scan already preparing the local model.
+	e.encoderLoad <- struct{}{}
+	defer func() { <-e.encoderLoad }()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		e.HistoryIndexer().SyncHistoryMessageContext(ctx, "Maya", "sess_123", 0, "user", "Hello", nil)
+	}()
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("canceled pull still waiting on local encoder")
+	}
+}

@@ -2,6 +2,8 @@ package orchestrator
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -84,5 +86,53 @@ func TestTeamPullWaitsForUnlock(t *testing.T) {
 	}
 	if got, err := os.ReadFile(filepath.Join(here, "README.md")); err != nil || string(got) != "local identity" {
 		t.Fatal("local change missing after pull", err)
+	}
+
+	// A pull may still be indexing messages when the user switches teams.
+	started, release := make(chan struct{}, 1), make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer server.Close()
+	defer close(release)
+	g = config.LoadGlobalSettings()
+	g.EmbeddingProvider = "openai"
+	g.EmbeddingBaseURL = server.URL + "/v1"
+	if err := config.SaveGlobalSettings(g); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(paths.SessionsDir(), "sess_123_Maya.json"), []byte(`[{"role":"user","content":"A message to index."}]`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	pulled := make(chan string, 1)
+	go func() { _, detail, _ := o.TeamGitAction(here, "pull", nil); pulled <- detail }()
+	select {
+	case <-started:
+	case msg := <-pulled:
+		t.Fatal("pull finished without indexing", msg)
+	case <-time.After(10 * time.Second):
+		t.Fatal("indexing never started")
+	}
+	bravo := t.TempDir()
+	switched := make(chan error, 1)
+	go func() { switched <- o.SwitchTeam(bravo, "Bravo") }()
+	select {
+	case err := <-switched:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Error("switch blocked by post-pull indexing")
+		return
+	}
+	if o.Paths.TeamDir() != bravo {
+		t.Fatal("did not activate Bravo")
 	}
 }
