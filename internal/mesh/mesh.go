@@ -236,6 +236,67 @@ func SyncRelayRepo(paths *config.Paths, ks *config.Keystore, teamDir string, onA
 	return syncRelayRepoLocked(paths, ks, teamDir, onAlert)
 }
 
+// Fetch all heads so an empty relay is distinguishable from a failed fetch.
+// A clone made before the first publication may have a different local
+// branch name from the first publisher.
+func refreshRelay(ks *config.Keystore, teamDir, dir, remote, user string, alert func(string)) (string, bool) {
+	git := func(args ...string) (string, error) {
+		out, err := runRelayGit(dir, nil, 15*time.Second, args...)
+		return strings.TrimSpace(out), err
+	}
+	origin, err := git("config", "--local", "--get", "remote.origin.url")
+	if err != nil || origin != remote {
+		return "", false
+	}
+	branch, err := git("symbolic-ref", "--short", "HEAD")
+	if err != nil {
+		return "", false
+	}
+	if _, err := runRelayRemote(ks, teamDir, dir, remote, user, alert, 30*time.Second, []string{"fetch", "--prune", "--no-tags"}, "+refs/heads/*:refs/remotes/origin/*"); err != nil {
+		return "", false
+	}
+	refs, err := git("for-each-ref", "--format=%(refname:strip=3)", "refs/remotes/origin/")
+	if err != nil {
+		return "", false
+	}
+	var heads []string
+	for _, name := range strings.Fields(refs) {
+		if name != "HEAD" {
+			heads = append(heads, name)
+		}
+	}
+	if len(heads) == 0 {
+		return branch, true
+	}
+	if len(heads) == 1 {
+		branch = heads[0]
+	}
+	target := "refs/remotes/origin/" + branch
+	args := []string{"-c", "user.name=FED-LITE-Mesh", "-c", "user.email=mesh@local", "-c", "credential.helper=", "merge", "--no-edit", "-X", "theirs"}
+	if _, err = git(append(args, target)...); err == nil {
+		return branch, true
+	}
+	// Independently initialized empty clones can have unrelated roots.
+	// Never retry a conflict or combine arbitrary repository histories.
+	if _, err := git("merge-base", "HEAD", target); err == nil {
+		return "", false
+	}
+	roots, err := git("log", "--max-parents=0", "--format=%H", "HEAD")
+	if err != nil || len(strings.Fields(roots)) != 1 {
+		return "", false
+	}
+	files, err := git("ls-tree", "-r", "--name-only", roots)
+	if err != nil || files != ".gitignore" {
+		return "", false
+	}
+	initial, err := git("show", roots+":.gitignore")
+	if err != nil || initial != "*.processed" {
+		return "", false
+	}
+	_, err = git(append(args, "--allow-unrelated-histories", target)...)
+	return branch, err == nil
+}
+
 func syncRelayRepoLocked(paths *config.Paths, ks *config.Keystore, teamDir string, onAlert func(string)) bool {
 	if teamDir == "" {
 		teamDir = paths.TeamDir()
@@ -246,6 +307,20 @@ func syncRelayRepoLocked(paths *config.Paths, ks *config.Keystore, teamDir strin
 	}
 	relayDir := RelayLocalDir(paths, teamDir)
 	gitDir := filepath.Join(relayDir, ".git")
+	// A URL edit must never publish the previous relay's history to the
+	// new destination. Retain the old checkout in case it has unsent work.
+	if _, err := os.Stat(gitDir); err == nil {
+		origin, err := runRelayGit(relayDir, nil, 10*time.Second, "config", "--local", "--get", "remote.origin.url")
+		if err != nil {
+			return false
+		}
+		if strings.TrimSpace(origin) != relayURL {
+			backup, err := os.MkdirTemp(filepath.Dir(relayDir), ".previous-relay-")
+			if err != nil || os.Rename(relayDir, filepath.Join(backup, "checkout")) != nil {
+				return false
+			}
+		}
+	}
 	if _, err := os.Stat(gitDir); os.IsNotExist(err) {
 		_ = os.RemoveAll(relayDir)
 		if err := os.MkdirAll(relayDir, 0o755); err != nil {
@@ -254,24 +329,35 @@ func syncRelayRepoLocked(paths *config.Paths, ks *config.Keystore, teamDir strin
 		if _, cErr := runRelayRemote(ks, teamDir, "", relayURL, user, onAlert, 45*time.Second, []string{"clone"}, relayDir); cErr != nil {
 			return false
 		}
-		_, _ = runRelayGit(relayDir, nil, 10*time.Second, "remote", "set-url", "origin", relayURL)
-		_, _ = runRelayGit(relayDir, nil, 10*time.Second, "config", "user.name", "FED-LITE-Mesh")
-		_, _ = runRelayGit(relayDir, nil, 10*time.Second, "config", "user.email", "mesh@local")
+		if _, err := runRelayGit(relayDir, nil, 10*time.Second, "remote", "set-url", "origin", relayURL); err != nil {
+			return false
+		}
+		if _, err := runRelayGit(relayDir, nil, 10*time.Second, "config", "user.name", "FED-LITE-Mesh"); err != nil {
+			return false
+		}
+		if _, err := runRelayGit(relayDir, nil, 10*time.Second, "config", "user.email", "mesh@local"); err != nil {
+			return false
+		}
+		// Clone may succeed without checking out anything if the server's
+		// default branch is missing. Resolve the published branch now.
+		if _, err := runRelayGit(relayDir, nil, 10*time.Second, "rev-parse", "--verify", "HEAD"); err != nil {
+			if _, ok := refreshRelay(ks, teamDir, relayDir, relayURL, user, onAlert); !ok {
+				return false
+			}
+		}
 	} else {
-		_, _ = runRelayGit(relayDir, nil, 10*time.Second, "add", "-A")
-		if st, err := runRelayGit(relayDir, nil, 10*time.Second, "status", "--porcelain"); err == nil && strings.TrimSpace(st) != "" {
+		if _, err := runRelayGit(relayDir, nil, 10*time.Second, "add", "-A"); err != nil {
+			return false
+		}
+		if st, err := runRelayGit(relayDir, nil, 10*time.Second, "status", "--porcelain"); err != nil {
+			return false
+		} else if strings.TrimSpace(st) != "" {
 			if err := gitrepo.CommitTeamState(context.Background(), relayDir, ks, "FED-LITE-Mesh", "Local relay state commit"); err != nil {
 				return false
 			}
 		}
-		branch := "main"
-		if br, err := runRelayGit(relayDir, nil, 10*time.Second, "rev-parse", "--abbrev-ref", "HEAD"); err == nil {
-			if b := strings.TrimSpace(br); b != "" && b != "HEAD" {
-				branch = b
-			}
-		}
-		if _, err := runRelayRemote(ks, teamDir, relayDir, relayURL, user, onAlert, 30*time.Second, []string{"fetch"}, branch); err == nil {
-			_, _ = runRelayGit(relayDir, nil, 15*time.Second, "-c", "user.name=FED-LITE-Mesh", "-c", "user.email=mesh@local", "-c", "credential.helper=", "merge", "--no-edit", "-X", "theirs", "FETCH_HEAD")
+		if _, ok := refreshRelay(ks, teamDir, relayDir, relayURL, user, onAlert); !ok {
+			return false
 		}
 	}
 
@@ -301,17 +387,16 @@ func pushRelayRepoLocked(paths *config.Paths, ks *config.Keystore, teamDir strin
 	if _, err := os.Stat(relayDir); os.IsNotExist(err) {
 		return false
 	}
-	branch := "main"
-	if br, err := runRelayGit(relayDir, nil, 10*time.Second, "rev-parse", "--abbrev-ref", "HEAD"); err == nil {
-		if b := strings.TrimSpace(br); b != "" && b != "HEAD" {
-			branch = b
-		}
+	branch, ok := refreshRelay(ks, teamDir, relayDir, relayURL, user, onAlert)
+	if !ok {
+		return false
 	}
-	if _, err := runRelayRemote(ks, teamDir, relayDir, relayURL, user, onAlert, 30*time.Second, []string{"fetch"}, branch); err == nil {
-		_, _ = runRelayGit(relayDir, nil, 15*time.Second, "-c", "user.name=FED-LITE-Mesh", "-c", "user.email=mesh@local", "-c", "credential.helper=", "merge", "--no-edit", "-X", "theirs", "FETCH_HEAD")
+	if _, err := runRelayGit(relayDir, nil, 15*time.Second, "add", "."); err != nil {
+		return false
 	}
-	_, _ = runRelayGit(relayDir, nil, 15*time.Second, "add", ".")
-	if st, err := runRelayGit(relayDir, nil, 10*time.Second, "status", "--porcelain"); err == nil && strings.TrimSpace(st) != "" {
+	if st, err := runRelayGit(relayDir, nil, 10*time.Second, "status", "--porcelain"); err != nil {
+		return false
+	} else if strings.TrimSpace(st) != "" {
 		if err := gitrepo.CommitTeamState(context.Background(), relayDir, ks, "FED-LITE-Mesh", "Mesh State Update"); err != nil {
 			return false
 		}
@@ -368,8 +453,12 @@ func PublishTeamManifest(paths *config.Paths, ks *config.Keystore, myTeam, readm
 	}
 
 	relayTeamDir := filepath.Join(relayDir, "teams", myTeam)
-	_ = os.MkdirAll(relayTeamDir, 0o755)
-	_ = os.WriteFile(filepath.Join(relayTeamDir, "README.md"), []byte(readmeContent), 0o644)
+	if err := os.MkdirAll(relayTeamDir, 0755); err != nil {
+		return false
+	}
+	if err := os.WriteFile(filepath.Join(relayTeamDir, "README.md"), []byte(readmeContent), 0644); err != nil {
+		return false
+	}
 
 	seed, err := GetOrCreateSeed(paths, ks, teamDir)
 	if err != nil {
@@ -385,7 +474,9 @@ func PublishTeamManifest(paths *config.Paths, ks *config.Keystore, myTeam, readm
 		"updated_at": float64(time.Now().Unix()),
 	}
 	b, _ := json.MarshalIndent(manifest, "", "    ")
-	_ = os.WriteFile(filepath.Join(relayTeamDir, "identity.json"), b, 0o644)
+	if err := os.WriteFile(filepath.Join(relayTeamDir, "identity.json"), b, 0644); err != nil {
+		return false
+	}
 	return pushRelayRepoLocked(paths, ks, teamDir, onAlert)
 }
 

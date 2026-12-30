@@ -127,3 +127,44 @@ func TestDispatchBoundaries(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRelayTwoEarlyClones(t *testing.T) {
+	base, root := fixtures.GitService(t)
+	newTeam := func(name string) (*config.Paths, *config.Keystore) {
+		p := config.NewPaths(t.TempDir())
+		p.SetTeamDir(filepath.Join(os.Getenv("HOME"), name))
+		ks := config.NewKeystore(p, false)
+		if err := ks.Unlock("fixture"); err != nil {
+			t.Fatal(err)
+		}
+		if err := SaveRelayRemote(p, ks, base+"/relay.git", "tester", []byte("fixture-only"), ""); err != nil {
+			t.Fatal(err)
+		}
+		if !SyncRelayRepo(p, ks, "", nil) {
+			t.Fatal("initial sync", name)
+		}
+		return p, ks
+	}
+	t.Setenv("GIT_COMMITTER_DATE", "2026-01-01T00:01:00Z")
+	a, ak := newTeam("Terminal")
+	t.Setenv("GIT_COMMITTER_DATE", "2026-01-02T00:01:00Z")
+	b, bk := newTeam("Mobile")
+	if !PublishTeamManifest(a, ak, "Terminal", "Terminal identity", "", "", nil) {
+		t.Fatal("first publish")
+	}
+	if !SyncRelayRepo(b, bk, "", nil) || strings.Join(PeerTeamNames(b, ""), ",") != "Terminal" {
+		t.Fatal("missing terminal peer", PeerTeamNames(b, ""))
+	}
+	if !PublishTeamManifest(b, bk, "Mobile", "Mobile identity", "", "", nil) {
+		t.Fatal("second publish")
+	}
+	if !SyncRelayRepo(a, ak, "", nil) || strings.Join(PeerTeamNames(a, ""), ",") != "Mobile" {
+		t.Fatal("missing mobile peer")
+	}
+	if err := os.Rename(filepath.Join(root, "relay.git"), filepath.Join(root, "offline.git")); err != nil {
+		t.Fatal(err)
+	}
+	if SyncRelayRepo(b, bk, "", nil) {
+		t.Fatal("reported success after failed fetch")
+	}
+}
