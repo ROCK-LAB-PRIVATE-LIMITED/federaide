@@ -146,3 +146,50 @@ func TestPublicTeamRejectedBeforeSaveAndAfterVisibilityChange(t *testing.T) {
 		t.Fatal("workspace checked", err)
 	}
 }
+
+func TestTeamGitInitFailureAndRetry(t *testing.T) {
+	base, _ := fixtures.GitService(t)
+	p := config.NewPaths(t.TempDir())
+	ks := config.NewKeystore(p, false)
+	if err := ks.Unlock("fixture"); err != nil {
+		t.Fatal(err)
+	}
+	dir := p.TeamDir()
+	url := base + "/team.git"
+	save := func() error { return teamgit.SaveTeamGitRemote(p, ks, url, "tester", []byte("fixture-only"), dir) }
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\necho 'fatal: fixture permission denied' >&2\nexit 128\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	path := os.Getenv("PATH")
+	t.Setenv("PATH", bin)
+	check := func(detail string) {
+		t.Helper()
+		if !strings.Contains(detail, "git init") || !strings.Contains(detail, "fixture permission denied") || strings.Contains(detail, url) || strings.Contains(detail, "fixture-only") {
+			t.Fatalf("incorrect diagnostic %q", detail)
+		}
+	}
+	if err := save(); err == nil {
+		t.Fatal("claimed to save after failed init")
+	} else {
+		check(err.Error())
+	}
+	ts := p.LoadTeamSettingsAt(dir)
+	if ts.RemoteURL != "" {
+		t.Fatal("saved remote after failed init")
+	}
+	// Older releases could store the remote despite a failed git init.
+	ts.RemoteURL = url
+	if err := p.SaveTeamSettingsAt(dir, ts); err != nil {
+		t.Fatal(err)
+	}
+	_, detail := teamgit.SyncTeamRemote(p, ks, nil, "sync", dir, nil)
+	check(detail)
+	t.Setenv("PATH", path)
+	if err := save(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".git", "HEAD")); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -87,24 +87,48 @@ func InitTeamGitRepo(teamDir string, ks *config.Keystore, db *store.DB) bool {
 	commitMu.Lock()
 	defer commitMu.Unlock()
 
-	_ = os.MkdirAll(teamDir, 0o755)
+	// Git is optional at startup. Explicit save and sync retry with diagnostics.
+	existing, _ := ensureTeamRepo(teamDir, ks, db)
+	return existing
+}
+
+// Caller holds commitMu. Never stage files if creating the ignore list or
+// initializing the team repository failed (Git could find a parent repo).
+func ensureTeamRepo(teamDir string, ks *config.Keystore, db *store.DB) (bool, error) {
+	if err := os.MkdirAll(teamDir, 0755); err != nil {
+		return false, err
+	}
 	giPath := filepath.Join(teamDir, ".gitignore")
 	if _, err := os.Stat(giPath); os.IsNotExist(err) {
-		_ = os.WriteFile(giPath, []byte(defaultGitignore), 0o644)
+		if err := os.WriteFile(giPath, []byte(defaultGitignore), 0644); err != nil {
+			return false, err
+		}
+	} else if err != nil {
+		return false, err
 	}
-
-	if _, err := os.Stat(filepath.Join(teamDir, ".git")); !os.IsNotExist(err) {
-		return err == nil
+	dotGit := filepath.Join(teamDir, ".git")
+	if _, err := os.Stat(dotGit); !os.IsNotExist(err) {
+		return err == nil, err
 	}
-	runGit(teamDir, nil, "init")
-	runGit(teamDir, nil, "config", "user.name", "FED-LITE")
-	runGit(teamDir, nil, "config", "user.email", "harness@local")
+	if out, err := runGit(teamDir, nil, "init"); err != nil {
+		// Only init runs before any remote or credentials are supplied.
+		return false, fmt.Errorf("git init: %w %s", err, strings.TrimSpace(out))
+	}
+	if _, err := os.Stat(dotGit); err != nil {
+		return false, fmt.Errorf("git init: %w", err)
+	}
+	for _, pair := range [][2]string{{"user.name", "FED-LITE"}, {"user.email", "harness@local"}} {
+		if _, err := runGit(teamDir, nil, "config", pair[0], pair[1]); err != nil {
+			return false, fmt.Errorf("git config %s: %w", pair[0], err)
+		}
+	}
 	if db != nil {
 		_ = db.FlushWAL()
 	}
-	runGit(teamDir, nil, "add", ".")
-	_ = gitrepo.CommitTeamState(context.Background(), teamDir, ks, "FED-LITE", "Initial baseline state")
-	return false
+	if _, err := runGit(teamDir, nil, "add", "."); err != nil {
+		return false, fmt.Errorf("git add: %w", err)
+	}
+	return false, gitrepo.CommitTeamState(context.Background(), teamDir, ks, "FED-LITE", "Initial baseline state")
 }
 
 func runGit(dir string, env []string, args ...string) (string, error) {
@@ -176,26 +200,31 @@ func (r CheckedRemote) Save(paths *config.Paths, ks *config.Keystore, username s
 		teamDir = paths.TeamDir()
 	}
 	cleanURL := r.url
+	if cleanURL != "" {
+		commitMu.Lock()
+		defer commitMu.Unlock()
+		if _, err := ensureTeamRepo(teamDir, ks, nil); err != nil {
+			return err
+		}
+		out, err := runGit(teamDir, nil, "remote")
+		if err != nil {
+			return fmt.Errorf("git remote: %w", err)
+		}
+		action := "add"
+		for _, name := range strings.Fields(out) {
+			if name == "origin" {
+				action = "set-url"
+				break
+			}
+		}
+		if _, err = runGit(teamDir, nil, "remote", action, "origin", cleanURL); err != nil {
+			return fmt.Errorf("git remote %s: %w", action, err)
+		}
+	}
 	ts := paths.LoadTeamSettingsAt(teamDir)
 	ts.RemoteURL = cleanURL
 	if err := paths.SaveTeamSettingsAt(teamDir, ts); err != nil {
 		return err
-	}
-
-	if _, err := os.Stat(filepath.Join(teamDir, ".git")); err == nil && cleanURL != "" {
-		out, _ := runGit(teamDir, nil, "remote")
-		hasOrigin := false
-		for _, r := range strings.Fields(out) {
-			if r == "origin" {
-				hasOrigin = true
-				break
-			}
-		}
-		if hasOrigin {
-			_, _ = runGit(teamDir, nil, "remote", "set-url", "origin", cleanURL)
-		} else {
-			_, _ = runGit(teamDir, nil, "remote", "add", "origin", cleanURL)
-		}
 	}
 
 	tag := config.TeamTagForDir(teamDir)
@@ -301,10 +330,6 @@ func syncTeamRemote(ctx context.Context, paths *config.Paths, ks *config.Keystor
 	if teamDir == "" {
 		teamDir = paths.TeamDir()
 	}
-	if _, err := os.Stat(filepath.Join(teamDir, ".git")); os.IsNotExist(err) {
-		return false, "Git repository not initialized."
-	}
-
 	remoteURL, username := TeamGitRemote(paths, ks, teamDir)
 	if remoteURL == "" {
 		return false, "Remote URL not configured."
@@ -315,6 +340,17 @@ func syncTeamRemote(ctx context.Context, paths *config.Paths, ks *config.Keystor
 	resolving := expected != nil && (action == "force-push" || action == "hard-reset-remote")
 	if expected != nil && (expected.Dir != teamDir || expected.url != remoteURL || (resolving && !expected.unchanged())) {
 		return false, staleConflict()
+	}
+	if _, err := os.Stat(filepath.Join(teamDir, ".git")); err != nil {
+		if expected != nil {
+			return false, staleConflict()
+		}
+		if !os.IsNotExist(err) {
+			return false, err.Error()
+		}
+		if _, err := ensureTeamRepo(teamDir, ks, db); err != nil {
+			return false, err.Error()
+		}
 	}
 	if hasUnmergedIndex(teamDir) {
 		return false, "CONFLICT"

@@ -71,9 +71,6 @@ func (o *Orchestrator) prepareTeam(dir string, s *TeamSetup) error {
 		return err
 	}
 	if r := s.Team; r.URL != "" {
-		if !s.Restore {
-			teamgit.InitTeamGitRepo(dir, o.Keystore, nil)
-		}
 		if err := checked.Save(o.Paths, o.Keystore, r.Username, r.PAT, dir); err != nil {
 			return err
 		}
