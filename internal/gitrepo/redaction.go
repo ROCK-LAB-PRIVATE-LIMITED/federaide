@@ -15,6 +15,7 @@ import (
 
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/i18n"
+	"github.com/rock-lab/fedlite/internal/termux"
 )
 
 func guardedGit(ctx context.Context, dir string, input []byte, args ...string) *exec.Cmd {
@@ -28,6 +29,7 @@ func guardedGit(ctx context.Context, dir string, input []byte, args ...string) *
 		}
 	}
 	cmd.Env = append(cmd.Env, "GIT_NO_REPLACE_OBJECTS=1")
+	termux.PrepareGit(ctx, cmd)
 	return cmd
 }
 

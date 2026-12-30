@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/rock-lab/fedlite/internal/termux"
 )
 
 type terminalGitFile struct {
@@ -59,18 +61,10 @@ func runTerminalGit(ctx context.Context, dir string, stdout io.Writer, args ...s
 	}
 	gitArgs := append(options, args...)
 	env := append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
-	run := func(executable string, args, env []string) error {
-		cmd := exec.CommandContext(ctx, executable, args...)
-		cmd.Dir, cmd.Env, cmd.Stdout = dir, env, stdout
-		return cmd.Run()
-	}
-	err := run("git", gitArgs, env)
-	if runtime.GOOS == "android" {
-		if linker, path := TermuxExecLauncher(err); linker != "" {
-			err = run(linker, append([]string{path}, gitArgs...), append(env, "TERMUX_EXEC__PROC_SELF_EXE="+path))
-		}
-	}
-	return err
+	cmd := exec.CommandContext(ctx, "git", gitArgs...)
+	cmd.Dir, cmd.Env, cmd.Stdout = dir, env, stdout
+	termux.PrepareGit(ctx, cmd)
+	return cmd.Run()
 }
 
 func terminalGitBefore(ctx context.Context, dir string) *terminalGitState {

@@ -33,6 +33,7 @@ import (
 	"github.com/rock-lab/fedlite/internal/gitrepo"
 	"github.com/rock-lab/fedlite/internal/i18n"
 	"github.com/rock-lab/fedlite/internal/store"
+	"github.com/rock-lab/fedlite/internal/termux"
 )
 
 var commitMu sync.Mutex
@@ -139,6 +140,7 @@ func runGit(dir string, env []string, args ...string) (string, error) {
 	if env != nil {
 		cmd.Env = env
 	}
+	termux.PrepareGit(ctx, cmd)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }

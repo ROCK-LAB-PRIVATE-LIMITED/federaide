@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/rock-lab/fedlite/internal/i18n"
+	"github.com/rock-lab/fedlite/internal/termux"
 )
 
 const HistoryPage = 80
@@ -126,6 +127,7 @@ func (r Repository) run(ctx context.Context, args ...string) (string, bool, erro
 	buf := &boundedOutput{limit: r.outputLimit()}
 	stderr := &boundedOutput{limit: 16 << 10}
 	cmd.Stdout, cmd.Stderr = buf, stderr
+	termux.PrepareGit(ctx, cmd)
 	err := cmd.Run()
 	if ctx.Err() != nil {
 		err = ctx.Err()

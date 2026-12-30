@@ -42,6 +42,7 @@ import (
 
 	"github.com/rock-lab/fedlite/internal/i18n"
 	"github.com/rock-lab/fedlite/internal/selfupdate"
+	"github.com/rock-lab/fedlite/internal/termux"
 	"github.com/rock-lab/fedlite/internal/worker"
 	"golang.org/x/crypto/chacha20poly1305"
 )
@@ -93,6 +94,7 @@ func RunRemote(ctx context.Context, dir, remoteURL, username string, pat []byte,
 		cmd := exec.CommandContext(ctx, "git", args...)
 		cmd.Dir, cmd.Env = dir, env
 		cmd.Stdout, cmd.Stderr = &output, &output
+		termux.PrepareGit(ctx, cmd)
 		return cmd.Run()
 	})
 	defer clear(output.buf.Bytes())

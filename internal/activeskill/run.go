@@ -17,6 +17,7 @@ import (
 
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/i18n"
+	"github.com/rock-lab/fedlite/internal/termux"
 )
 
 func needsPython(m Manifest) bool {
@@ -47,6 +48,9 @@ func (out *outputBuffer) Write(p []byte) (int, error) {
 func runCommand(ctx context.Context, dir string, env []string, name string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir, cmd.Env = dir, env
+	if name == "git" {
+		termux.PrepareGit(ctx, cmd)
+	}
 	cmd.WaitDelay = 2 * time.Second
 	out := &outputBuffer{limit: 64 << 10}
 	cmd.Stdout, cmd.Stderr = out, out
@@ -398,6 +402,7 @@ func commit(ctx context.Context, dir string, filter config.SecretFilter, message
 		indexGit := func(input []byte, args ...string) (string, error) {
 			cmd := exec.CommandContext(ctx, "git", append(slices.Clone(configArgs), args...)...)
 			cmd.Dir, cmd.Env = dir, env
+			termux.PrepareGit(ctx, cmd)
 			cmd.Stdin = bytes.NewReader(input)
 			out, err := cmd.Output()
 			return strings.TrimSpace(string(out)), err

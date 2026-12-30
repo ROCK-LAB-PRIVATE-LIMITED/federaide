@@ -44,6 +44,7 @@ import (
 	"github.com/rock-lab/fedlite/internal/gitauth"
 	"github.com/rock-lab/fedlite/internal/gitrepo"
 	"github.com/rock-lab/fedlite/internal/i18n"
+	"github.com/rock-lab/fedlite/internal/termux"
 	"golang.org/x/crypto/chacha20poly1305"
 	"golang.org/x/crypto/hkdf"
 )
@@ -209,6 +210,7 @@ func runRelayGit(dir string, env []string, timeout time.Duration, args ...string
 	if env != nil {
 		cmd.Env = env
 	}
+	termux.PrepareGit(ctx, cmd)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }

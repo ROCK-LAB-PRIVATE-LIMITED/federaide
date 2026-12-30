@@ -15,6 +15,7 @@ import (
 	"github.com/rock-lab/fedlite/internal/gitrepo"
 	"github.com/rock-lab/fedlite/internal/i18n"
 	"github.com/rock-lab/fedlite/internal/teamgit"
+	"github.com/rock-lab/fedlite/internal/termux"
 )
 
 type TeamRemote struct {
@@ -123,7 +124,9 @@ func (o *Orchestrator) restoreTeamFiles(dir string, r TeamRemote) error {
 		return nil
 	}
 	// Some hosts leave HEAD pointing to an uncreated default branch.
-	refs, err := exec.CommandContext(ctx, "git", "-C", dir, "for-each-ref", "--format=%(refname:strip=3)", "refs/remotes/origin/").Output()
+	cmd := exec.CommandContext(ctx, "git", "-C", dir, "for-each-ref", "--format=%(refname:strip=3)", "refs/remotes/origin/")
+	termux.PrepareGit(ctx, cmd)
+	refs, err := cmd.Output()
 	if err != nil {
 		return failed
 	}

@@ -10,7 +10,7 @@ import (
 
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/selfupdate"
-	"github.com/rock-lab/fedlite/internal/tools"
+	"github.com/rock-lab/fedlite/internal/termux"
 )
 
 func recordCLI(workspace string, args []string) (bool, error) {
@@ -41,7 +41,7 @@ func recordCLI(workspace string, args []string) (bool, error) {
 		if runtime.GOOS != "android" {
 			return true, err
 		}
-		linker, path := tools.TermuxExecLauncher(err)
+		linker, path := termux.Launcher(err)
 		if linker == "" {
 			return true, err
 		}

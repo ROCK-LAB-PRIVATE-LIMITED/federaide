@@ -1,19 +1,17 @@
 package tools
 
 import (
-	"debug/elf"
 	"errors"
 	"fmt"
-	"io"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strings"
 	"sync"
 
 	gopty "github.com/aymanbagabas/go-pty"
+
+	"github.com/rock-lab/fedlite/internal/termux"
 )
 
 // InteractivePTY owns a single child and its terminal. The caller drains
@@ -79,7 +77,7 @@ func startPTYCommand(terminal gopty.Pty, args []string, dir string, env []string
 }
 
 func retryTermuxCommand(terminal gopty.Pty, cmd *gopty.Cmd, args []string, startErr error) (*gopty.Cmd, error) {
-	linker, path := TermuxExecLauncher(startErr)
+	linker, path := termux.Launcher(startErr)
 	if linker == "" {
 		return nil, startErr
 	}
@@ -94,58 +92,6 @@ func retryTermuxCommand(terminal gopty.Pty, cmd *gopty.Cmd, args []string, start
 		return nil, fmt.Errorf("%w (Termux linker launch: %v)", startErr, err)
 	}
 	return retry, nil
-}
-
-// TermuxExecLauncher identifies the Android linker for a denied Termux executable.
-func TermuxExecLauncher(startErr error) (linker, path string) {
-	var pathErr *os.PathError
-	if !errors.As(startErr, &pathErr) || pathErr.Op != "fork/exec" || !errors.Is(startErr, os.ErrPermission) {
-		return "", ""
-	}
-	prefix := os.Getenv("TERMUX__PREFIX")
-	if prefix == "" {
-		prefix = os.Getenv("PREFIX")
-	}
-	if prefix == "" {
-		prefix = "/data/data/com.termux/files/usr"
-	}
-	return termuxLinker(pathErr.Path, prefix), pathErr.Path
-}
-
-func termuxLinker(path, prefix string) string {
-	if !filepath.IsAbs(path) || !filepath.IsAbs(prefix) {
-		return ""
-	}
-	rel, err := filepath.Rel(filepath.Join(prefix, "bin"), path)
-	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, "../") {
-		return ""
-	}
-	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
-		return ""
-	}
-	file, err := elf.Open(path)
-	if err != nil {
-		return ""
-	}
-	defer file.Close()
-	for _, prog := range file.Progs {
-		if prog.Type != elf.PT_INTERP {
-			continue
-		}
-		interp, err := io.ReadAll(io.LimitReader(prog.Open(), 128))
-		if err != nil {
-			return ""
-		}
-		switch strings.TrimSuffix(string(interp), "\x00") {
-		case "/system/bin/linker", "/apex/com.android.runtime/bin/linker":
-			return "/system/bin/linker"
-		case "/system/bin/linker64", "/apex/com.android.runtime/bin/linker64":
-			return "/system/bin/linker64"
-		}
-		return ""
-	}
-	return ""
 }
 
 func (p *InteractivePTY) Wait() error {

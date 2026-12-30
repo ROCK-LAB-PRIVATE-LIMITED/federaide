@@ -46,6 +46,7 @@ import (
 	"github.com/rock-lab/fedlite/internal/session"
 	"github.com/rock-lab/fedlite/internal/store"
 	"github.com/rock-lab/fedlite/internal/teamgit"
+	"github.com/rock-lab/fedlite/internal/termux"
 	"github.com/rock-lab/fedlite/internal/tools"
 	"github.com/rock-lab/fedlite/internal/video"
 	"github.com/rock-lab/fedlite/internal/worker"
@@ -1056,6 +1057,7 @@ func (o *Orchestrator) sessionGitCommitTimes() map[string]int64 {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", "log", "--format=COMMIT:%ct", "--name-only", "--", "sessions", "nomem_sessions")
 	cmd.Dir = teamDir
+	termux.PrepareGit(ctx, cmd)
 	out, err := cmd.Output()
 	if err != nil {
 		return times
