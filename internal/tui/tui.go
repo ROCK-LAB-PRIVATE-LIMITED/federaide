@@ -1653,13 +1653,15 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		providerPrefix, _, _ := strings.Cut(uiText("log_provider_switch"), "%")
 		emptyReplyPrefix, _, _ := strings.Cut(uiText("log_empty_resp_guardrail"), "%")
 		attachmentPrefix, _, _ := strings.Cut(uiText("log_attachment_warning"), "%")
+		affectMalformedPrefix, _, _ := strings.Cut(uiText("log_affect_malformed"), "%")
 		oauthRequired := msg.text == fmt.Sprintf(uiText("log_oauth_required_for"), msg.agent)
 		executionError := strings.HasPrefix(msg.text, "Execution Error (") ||
 			(executionPrefix != "" && strings.HasPrefix(msg.text, executionPrefix))
 		if executionError || strings.HasPrefix(msg.text, "Provider ") ||
 			(providerPrefix != "" && strings.HasPrefix(msg.text, providerPrefix)) ||
 			(emptyReplyPrefix != "" && strings.HasPrefix(msg.text, emptyReplyPrefix)) ||
-			(attachmentPrefix != "" && strings.HasPrefix(msg.text, attachmentPrefix)) || oauthRequired {
+			(attachmentPrefix != "" && strings.HasPrefix(msg.text, attachmentPrefix)) ||
+			(affectMalformedPrefix != "" && strings.HasPrefix(msg.text, affectMalformedPrefix)) || oauthRequired {
 			m.appendLog(msg.agent, msg.text)
 			m.syncLayout()
 			level := toastWarn

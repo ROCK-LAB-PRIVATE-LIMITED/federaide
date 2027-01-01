@@ -1707,7 +1707,7 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 							}
 						}
 						if err != nil && r.hooks != nil {
-							r.hooks.OnLog(agent.Name, i18n.Tf("log_affect_malformed", "Affect update malformed (error): %s", secrets.Redact(err.Error())))
+							r.hooks.OnLog(agent.Name, i18n.Tf("log_affect_malformed", "Affect update malformed: %s", secrets.Redact(err.Error())))
 						}
 					}
 					resp.ToolCalls = nil

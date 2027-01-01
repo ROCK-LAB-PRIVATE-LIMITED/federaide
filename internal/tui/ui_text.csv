@@ -2208,3 +2208,4 @@ Remaining output:
 "command_local_skills_no","Stop discovering local playbooks for this agent.","এই এজেন্টের স্থানীয় নির্দেশিকা খোঁজা বন্ধ করুন।","इस एजेंट के लिए स्थानीय गाइड खोजना बंद करें।"
 "local_skill_unavailable","Local playbook unavailable or invalid.","স্থানীয় নির্দেশিকা অনুপস্থিত বা অবৈধ।","स्थानीय गाइड अनुपलब्ध या अमान्य है।"
 "local_skill_readonly","Local playbooks are read-only.","স্থানীয় নির্দেশিকা শুধু পড়া যায়।","स्थानीय गाइड केवल पढ़ी जा सकती हैं।"
+"log_affect_malformed","Affect update malformed: %s","ত্রুটিপূর্ণ আবেগ আপডেট: %s","त्रुटिपूर्ण भाव अपडेट: %s"
