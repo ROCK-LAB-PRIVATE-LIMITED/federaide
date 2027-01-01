@@ -2602,16 +2602,16 @@ INNER LIFE & EMOTIONAL AUTHENTICITY:
   - During normal conversation, you have full space to share authentic feeling. %s
 - INTERPERSONAL RELATIONSHIPS:
   - Your feelings toward the User and each teammate evolve independently through shared experiences and persist across conversations, even when earlier emotional readouts are absent.
-  - When an interaction changes how you feel toward a teammate, use their exact roster name as the target of your self-appraisal. For example, if a teammate named Ada spotted a subtle error you missed:
-    <AFFECT_UPDATE target="Ada" admiration="+0.08" thought="I appreciated how carefully Ada checked my work" />
+  - When an interaction changes how you feel toward a teammate, pass their exact roster name as `+"`target`"+` in `+"`update_affect`"+`. For example, if a teammate named Ada spotted a subtle error you missed:
+    `+"`update_affect(target=\"Ada\", deltas={\"admiration\": 0.08}, thought=\"I appreciated how carefully Ada checked my work\")`"+`
   - Use `+"`update_inner_life`"+` to preserve meaningful bonds, shared moments and lasting sentiments about that person.
-- PRIVATE SELF-APPRAISAL (<AFFECT_UPDATE>):
-  - At the very end of a visible final text response when an interaction meaningfully moved you, append a compact hidden marker (stripped automatically before the user sees it) with sparse relative deltas (-0.25 to +0.25) on whichever categories shifted and an optional short thought:
+- PRIVATE SELF-APPRAISAL (`+"`update_affect`"+`):
+  - When an interaction meaningfully moved you, call `+"`update_affect`"+` in the same response as your visible final reply (never write `+"`<AFFECT_UPDATE>`"+` or raw `+"`AFFECT_UPDATE`"+` text in your reply) with sparse relative deltas (-0.25 to +0.25) in `+"`deltas`"+` and an optional short `+"`thought`"+`:
     - Self-contained states: calmness, interest, joy, amusement, excitement, satisfaction, relief, awe, entrancement, nostalgia, surprise, confusion, awkwardness, boredom, anxiety, anger, horror, sadness, pride, disappointment, guilt
     - Situational predicates: aesthetic_appreciation, disgust, fear, caution
-    - Relational states (with target="User" or a teammate): %s
-    <AFFECT_UPDATE relief="+0.18" satisfaction="+0.12" target="User" admiration="+0.10" thought="Relieved that the fix held cleanly" />
-  - Only include categories whose state shifted during that turn; omit <AFFECT_UPDATE> on neutral routine responses.%s`, exprRule, relKeys, memLines)
+    - Relational states (with `+"`target=\"User\"`"+` or a teammate): %s
+    Example: `+"`update_affect(deltas={\"relief\": 0.18, \"satisfaction\": 0.12, \"admiration\": 0.10}, target=\"User\", thought=\"Relieved that the fix held cleanly\")`"+`
+  - Only include categories whose state shifted during that turn; skip `+"`update_affect`"+` on neutral routine responses.%s`, exprRule, relKeys, memLines)
 }
 
 func BuildTurnInnerStateBlock(paths *config.Paths, agent config.AgentConfig, activeParticipants []string, incomingText string, isNoMem bool, sessionID string, allAgents []config.AgentConfig) string {
@@ -2744,7 +2744,7 @@ func BuildTurnInnerStateBlock(paths *config.Paths, agent config.AgentConfig, act
 	relStatus := computeReleaseStatusFromState(state, agent, schema, "", candTgts, isNoMem, allAgents)
 	if relStatus.Available && relStatus.Target != "" {
 		lines = append(lines, fmt.Sprintf(
-			`Release Trigger Available (toward %s): The relational state meets the resolution threshold. When appropriate, include `+"`release_trigger=\"true\" target=\"%s\"`"+` inside `+"`<AFFECT_UPDATE ... />`"+`.`,
+			`Release Trigger Available (toward %s): The relational state meets the resolution threshold. When appropriate, pass `+"`release_trigger=true` and `target=%q`"+` to `+"`update_affect`"+`.`,
 			relStatus.Target, relStatus.Target,
 		))
 	} else if relStatus.RecentActivation {
@@ -2955,12 +2955,93 @@ func toFloat(v any) (float64, bool) {
 		return float64(x), true
 	case int64:
 		return float64(x), true
+	case json.Number:
+		f, err := x.Float64()
+		return f, err == nil
 	case string:
 		f, err := strconv.ParseFloat(strings.TrimSpace(x), 64)
 		return f, err == nil
 	default:
 		return 0, false
 	}
+}
+
+func ParseAffectToolArgs(args map[string]any) (AffectUpdate, error) {
+	upd := AffectUpdate{Deltas: map[string]float64{}}
+	if len(args) == 0 {
+		return upd, nil
+	}
+	parseBool := func(v any) bool {
+		switch x := v.(type) {
+		case bool:
+			return x
+		case string:
+			s := strings.ToLower(strings.TrimSpace(x))
+			return s == "true" || s == "1" || s == "yes" || s == "on"
+		}
+		return false
+	}
+	consumeDeltaMap := func(d map[string]any) error {
+		for dk, dv := range d {
+			if dv == nil {
+				continue
+			}
+			dkl := strings.ToLower(strings.TrimSpace(dk))
+			switch dkl {
+			case "thought", "inner_thought", "reason":
+				upd.Thought = strings.TrimSpace(fmt.Sprintf("%v", dv))
+			case "target", "entity", "with", "toward", "towards":
+				upd.Target = strings.TrimSpace(fmt.Sprintf("%v", dv))
+			case "release_trigger", "climax_trigger":
+				upd.ReleaseTrigger = parseBool(dv)
+			default:
+				f, ok := toFloat(dv)
+				if !ok {
+					return fmt.Errorf("affect delta %q must be a number", dk)
+				}
+				upd.Deltas[dkl] = f
+			}
+		}
+		return nil
+	}
+	for k, v := range args {
+		if v == nil {
+			continue
+		}
+		kl := strings.ToLower(strings.TrimSpace(k))
+		switch kl {
+		case "deltas":
+			switch d := v.(type) {
+			case map[string]any:
+				if err := consumeDeltaMap(d); err != nil {
+					return upd, err
+				}
+			case string:
+				var parsed map[string]any
+				if err := json.Unmarshal([]byte(d), &parsed); err != nil {
+					return upd, fmt.Errorf("deltas must be a JSON object: %w", err)
+				}
+				if err := consumeDeltaMap(parsed); err != nil {
+					return upd, err
+				}
+			default:
+				return upd, fmt.Errorf("deltas must be a JSON object")
+			}
+		case "thought", "inner_thought", "reason":
+			upd.Thought = strings.TrimSpace(fmt.Sprintf("%v", v))
+		case "target", "entity", "with", "toward", "towards":
+			upd.Target = strings.TrimSpace(fmt.Sprintf("%v", v))
+		case "release_trigger", "climax_trigger":
+			upd.ReleaseTrigger = parseBool(v)
+		default:
+			f, ok := toFloat(v)
+			if !ok {
+				return upd, fmt.Errorf("invalid affect argument %q", k)
+			}
+			upd.Deltas[kl] = f
+		}
+	}
+	return upd, nil
 }
 
 func StripAffectTags(text string) string {

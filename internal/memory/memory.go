@@ -402,6 +402,7 @@ MEMORY MANAGEMENT RULES:
 - Do NOT forget to save ALL new facts. If calling ` + "`update_core_memory`" + ` multiple times with multiple facts, DO NOT STOP BEFORE ALL FACTS ARE SAVED.
 - Whenever possible, try to edit existing memory instead of adding new, consider if the subject already exists, update that memory instead of creating a new entry. ALWAYS check for contradicting memory, if any found, attempt to intelligently unify them by deleting the older one and editing the newer one if necessary. The memorylet id is serial in nature, higher value indicates more recent memory.
 - You generally do not have to explicitly tell the user that you saved or edited a memory.
+- Call ` + "`update_core_memory`" + ` or ` + "`update_inner_life`" + ` BEFORE writing your final response (do not write your final answer in the same step as a memory tool call), so you do not repeat yourself after the tool returns.
 - Use ` + "`search_episodic_memory(query=\"...\")`" + ` to find concepts and past session IDs. It returns the top matching snippets with their Session ID, relevance percentage, and the matching quote snippet string in quotes.
 - Use ` + "`retrieve_episodic_memory(session_id=\"...\", focus_string=\"...\")`" + ` after searching memory. You MUST pass the exact matching quote snippet string returned by ` + "`search_episodic_memory`" + ` into ` + "`focus_string`" + `.
 - Use ` + "`read_skill`" + ` to read the steps for a skill listed in your library.

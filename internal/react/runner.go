@@ -550,6 +550,18 @@ func BuildToolRegistry(
 			def llm.ToolDefinition
 			fn  func(ctx context.Context, args map[string]any) string
 		}{
+			def: affectToolDefinition(),
+			fn: func(_ context.Context, args map[string]any) string {
+				if _, err := affect.ParseAffectToolArgs(args); err != nil {
+					return fmt.Sprintf("Error: %v", err)
+				}
+				return "Affect updated."
+			},
+		})
+		internalTools = append(internalTools, struct {
+			def llm.ToolDefinition
+			fn  func(ctx context.Context, args map[string]any) string
+		}{
 			def: llm.ToolDefinition{
 				Type: "function",
 				Function: llm.FunctionDefinition{
@@ -1072,6 +1084,41 @@ func BuildToolRegistry(
 	return reg
 }
 
+const affectToolName = "update_affect"
+
+func affectToolDefinition() llm.ToolDefinition {
+	return llm.ToolDefinition{
+		Type: "function",
+		Function: llm.FunctionDefinition{
+			Name:        affectToolName,
+			Description: "Records private per-turn emotional/mood deltas (-0.25 to +0.25). Call in the same response as your final visible reply when moved.",
+			Parameters: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"deltas": map[string]any{
+						"type":                 "object",
+						"description":          "Sparse axis_name -> delta (-0.25 to +0.25) map for feelings that shifted.",
+						"additionalProperties": map[string]any{"type": "number"},
+					},
+					"target": map[string]any{
+						"type":        "string",
+						"description": "Optional target ('User' or exact teammate name) for relational deltas.",
+					},
+					"thought": map[string]any{
+						"type":        "string",
+						"description": "Optional short private inner thought.",
+					},
+					"release_trigger": map[string]any{
+						"type":        "boolean",
+						"description": "Set true only when Release Trigger is available and appropriate.",
+					},
+				},
+				"required": []string{"deltas"},
+			},
+		},
+	}
+}
+
 func execGetToolResult(db *store.DB, sm *session.SessionManager, args map[string]any) string {
 	var ids []int64
 	switch raw := args["ids"].(type) {
@@ -1313,6 +1360,26 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 	}
 	noAffect := r.sm.AffectDisabled()
 	emotionsActive := affect.IsAgentEmotionsEnabled(agent, noAffect)
+	if emotionsActive {
+		if reg.entries == nil {
+			reg.entries = map[string]ToolEntry{}
+		}
+		if _, exists := reg.Tool(affectToolName); !exists {
+			def := affectToolDefinition()
+			reg.entries[affectToolName] = ToolEntry{
+				Def:        def,
+				BoundToLLM: true,
+				IsInternal: true,
+				Execute: func(_ context.Context, args map[string]any) string {
+					if _, err := affect.ParseAffectToolArgs(args); err != nil {
+						return fmt.Sprintf("Error: %v", err)
+					}
+					return "Affect updated."
+				},
+			}
+			reg.llmDefs = append(reg.llmDefs, def)
+		}
+	}
 	var allAgents []config.AgentConfig
 	if r.am != nil {
 		allAgents = r.am.AllAgents()
@@ -1610,8 +1677,33 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 					fullAIResponse.WriteByte('\n')
 				}
 				fullAIResponse.WriteString(visibleText)
-				if r.intercomBrake != nil && session.IntercomBrake(visibleText) {
+				var affectCalls, nonAffectCalls []llm.ToolCall
+				if emotionsActive {
+					for _, tc := range resp.ToolCalls {
+						if tc.Function.Name == affectToolName {
+							affectCalls = append(affectCalls, tc)
+						} else {
+							nonAffectCalls = append(nonAffectCalls, tc)
+						}
+					}
+				} else {
+					nonAffectCalls = resp.ToolCalls
+				}
+				brakeHit := r.intercomBrake != nil && session.IntercomBrake(visibleText)
+				if brakeHit {
 					r.intercomBrake()
+					resp.ToolCalls = nil
+				}
+				terminalAffectOnly := emotionsActive && len(affectCalls) > 0 && len(nonAffectCalls) == 0 && strings.TrimSpace(currentAIText.String()) != ""
+				if brakeHit || terminalAffectOnly {
+					for _, tc := range affectCalls {
+						if parsedArgs, pErr := tc.ParseArgsStrict(); pErr == nil {
+							parsedArgs = secrets.RedactArguments(parsedArgs)
+							if upd, uErr := affect.ParseAffectToolArgs(parsedArgs); uErr == nil {
+								turnAffectUpdates = append(turnAffectUpdates, upd)
+							}
+						}
+					}
 					resp.ToolCalls = nil
 				}
 				providerFailures = 0
@@ -1647,7 +1739,7 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 				// Record & announce tool calls
 				for _, tc := range resp.ToolCalls {
 					parsedArgs := secrets.RedactArguments(tc.ParsedArgs())
-					if tc.Function.Name != commonSkillsTool {
+					if tc.Function.Name != commonSkillsTool && tc.Function.Name != affectToolName {
 						collectedCalls = append(collectedCalls, session.ToolCallRecord{
 							ID:           tc.ID,
 							Type:         tc.Type,
@@ -1656,7 +1748,7 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 							ExtraContent: tc.ExtraContent,
 						})
 					}
-					if r.hooks != nil {
+					if r.hooks != nil && tc.Function.Name != affectToolName {
 						r.hooks.OnToolCall(agent.Name, agent.Color, tc.Function.Name, parsedArgs)
 					}
 				}
@@ -1676,11 +1768,11 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 					if len(steering) > 0 {
 						const skipped = "[Skipped because the user sent new instructions.]"
 						activeMessages = append(activeMessages, llm.Message{Role: llm.RoleTool, Name: tName, ToolCallID: tc.ID, Content: skipped})
-						if tName != commonSkillsTool {
+						if tName != commonSkillsTool && tName != affectToolName {
 							out := session.ToolOutputRecord{Name: tName, ToolCallID: tc.ID, Content: skipped}
 							collectedOutputs = append(collectedOutputs, out)
 						}
-						if r.hooks != nil {
+						if r.hooks != nil && tName != affectToolName {
 							r.hooks.OnToolError(agent.Name, agent.Color, tName, i18n.T("steering_skipped", skipped))
 						}
 						continue
@@ -1738,6 +1830,20 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 							summary, _, _ := strings.Cut(rawOut, "\n")
 							r.hooks.OnToolResult(agent.Name, agent.Color, tName, scrubSummary(summary))
 						}
+						continue
+					}
+					if tName == affectToolName {
+						if parseErr == nil {
+							if upd, uErr := affect.ParseAffectToolArgs(parsedArgs); uErr == nil {
+								turnAffectUpdates = append(turnAffectUpdates, upd)
+							} else {
+								toolMsg.Content = fmt.Sprintf("Error: Invalid arguments for '%s': %v", affectToolName, uErr)
+							}
+						}
+						if toolInput != nil {
+							steering, acknowledge = toolInput(false)
+						}
+						activeMessages = append(activeMessages, toolMsg)
 						continue
 					}
 

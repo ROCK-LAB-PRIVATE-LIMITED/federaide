@@ -14,7 +14,7 @@ func TestRelationshipGuidance(t *testing.T) {
 	for _, mode := range []string{"ephemeral", "persistent"} {
 		a.AffectHistory = mode
 		prompt := GetSystemPromptSection(p, a, false)
-		if !strings.Contains(prompt, "persist across conversations") || !strings.Contains(prompt, `<AFFECT_UPDATE target="Ada"`) {
+		if !strings.Contains(prompt, "persist across conversations") || !strings.Contains(prompt, `update_affect(target="Ada"`) {
 			t.Errorf("missing relationship guidance in %s mode", mode)
 		}
 	}

@@ -845,6 +845,7 @@ var PrivateInternalTools = map[string]bool{
 	"get_toolresult":           true,
 	"set_toolresult":           true,
 	"get_user_clarification":   true,
+	"update_affect":            true,
 	"update_core_memory":       true,
 	"update_inner_life":        true,
 	"search_episodic_memory":   true,
