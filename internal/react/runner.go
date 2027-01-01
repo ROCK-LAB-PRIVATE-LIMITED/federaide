@@ -1697,11 +1697,17 @@ func (r *Runner) run(ctx context.Context, agent config.AgentConfig, mode Operati
 				terminalAffectOnly := emotionsActive && len(affectCalls) > 0 && len(nonAffectCalls) == 0 && strings.TrimSpace(currentAIText.String()) != ""
 				if brakeHit || terminalAffectOnly {
 					for _, tc := range affectCalls {
-						if parsedArgs, pErr := tc.ParseArgsStrict(); pErr == nil {
+						parsedArgs, err := tc.ParseArgsStrict()
+						if err == nil {
 							parsedArgs = secrets.RedactArguments(parsedArgs)
-							if upd, uErr := affect.ParseAffectToolArgs(parsedArgs); uErr == nil {
+							var upd affect.AffectUpdate
+							upd, err = affect.ParseAffectToolArgs(parsedArgs)
+							if err == nil {
 								turnAffectUpdates = append(turnAffectUpdates, upd)
 							}
+						}
+						if err != nil && r.hooks != nil {
+							r.hooks.OnLog(agent.Name, i18n.Tf("log_affect_malformed", "Affect update malformed (error): %s", secrets.Redact(err.Error())))
 						}
 					}
 					resp.ToolCalls = nil

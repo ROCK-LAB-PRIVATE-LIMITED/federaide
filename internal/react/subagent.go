@@ -272,7 +272,7 @@ func (parent *ToolRegistry) subagentTools() *ToolRegistry {
 	for _, def := range parent.llmDefs {
 		name := def.Function.Name
 		entry, ok := parent.Tool(name)
-		if !ok || !entry.BoundToLLM || name == subagentToolName {
+		if !ok || !entry.BoundToLLM || name == subagentToolName || name == affectToolName {
 			continue
 		}
 		if !parent.scheduled {
