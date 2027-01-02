@@ -190,7 +190,7 @@ restored without a local policy starts with tools disabled.
 ### VoxFederaide
 
 VoxFederaide is optional. Run `/voice` on a desktop build to see setup and playback
-commands. For a LAN HTTP gateway, use `/voice server http://voxfederaide:8080`.
+commands. For a LAN HTTP gateway, use `/voice server http://voxfederaide:8090`.
 For HTTPS, use the `https://` address and run `/voice cert /path/to/lan-cert.pem`
 if the gateway uses its own certificate. Copy your account token to the clipboard
 and run `/voice key` to save it in the keystore for that address.

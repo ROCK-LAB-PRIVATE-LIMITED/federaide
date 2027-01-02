@@ -258,63 +258,6 @@ type AgentConfig struct {
 	VoiceTTSRoutes map[string]VoiceTTSRoute `json:"voice_tts_routes,omitempty"`
 }
 
-// LegacyVoiceProvider identifies settings written before the voice gateway rename.
-const LegacyVoiceProvider = "fed" + "voice"
-
-func (g *GlobalSettings) UnmarshalJSON(data []byte) error {
-	type settings GlobalSettings
-	if err := unmarshalRenamedVoiceFields(data, (*settings)(g)); err != nil {
-		return err
-	}
-	if g.VoiceSTTProvider == LegacyVoiceProvider {
-		g.VoiceSTTProvider = "voxfederaide"
-	}
-	return nil
-}
-
-func (a *AgentConfig) UnmarshalJSON(data []byte) error {
-	type agent AgentConfig
-	if err := unmarshalRenamedVoiceFields(data, (*agent)(a)); err != nil {
-		return err
-	}
-	if a.VoiceProvider == LegacyVoiceProvider {
-		a.VoiceProvider = "voxfederaide"
-	}
-	if a.VoiceSTTProvider == LegacyVoiceProvider {
-		a.VoiceSTTProvider = "voxfederaide"
-	}
-	if route, ok := a.VoiceTTSRoutes[LegacyVoiceProvider]; ok {
-		if _, exists := a.VoiceTTSRoutes["voxfederaide"]; !exists {
-			a.VoiceTTSRoutes["voxfederaide"] = route
-		}
-		delete(a.VoiceTTSRoutes, LegacyVoiceProvider)
-	}
-	return nil
-}
-
-func unmarshalRenamedVoiceFields(data []byte, target any) error {
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(data, &fields); err != nil {
-		return err
-	}
-	renamed := false
-	for key, value := range fields {
-		if key != LegacyVoiceProvider && !strings.HasPrefix(key, LegacyVoiceProvider+"_") {
-			continue
-		}
-		newKey := "voxfederaide" + strings.TrimPrefix(key, LegacyVoiceProvider)
-		if _, exists := fields[newKey]; !exists {
-			fields[newKey] = value
-		}
-		delete(fields, key)
-		renamed = true
-	}
-	if renamed {
-		data, _ = json.Marshal(fields)
-	}
-	return json.Unmarshal(data, target)
-}
-
 const (
 	DefaultSubagentMaxTokens = 32000
 	MinSubagentMaxTokens     = 1000

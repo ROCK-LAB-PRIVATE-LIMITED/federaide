@@ -68,7 +68,7 @@ func TestOffscreenBackgroundSpeechSharesForegroundQueue(t *testing.T) {
 
 func TestVoiceServerInputInfersHTTPOnlyForLAN(t *testing.T) {
 	for _, test := range []struct{ input, want string }{
-		{"voxfederaide", "http://voxfederaide:8080"},
+		{"voxfederaide", "http://voxfederaide:8090"},
 		{"voxfederaide.local:8080", "http://voxfederaide.local:8080"},
 		{"192.168.1.20:8080", "http://192.168.1.20:8080"},
 		{"https://192.168.1.20:8080", "https://192.168.1.20:8080"},
@@ -82,7 +82,7 @@ func TestVoiceServerInputInfersHTTPOnlyForLAN(t *testing.T) {
 }
 
 func TestAgentSpeechCredentialsAreScopedToRoute(t *testing.T) {
-	settings := config.GlobalSettings{VoxFederaideServer: "http://voxfederaide:8080", VoxFederaideAccount: "owner"}
+	settings := config.GlobalSettings{VoxFederaideServer: "http://voxfederaide:8090", VoxFederaideAccount: "owner"}
 	agent := config.AgentConfig{Name: "Rita", VoiceProvider: "voxfederaide", VoiceTTSEndpoint: "https://voice.example", VoiceTTSAccount: "rita"}
 	key := agentSpeechKey(agent, settings, "/team")
 	effective := agentVoxFederaideEndpoint(agent, settings)
@@ -334,7 +334,7 @@ func TestMicrophoneStatusShowsDictationColorAndIndependentSTTSpinner(t *testing.
 
 func TestSwitchSpeechProviderRestoresLegacyCredentialScope(t *testing.T) {
 	guidance := true
-	agent := config.AgentConfig{Name: "Rita", VoiceTTSEndpoint: "http://voxfederaide:8080", VoiceTTSAccount: "owner",
+	agent := config.AgentConfig{Name: "Rita", VoiceTTSEndpoint: "http://voxfederaide:8090", VoiceTTSAccount: "owner",
 		VoiceTTSCertificate: "cert.pem", VoiceTTSGuidance: &guidance, VoxFederaide: "rita", ElevenLabsVoice: "another"}
 	settings := config.GlobalSettings{}
 	key := agentSpeechKey(agent, settings, "team")
@@ -342,7 +342,7 @@ func TestSwitchSpeechProviderRestoresLegacyCredentialScope(t *testing.T) {
 	agent.VoiceTTSEndpoint = "https://eleven.example"
 	elevenKey := agentSpeechKey(agent, settings, "team")
 	agent = switchSpeechProvider(agent, "voxfederaide")
-	if agent.VoiceTTSEndpoint != "http://voxfederaide:8080" || agent.VoiceTTSAccount != "owner" ||
+	if agent.VoiceTTSEndpoint != "http://voxfederaide:8090" || agent.VoiceTTSAccount != "owner" ||
 		agent.VoiceTTSCertificate != "cert.pem" || agent.VoiceTTSGuidance == nil || !*agent.VoiceTTSGuidance ||
 		agentSpeechKey(agent, settings, "team") != key || agent.VoxFederaide != "rita" {
 		t.Fatal("switching back lost a legacy VoxFederaide setting or its key scope")

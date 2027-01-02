@@ -28,7 +28,7 @@ import (
 	"github.com/rock-lab/fedlite/internal/i18n"
 )
 
-const DefaultServer = "http://voxfederaide:8080"
+const DefaultServer = "http://voxfederaide:8090"
 const audioLimit = 16 << 20
 const guidedSpeechPath = "/v1/audio/speech/guided"
 
@@ -121,13 +121,13 @@ func UserServerAddress(value string) (string, error) {
 	u, _ := url.Parse(address)
 	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
 	ip, ipErr := netip.ParseAddr(host)
-	if host != "voxfederaide" && host+"." != discoveryName && host != legacyHost && host != legacyHost+".local" && host != "localhost" &&
+	if host != "voxfederaide" && host+"." != discoveryName && host != "localhost" &&
 		(ipErr != nil || !ip.Unmap().IsPrivate() && !ip.IsLoopback()) {
 		return address, nil
 	}
 	u.Scheme = "http"
 	if u.Port() == "" {
-		u.Host = net.JoinHostPort(u.Hostname(), "8080")
+		u.Host = net.JoinHostPort(u.Hostname(), "8090")
 	}
 	return ServerAddress(u.String())
 }

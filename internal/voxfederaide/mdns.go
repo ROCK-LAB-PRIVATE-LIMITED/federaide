@@ -12,7 +12,6 @@ import (
 )
 
 const discoveryName = "voxfederaide.local."
-const legacyHost = "fed" + "voice"
 
 // lookupMDNS asks for a unicast answer to an mDNS query. This works on clients
 // whose ordinary DNS resolver does not handle .local names.
@@ -82,12 +81,12 @@ func mdnsVoiceAddresses(packet []byte, hostname string) []netip.Addr {
 
 func lookupVoiceLAN(ctx context.Context, network, host string) ([]netip.Addr, error) {
 	name := strings.TrimSuffix(strings.ToLower(host), ".")
-	if name == "voxfederaide" || name == legacyHost {
+	if name == "voxfederaide" {
 		check, cancel := context.WithTimeout(ctx, 700*time.Millisecond)
 		defer cancel()
 		return net.DefaultResolver.LookupNetIP(check, network, host)
 	}
-	if name+"." != discoveryName && name != legacyHost+".local" {
+	if name+"." != discoveryName {
 		return net.DefaultResolver.LookupNetIP(ctx, network, host)
 	}
 

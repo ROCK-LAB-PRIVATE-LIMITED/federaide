@@ -403,12 +403,7 @@ func elevenLabsSpeechKey(keys *config.Keystore, agent config.AgentConfig, settin
 
 func agentSpeechKey(agent config.AgentConfig, settings config.GlobalSettings, team string) string {
 	if agent.VoiceTTSEndpoint != "" {
-		provider := agent.VoiceProvider
-		// The provider value is part of the existing credential's scope.
-		if provider == "voxfederaide" {
-			provider = config.LegacyVoiceProvider
-		}
-		scope := strings.Join([]string{team, agent.Name, provider, agent.VoiceTTSEndpoint, agent.VoiceTTSAccount}, "\x00")
+		scope := strings.Join([]string{team, agent.Name, agent.VoiceProvider, agent.VoiceTTSEndpoint, agent.VoiceTTSAccount}, "\x00")
 		return fmt.Sprintf("agent_tts_%x", sha256.Sum256([]byte(scope)))
 	}
 	if agent.VoiceProvider == elevenlabs.Provider {
@@ -448,11 +443,6 @@ func openVoiceClientWithKey(ctx context.Context, gs config.GlobalSettings, ks *c
 		keyName = voxfederaide.TokenKey(address)
 	}
 	token, err := ks.Get(keyName)
-	if errors.Is(err, config.ErrSecretNotFound) {
-		if legacyKey := strings.Replace(keyName, "voxfederaide_key_", config.LegacyVoiceProvider+"_key_", 1); legacyKey != keyName {
-			token, err = ks.Get(legacyKey)
-		}
-	}
 	if defaultKey && errors.Is(err, config.ErrSecretNotFound) {
 		return nil, fmt.Errorf(uiText("voice_key_needed_for"), address)
 	}
