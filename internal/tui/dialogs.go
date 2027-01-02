@@ -57,6 +57,7 @@ const (
 	overlayBackground
 	overlayDispatchPolicy
 	overlayContractors
+	overlayVoiceWizard
 )
 
 type SessionEntry struct {

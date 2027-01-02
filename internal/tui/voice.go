@@ -71,6 +71,7 @@ type voiceOutputMsg struct {
 	text       string
 	transcript bool
 	preview    bool
+	previewGen uint64
 	newAccount bool
 	err        error
 }
@@ -162,6 +163,8 @@ func (m *Model) stopVoice() {
 	if m.voice.cancel != nil {
 		m.voice.cancel()
 	}
+	m.voicePreview = false
+	m.voicePreviewGen++
 	m.setVoiceWaiting(false)
 	m.voice = voicePlayback{generation: m.voice.generation + 1}
 }
@@ -222,7 +225,7 @@ func (m *Model) nextVoicePlayback() tea.Cmd {
 	m.voice.generation++
 	m.voice.response = m.voiceResponse(item)
 	agent, ok := m.orch.Agents.GetAgent(item.agent)
-	if item.vocalize != nil && item.vocalize.VoiceProvider == elevenlabs.Provider {
+	if item.vocalize != nil {
 		agent = *item.vocalize
 	}
 	if ok {
@@ -403,7 +406,7 @@ func elevenLabsSpeechKey(keys *config.Keystore, agent config.AgentConfig, settin
 
 func agentSpeechKey(agent config.AgentConfig, settings config.GlobalSettings, team string) string {
 	if agent.VoiceTTSEndpoint != "" {
-		scope := strings.Join([]string{team, agent.Name, agent.VoiceProvider, agent.VoiceTTSEndpoint, agent.VoiceTTSAccount}, "\x00")
+		scope := strings.Join([]string{team, agent.VoiceProvider, agent.VoiceTTSEndpoint, agent.VoiceTTSAccount}, "\x00")
 		return fmt.Sprintf("agent_tts_%x", sha256.Sum256([]byte(scope)))
 	}
 	if agent.VoiceProvider == elevenlabs.Provider {
@@ -426,8 +429,17 @@ func openAgentVoiceClient(ctx context.Context, agent config.AgentConfig, gs conf
 		return openVoiceClient(ctx, gs, keys)
 	}
 	keyName := agentSpeechKey(agent, gs, team)
-	client, err := openVoiceClientWithKey(ctx, agentVoxFederaideEndpoint(agent, gs), keys, keyName)
+	endpointSettings := agentVoxFederaideEndpoint(agent, gs)
+	client, err := openVoiceClientWithKey(ctx, endpointSettings, keys, keyName)
 	if errors.Is(err, config.ErrSecretNotFound) {
+		globalAddr, gErr := voxfederaide.ServerAddress(voiceServer(gs))
+		agentAddr, aErr := voxfederaide.ServerAddress(agent.VoiceTTSEndpoint)
+		if gErr == nil && aErr == nil && globalAddr == agentAddr &&
+			(agent.VoiceTTSAccount == "" || agent.VoiceTTSAccount == gs.VoxFederaideAccount) {
+			if c, fErr := openVoiceClientWithKey(ctx, endpointSettings, keys, voxfederaide.TokenKey(globalAddr)); fErr == nil {
+				return c, nil
+			}
+		}
 		return nil, fmt.Errorf(uiText("agent_tts_key_needed"), agent.Name, agent.VoiceTTSEndpoint)
 	}
 	return client, err
@@ -787,6 +799,9 @@ func (m *Model) voiceCommand(fn func(context.Context) voiceOutputMsg) tea.Cmd {
 
 func (m *Model) finishVoiceOutput(msg voiceOutputMsg) tea.Cmd {
 	if msg.preview {
+		if msg.previewGen != 0 && msg.previewGen != m.voicePreviewGen {
+			return nil
+		}
 		m.voicePreview = false
 	}
 	if msg.newAccount {

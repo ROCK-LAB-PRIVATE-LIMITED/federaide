@@ -174,7 +174,12 @@ type Model struct {
 	voiceDraft         agentVoiceDraft
 	voiceDraftScope    *session.SessionManager
 	voiceDraftRequests uint64
+	voiceDrafts        map[string]*agentVoiceDraft
+	voiceDraftTeam     string
+	voiceListLoading   bool
 	voicePreview       bool
+	voicePreviewGen    uint64
+	voiceWizard        *voiceWizard
 	mic                micCapture
 	micHold            micKeyHold
 	hotwordMuted       bool
@@ -558,7 +563,7 @@ func (m *Model) Init() tea.Cmd {
 }
 
 func (m *Model) hasSpinning() bool {
-	if m.orch.IsBusy() || m.reindex != nil || m.mic.phase == "hold" || m.mic.phase == "hotword" || m.mic.transcribing || m.voice.waiting {
+	if m.orch.IsBusy() || m.reindex != nil || m.mic.phase == "hold" || m.mic.phase == "hotword" || m.mic.transcribing || m.voice.waiting || m.voicePreview || m.hasVoiceTask() || (m.voiceWizard != nil && m.voiceWizard.busy) {
 		return true
 	}
 	for _, it := range m.items {
@@ -884,10 +889,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	if m.voiceDraftScope != nil && !m.voiceDraftScope.IsCurrent() {
-		m.voiceDraftScope = nil
-		m.voiceDraft = agentVoiceDraft{}
+	if m.orch != nil && m.voiceDraftTeam != "" && m.voiceDraftTeam != m.orch.Paths.TeamDir() {
+		m.clearAllVoiceDrafts()
 		m.voicePreview = false
+		m.voicePreviewGen++
 	}
 	m.cancelStaleVoice()
 	if m.mic.scope != nil && m.mic.agent != "" && m.mic.agent != m.orch.ActiveAgent().Name {
@@ -958,6 +963,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.reindex != nil {
 			m.reindex.cancel()
 		}
+		if m.voiceWizard != nil {
+			m.voiceWizard.cancelAll()
+		}
+		m.clearAllVoiceDrafts()
 		if m.gitCredentials != nil {
 			clear(m.gitCredentials.token)
 			clear(m.gitCredentials.psk)
@@ -1240,17 +1249,12 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case voiceOutputMsg:
+		m.voiceListLoading = false
 		return m, m.finishVoiceOutput(msg)
+	case voiceWizardResultMsg:
+		return m, m.finishVoiceWizard(msg)
 	case agentVoiceDraftMsg:
-		if msg.draft.request != m.voiceDraftRequests {
-			return m, nil
-		}
-		if msg.err != nil {
-			return m, m.finishVoiceOutput(voiceOutputMsg{err: msg.err})
-		}
-		m.voiceDraft = msg.draft
-		m.voiceDraftScope = m.orch.Sessions.Scope()
-		return m, m.showToast(toastSuccess, uiText("agent_voice_draft_ready"))
+		return m, m.finishAgentVoiceDraft(msg)
 	case agentVoiceAcceptMsg:
 		return m, m.finishAgentVoiceAccept(msg)
 	case idePathActionDone:
@@ -1629,11 +1633,14 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.mic.transcribing {
 			m.sttSpinner = (m.sttSpinner + 1) % len(brailleFrames)
 		}
-		if m.voice.waiting {
+		if m.voice.waiting || m.hasVoiceTask() {
 			m.voiceWaitSpinner = (m.voiceWaitSpinner + 1) % len(brailleFrames)
-			if m.voice.response != nil {
+			if m.voice.waiting && m.voice.response != nil {
 				m.setVoiceWaiting(true)
 			}
+		}
+		if m.voiceWizard != nil && m.voiceWizard.busy {
+			m.voiceWizard.spinner = (m.voiceWizard.spinner + 1) % len(brailleFrames)
 		}
 		for _, it := range m.items {
 			if it.IsSpinning() {
@@ -2002,6 +2009,9 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 			*field, cmd = field.Update(msg)
 			return m, cmd
 		}
+		if m.overlay == overlayVoiceWizard && m.voiceWizard != nil {
+			return m, m.updateVoiceWizardInput(msg)
+		}
 		if p := m.contractorPanel; m.overlay == overlayContractors && p != nil && p.input.Focused() && p.cancel == nil {
 			var cmd tea.Cmd
 			p.input, cmd = p.input.Update(msg)
@@ -2108,6 +2118,9 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyMsg:
+		if m.overlay == overlayVoiceWizard {
+			return m, m.voiceWizardKey(msg)
+		}
 		if m.overlay == overlayContractors {
 			return m, m.contractorKey(msg)
 		}
@@ -3581,6 +3594,9 @@ func (m *Model) renderBottomArea() string {
 		if m.voice.waiting && m.voice.response == nil {
 			parts = append(parts, m.ttsWaitHeading(m.voice.agent, m.voice.color, w))
 		}
+		if heading := m.voiceTaskHeading(w); heading != "" {
+			parts = append(parts, heading)
+		}
 	}
 
 	if m.reindex != nil && m.mode == modeChat {
@@ -3748,6 +3764,8 @@ func (m *Model) renderChatCompletions(width int, bottom []string, statusRows int
 
 func (m *Model) renderActiveOverlay(w, h int) string {
 	switch m.overlay {
+	case overlayVoiceWizard:
+		return lipgloss.Place(w, h, lipgloss.Center, lipgloss.Center, m.renderVoiceWizard(w, h))
 	case overlayContractors:
 		return m.renderContractors(w, h)
 	case overlayDispatchPolicy:
