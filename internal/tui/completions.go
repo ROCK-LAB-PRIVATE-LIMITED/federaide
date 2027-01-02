@@ -902,7 +902,7 @@ func ComputeCompletions(raw string, ctx CompletionContext) (tokenStart int, item
 // Keep each command and description together so only the description can roll.
 func renderSlashCompletionsPopup(sty Styles, items []CompletionCandidate, selected, width, height int, rollDescription func(string, int) string) string {
 	compact := iphoneMode.Load()
-	maxEntries := 4
+	maxEntries := 5
 	if compact {
 		maxEntries = 3
 	}
