@@ -4,6 +4,8 @@ import (
 	"github.com/rock-lab/fedlite/internal/config"
 	"strings"
 	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
 )
 
 func TestRegressionVoiceRouteIsolation(t *testing.T) {
@@ -28,7 +30,19 @@ func TestRegressionVoiceRouteIsolation(t *testing.T) {
 		t.Fatal("certificate leaked")
 	}
 	act("")
-	out := m.agentVoiceAction(m.orch.ActiveAgent(), []string{"list"})().(sessionHookMsg).msg.(voiceOutputMsg)
+	msg := m.agentVoiceAction(m.orch.ActiveAgent(), []string{"list"})()
+	if batch, ok := msg.(tea.BatchMsg); ok {
+		for _, cmd := range batch {
+			if cmd == nil {
+				continue
+			}
+			if hook, ok := cmd().(sessionHookMsg); ok {
+				msg = hook
+				break
+			}
+		}
+	}
+	out := msg.(sessionHookMsg).msg.(voiceOutputMsg)
 	if out.err == nil || out.text != "" {
 		t.Fatal("expected missing key", out)
 	}
@@ -59,14 +73,14 @@ func TestRegressionVoiceRouteIsolation(t *testing.T) {
 		t.Fatal("enable")
 	}
 	act("stop")
-	m.voiceDraft = agentVoiceDraft{agent: "other", id: "draft"}
+	m.setVoiceDraft(&agentVoiceDraft{agent: "other", id: "draft", team: m.orch.Paths.TeamDir()})
 	act("discard")
-	if m.voiceDraft.id != "draft" {
+	if d := m.getVoiceDraft("other"); d == nil || d.id != "draft" {
 		t.Fatal("discard crossed agents")
 	}
-	m.voiceDraft.agent = b.Name
+	m.setVoiceDraft(&agentVoiceDraft{agent: b.Name, id: "draft", team: m.orch.Paths.TeamDir()})
 	act("discard")
-	if m.voiceDraft.id != "" {
+	if m.getVoiceDraft(b.Name) != nil {
 		t.Fatal("discard ignored")
 	}
 }

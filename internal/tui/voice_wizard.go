@@ -134,7 +134,7 @@ func (m *Model) openVoiceWizard(agent config.AgentConfig) tea.Cmd {
 		providerIdx = 1
 	}
 	alwaysIdx := 0
-	if !agentVoiceEnabled(agent, settings) {
+	if agent.VoxFederaideTTS != nil && !*agent.VoxFederaideTTS {
 		alwaysIdx = 1
 	}
 

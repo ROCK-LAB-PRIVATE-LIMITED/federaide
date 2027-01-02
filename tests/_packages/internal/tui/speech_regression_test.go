@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
 )
 
 func TestRegressionGateway(t *testing.T) {
@@ -102,10 +104,22 @@ func TestRegressionGateway(t *testing.T) {
 	if !strings.Contains(expandPastedBlocks(m.input.Value(), m.pastedBlocks, false), "spoken words") {
 		t.Fatal("transcript missing")
 	}
-	action := func(args string) sessionHookMsg {
-		return m.agentVoiceAction(m.orch.ActiveAgent(), strings.Fields(args))().(sessionHookMsg)
+	action := func(args string) tea.Msg {
+		msg := m.agentVoiceAction(m.orch.ActiveAgent(), strings.Fields(args))()
+		if batch, ok := msg.(tea.BatchMsg); ok {
+			for _, cmd := range batch {
+				if cmd == nil {
+					continue
+				}
+				switch res := cmd().(type) {
+				case sessionHookMsg, agentVoiceDraftMsg, agentVoiceAcceptMsg:
+					return res
+				}
+			}
+		}
+		return msg
 	}
-	if got := output(action("list")); got != "sample" {
+	if got := output(action("list").(sessionHookMsg)); got != "sample" {
 		t.Fatal(got)
 	}
 	m.agentVoiceAction(m.orch.ActiveAgent(), []string{"use", "sample"})
@@ -117,15 +131,17 @@ func TestRegressionGateway(t *testing.T) {
 		t.Fatal("voice preview not queued")
 	}
 	m.stopVoice()
-	stale := action("design older quiet")
-	current := action("design bright cheerful")
+	stale := action("design id=older quiet")
+	current := action("design id=bright cheerful")
 	m.Update(current)
 	m.Update(stale)
-	if m.voiceDraft.id != "bright" || saved.Load() != 0 {
+	draft := m.getVoiceDraft(m.orch.ActiveAgent().Name)
+	if draft == nil || draft.id != "bright" || saved.Load() != 0 {
 		t.Fatal("stale or prematurely saved draft", m.toastText)
 	}
 	m.Update(action("accept"))
-	if saved.Load() != 1 || m.orch.ActiveAgent().VoxFederaide != "bright" || len(m.voiceDraft.audio) != 0 {
+	draft = m.getVoiceDraft(m.orch.ActiveAgent().Name)
+	if saved.Load() != 1 || m.orch.ActiveAgent().VoxFederaide != "bright" || (draft != nil && len(draft.audio) != 0) {
 		t.Fatal("accept not persisted", m.toastText)
 	}
 }

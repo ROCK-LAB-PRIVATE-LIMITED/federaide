@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
 )
 
 func TestRegressionSpeechEndpoint(t *testing.T) {
@@ -43,7 +45,18 @@ func TestRegressionSpeechEndpoint(t *testing.T) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})
 	voices := func() voiceOutputMsg {
-		return m.agentVoiceAction(a, []string{"list"})().(sessionHookMsg).msg.(voiceOutputMsg)
+		msg := m.agentVoiceAction(a, []string{"list"})()
+		if batch, ok := msg.(tea.BatchMsg); ok {
+			for _, cmd := range batch {
+				if cmd == nil {
+					continue
+				}
+				if hook, ok := cmd().(sessionHookMsg); ok {
+					return hook.msg.(voiceOutputMsg)
+				}
+			}
+		}
+		return msg.(sessionHookMsg).msg.(voiceOutputMsg)
 	}
 	if out := voices(); out.err == nil || calls != 0 {
 		t.Fatal("team key sent to custom endpoint")

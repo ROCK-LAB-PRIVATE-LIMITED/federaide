@@ -89,12 +89,16 @@ func TestAgentSpeechCredentialsAreScopedToRoute(t *testing.T) {
 	if effective.VoxFederaideServer != agent.VoiceTTSEndpoint || effective.VoxFederaideAccount != "rita" {
 		t.Fatalf("unexpected effective speech route: %s, %s", effective.VoxFederaideServer, effective.VoxFederaideAccount)
 	}
-	variants := []config.AgentConfig{agent, agent, agent, agent, agent}
-	variants[0].Name = "Gary"
-	variants[1].VoiceTTSEndpoint = "https://other.example"
-	variants[2].VoiceTTSAccount = "owner"
-	variants[3].VoiceProvider = "elevenlabs"
-	variants[4].VoiceTTSEndpoint = ""
+	sameRoute := agent
+	sameRoute.Name = "Gary"
+	if agentSpeechKey(sameRoute, settings, "/team") != key {
+		t.Fatal("same speech route should share its credential scope across agents")
+	}
+	variants := []config.AgentConfig{agent, agent, agent, agent}
+	variants[0].VoiceTTSEndpoint = "https://other.example"
+	variants[1].VoiceTTSAccount = "owner"
+	variants[2].VoiceProvider = "elevenlabs"
+	variants[3].VoiceTTSEndpoint = ""
 	for _, variant := range variants {
 		if agentSpeechKey(variant, settings, "/team") == key {
 			t.Fatal("different speech route reused Rita's key")

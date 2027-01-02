@@ -171,14 +171,13 @@ type Model struct {
 	orch               *orchestrator.Orchestrator
 	hooks              *Hooks
 	voice              voicePlayback
-	voiceDraft         agentVoiceDraft
-	voiceDraftScope    *session.SessionManager
 	voiceDraftRequests uint64
 	voiceDrafts        map[string]*agentVoiceDraft
 	voiceDraftTeam     string
 	voiceListLoading   bool
 	voicePreview       bool
 	voicePreviewGen    uint64
+	voicePreviewCancel context.CancelFunc
 	voiceWizard        *voiceWizard
 	mic                micCapture
 	micHold            micKeyHold
@@ -903,7 +902,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.stopMic()
 		m.micTest = false
 		m.lastVoiceText = ""
-		m.voiceDraft = agentVoiceDraft{}
 		m.voicePreview = false
 	}
 	if event, ok := msg.(sessionHookMsg); ok {
@@ -1249,7 +1247,9 @@ func (m *Model) updateInner(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case voiceOutputMsg:
-		m.voiceListLoading = false
+		if msg.list {
+			m.voiceListLoading = false
+		}
 		return m, m.finishVoiceOutput(msg)
 	case voiceWizardResultMsg:
 		return m, m.finishVoiceWizard(msg)

@@ -13,8 +13,10 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/bubbles/textarea"
 	"github.com/rock-lab/fedlite/internal/config"
 	"github.com/rock-lab/fedlite/internal/elevenlabs"
+	"github.com/rock-lab/fedlite/internal/mcp"
 	"github.com/rock-lab/fedlite/internal/orchestrator"
 	"github.com/rock-lab/fedlite/internal/session"
 	"github.com/rock-lab/fedlite/internal/voxfederaide"
@@ -38,11 +40,12 @@ func newVoiceWizardTestModel(t *testing.T) *Model {
 			t.Fatal(err)
 		}
 	}
-	orch := &orchestrator.Orchestrator{Paths: paths, Keystore: ks, Agents: am, Sessions: sm}
+	orch := &orchestrator.Orchestrator{Paths: paths, Keystore: ks, Agents: am, Sessions: sm, MCP: mcp.NewManager(paths, ks)}
 	orch.SelectAgent("Leila")
 	return &Model{
 		orch:        orch,
 		sty:         LoadTheme("tokyo-night"),
+		input:       textarea.New(),
 		width:       100,
 		height:      30,
 		sizeReady:   true,

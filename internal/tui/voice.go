@@ -72,6 +72,7 @@ type voiceOutputMsg struct {
 	transcript bool
 	preview    bool
 	previewGen uint64
+	list       bool
 	newAccount bool
 	err        error
 }
@@ -162,6 +163,10 @@ func (m *Model) readback() tea.Cmd {
 func (m *Model) stopVoice() {
 	if m.voice.cancel != nil {
 		m.voice.cancel()
+	}
+	if m.voicePreviewCancel != nil {
+		m.voicePreviewCancel()
+		m.voicePreviewCancel = nil
 	}
 	m.voicePreview = false
 	m.voicePreviewGen++
@@ -764,15 +769,15 @@ func (m *Model) listVoiceOptionsWith(open func(context.Context) (*voxfederaide.C
 	return m.voiceCommand(func(ctx context.Context) voiceOutputMsg {
 		client, err := open(ctx)
 		if err != nil {
-			return voiceOutputMsg{err: err}
+			return voiceOutputMsg{list: true, err: err}
 		}
 		defer client.Close()
 		caps, err := client.Capabilities(ctx)
 		if err != nil {
-			return voiceOutputMsg{err: err}
+			return voiceOutputMsg{list: true, err: err}
 		}
 		if voices {
-			return voiceOutputMsg{text: strings.Join(caps.Voices, "\n")}
+			return voiceOutputMsg{list: true, text: strings.Join(caps.Voices, "\n")}
 		}
 		var models []string
 		for _, option := range append(caps.Transcription, caps.Wakeword...) {
@@ -780,7 +785,7 @@ func (m *Model) listVoiceOptionsWith(open func(context.Context) (*voxfederaide.C
 				models = append(models, option.ID+"  "+option.Name)
 			}
 		}
-		return voiceOutputMsg{text: strings.Join(models, "\n")}
+		return voiceOutputMsg{list: true, text: strings.Join(models, "\n")}
 	})
 }
 
@@ -803,6 +808,7 @@ func (m *Model) finishVoiceOutput(msg voiceOutputMsg) tea.Cmd {
 			return nil
 		}
 		m.voicePreview = false
+		m.voicePreviewCancel = nil
 	}
 	if msg.newAccount {
 		m.mic.paused = false

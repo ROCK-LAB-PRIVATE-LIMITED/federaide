@@ -54,7 +54,6 @@ func (m *Model) setVoiceDraft(d *agentVoiceDraft) {
 	}
 	m.voiceDraftTeam = d.team
 	m.voiceDrafts[voiceDraftKey(d.agent)] = d
-	m.voiceDraft = *d
 }
 
 func (m *Model) clearVoiceDraft(agent string) {
@@ -63,9 +62,6 @@ func (m *Model) clearVoiceDraft(agent string) {
 			old.cancel()
 		}
 		delete(m.voiceDrafts, voiceDraftKey(agent))
-	}
-	if strings.EqualFold(m.voiceDraft.agent, agent) {
-		m.voiceDraft = agentVoiceDraft{}
 	}
 }
 
@@ -77,7 +73,6 @@ func (m *Model) clearAllVoiceDrafts() {
 		delete(m.voiceDrafts, k)
 	}
 	m.voiceDrafts = nil
-	m.voiceDraft = agentVoiceDraft{}
 	m.voiceDraftTeam = ""
 }
 
@@ -260,8 +255,6 @@ func (m *Model) agentVoiceAction(agent config.AgentConfig, args []string) tea.Cm
 	var localDraft agentVoiceDraft
 	if d := m.getVoiceDraft(agent.Name); d != nil && (d.team == "" || d.team == team) {
 		localDraft = *d
-	} else if strings.EqualFold(m.voiceDraft.agent, agent.Name) {
-		localDraft = m.voiceDraft
 	}
 	operation := strings.ToLower(args[0])
 	switch operation {
@@ -381,24 +374,24 @@ func (m *Model) agentVoiceAction(agent config.AgentConfig, args []string) tea.Cm
 								err = fmt.Errorf(uiText("agent_tts_key_needed"), agent.Name, agent.VoiceTTSEndpoint)
 							}
 						}
-						return voiceOutputMsg{err: err}
+						return voiceOutputMsg{list: true, err: err}
 					}
 					client, err := elevenlabs.NewClientAt(key, agent.VoiceTTSEndpoint)
 					if err != nil {
-						return voiceOutputMsg{err: err}
+						return voiceOutputMsg{list: true, err: err}
 					}
 					voices, err := client.DefaultVoices(ctx)
 					if err != nil {
-						return voiceOutputMsg{err: err}
+						return voiceOutputMsg{list: true, err: err}
 					}
 					if len(voices) == 0 {
-						return voiceOutputMsg{err: elevenlabs.ErrVoice}
+						return voiceOutputMsg{list: true, err: elevenlabs.ErrVoice}
 					}
 					lines := make([]string, 0, len(voices))
 					for _, voice := range voices {
 						lines = append(lines, fmt.Sprintf("%q  %s", voice.Name, voice.ID))
 					}
-					return voiceOutputMsg{text: strings.Join(lines, "\n")}
+					return voiceOutputMsg{list: true, text: strings.Join(lines, "\n")}
 				}),
 			)
 		}
@@ -429,12 +422,13 @@ func (m *Model) agentVoiceAction(agent config.AgentConfig, args []string) tea.Cm
 			m.voicePreview = true
 			m.voicePreviewGen++
 			gen := m.voicePreviewGen
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			m.voicePreviewCancel = cancel
 			audioCopy := bytes.Clone(localDraft.audio)
 			id := localDraft.id
 			return tea.Batch(
 				m.showToast(toastInfo, fmt.Sprintf(uiText("agent_voice_previewing"), agent.Name, id)),
 				func() tea.Msg {
-					ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 					defer cancel()
 					err := playWAVAudio(ctx, bytes.NewReader(audioCopy))
 					return voiceOutputMsg{text: uiText("agent_voice_draft_ready"), preview: true, previewGen: gen, err: err}
@@ -535,7 +529,6 @@ func (m *Model) finishAgentVoiceDraft(msg agentVoiceDraftMsg) tea.Cmd {
 	updated.designing = false
 	updated.cancel = nil
 	m.setVoiceDraft(&updated)
-	m.voiceDraftScope = m.orch.Sessions.Scope()
 	return m.showToast(toastSuccess, fmt.Sprintf(uiText("agent_voice_draft_ready_id"), updated.id, updated.agent))
 }
 
@@ -630,9 +623,6 @@ func (m *Model) finishAgentVoiceAccept(msg agentVoiceAcceptMsg) tea.Cmd {
 	}
 	if d := m.getVoiceDraft(msg.agent); d != nil && d.id == msg.id && bytes.Equal(d.audio, msg.audio) {
 		m.clearVoiceDraft(msg.agent)
-	}
-	if strings.EqualFold(m.voiceDraft.agent, msg.agent) && m.voiceDraft.id == msg.id && bytes.Equal(m.voiceDraft.audio, msg.audio) {
-		m.voiceDraft = agentVoiceDraft{}
 	}
 	agent.VoxFederaide = msg.id
 	if m.onb != nil && m.onb.step == onbStepVoice && strings.EqualFold(m.onb.draft.Name, msg.agent) {
